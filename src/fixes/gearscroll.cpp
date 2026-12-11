@@ -47,6 +47,14 @@
 // the game until it is let go (splitterclicklogic.h PadStep). With another gear selected RT is untouched. F2 Dev >
 // Testing "Controller gear button: Soul Splitter".
 //
+// Key Bindings. "Middle click" above and below means the input bound to the game's Use Gear command
+// (GAMEPLAY_POWERATTACK, gameplay context), read from the live input map twice a second: the mouse button or key the
+// player bound (0.7 keyboard report: with Use Gear moved to a key, that key did nothing with Soul Splitter selected
+// while middle click split anyway, "it ignores the bindings"). The raw key filter takes a bound key as the mouse filter
+// takes a bound button; nothing readable: the middle click. The wheel's gear stepping is DS2Fix's own: it stands back
+// when the player bound a game command other than the lock-on target switch to the wheel (splitterclick::WheelFree).
+// F2 Dev > Testing "Gear keys follow Key Bindings" (off = the middle click and the wheel always, 0.7).
+//
 // Split from standing. The game's gear button doesn't use gear directly: its handler (PlayerState, 0x1406185BC) asks
 // the active gear (vtable +0x590) and answers a move-state transition from the gear's desc (+0x3EC..+0x3F8), so the
 // use runs from that state. That needs the gear to be the active one, which Soul Splitter never is, so DS2Fix's
@@ -146,6 +154,7 @@
 #include "diag/perf.h"
 #include "gearlist.h"
 #include "gearownerlogic.h"
+#include "keycombologic.h"
 #include "splitteraimlogic.h"
 #include "splitterclicklogic.h"
 #include "fixes/audio.h"
@@ -156,6 +165,7 @@
 #include "fixes/gun.h"
 #include "fixes/keymove.h"
 #include "fixes/hud.h"
+#include "fixes/keybinds.h"
 #include "fixes/radialmenu.h"
 #include "fixes/rolleyball.h"
 #include "fixes/worldmap.h"
@@ -297,6 +307,47 @@ std::atomic<bool> g_padSplit{true};
 splitterclick::PadGear g_padGear;            // game thread (the controller state build)
 std::atomic<unsigned> g_padUsesTotal{0};     // pad gear presses that used Soul Splitter (probe)
 std::atomic<int> g_padToSplitter{0}, g_padToGame{0};  // for the log (game thread)
+
+// Gear inputs follow Key Bindings (F2 Dev > Testing "Gear keys follow Key Bindings"): the inputs bound to "use gear"
+// use a selected Soul Splitter, and the wheel steps gear only while no game command but the lock-on switch is on it.
+using splitterclick::IsGearInput, splitterclick::IsGearKey;
+constexpr int kCmdGearUse = 0x1B;  // GameplayCommandId GAMEPLAY_POWERATTACK: the gear button
+std::atomic<bool> g_anyBinding{true};
+std::atomic<uint32_t> g_gearInputs{0};  // splitterclick::PackInputs of the gameplay context's gear-use inputs
+std::atomic<bool> g_wheelBound{false};  // the wheel is bound to a gameplay command of the game's own (WheelFree)
+double g_gearInputsT = -10;             // game thread: last read
+bool g_installed = false;
+
+// Game thread, twice a second (a remap in Key Bindings shows up at once enough): the gear-use inputs from the live map.
+void ReadGearInputs() {
+    double now = timing::Seconds();
+    if (now - g_gearInputsT < 0.5) return;
+    g_gearInputsT = now;
+    int vk[8] = {};
+    int n = keybinds::ContextInputs(kCmdGearUse, 0, vk, 8);
+    uint32_t p = splitterclick::PackInputs(vk, n);
+    int cmds[8] = {}, nc = 0, k = 0;
+    for (int code : {0x19, 0x1A}) {  // the wheel's two directions (mouse codes)
+        k = keybinds::CommandsOn(2, code, 0, cmds + nc, 4);
+        if (k < 0) break;
+        nc += k;
+    }
+    bool bound = k >= 0 && !splitterclick::WheelFree(cmds, nc);
+    if (g_wheelBound.exchange(bound, std::memory_order_relaxed) != bound) {
+        static int logs = 0;
+        if (logs++ < 20)
+            logger::Info("GearScroll: the mouse wheel {} (gameplay commands on it: {}, first {:#x} {:#x})",
+                         bound ? "is bound to a game command: gear switching by wheel is left to the game"
+                               : "switches gear (only the lock-on target switch is on it)",
+                         nc, nc > 0 ? cmds[0] : 0, nc > 1 ? cmds[1] : 0);
+    }
+    if (g_gearInputs.exchange(p, std::memory_order_relaxed) == p) return;
+    static int logs = 0;
+    if (logs++ < 20)
+        logger::Info("GearScroll: gear-use input(s) in gameplay: {:#x} (VK codes, one per byte; 0 = none read, middle "
+                     "click){}",
+                     p, g_anyBinding.load() ? "" : " (not used: F2 Testing switch off, middle click only)");
+}
 
 struct PadButton {
     const wchar_t* name;
@@ -946,6 +997,7 @@ void DropGoneOwner() {
 
 // Game thread, start of every frame.
 void OnTick() {
+    ReadGearInputs();
     DropGoneOwner();
     GearRefreshTick();  // also outside gameplay: the swap happens in a scene
     long wheel = input::WheelTotal();
@@ -1014,6 +1066,10 @@ void OnTick() {
         }
     }
     LogClicks();
+    if (g_wheelBound.load(std::memory_order_relaxed) && g_anyBinding.load(std::memory_order_relaxed)) {
+        g_lastWheel = wheel;  // the wheel is the game's (another command is bound to it): no gear steps from it
+        dw = 0;
+    }
     bool wheelStep = dw <= -120 || dw >= 120;
     if (mounted) {
         g_lastWheel = wheel;
@@ -1096,30 +1152,64 @@ void OnPad(DWORD user, WORD& buttons) {
     buttons &= static_cast<WORD>(~mask);
 }
 
-// Window thread: while instant gear is selected, middle click uses it instead of the real gear, but only when the
-// game's own gear button would use the gear: not while the move state has its own use for the button (holding a
-// bomb, carrying an object, ...) and not with a Deathgrip target in reach. A release follows its press: it is hidden
-// only if the press was.
-void OnMouse(RAWMOUSE& m) {
-    static bool hidden = false;  // the current middle press was taken for Soul Splitter
-    USHORT f = m.usButtonFlags;
-    if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) {
-        hidden = g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay() && TakeForSplitter();
-        if (int pass = g_pass; hidden && pass != kTake) {
-            hidden = false;
-            ++g_clicksToGame[pass];
-        } else if (hidden) {
-            ++g_useQueued;
-            ++g_clicksToSplitter;
-            ++g_splitterClicksTotal;
-        }
-        if (hidden) f &= static_cast<USHORT>(~RI_MOUSE_MIDDLE_BUTTON_DOWN);
+// Soul Splitter is selected on the body you control and a press of the gear-use input may use it (gameplay, not
+// riding, no aim up). Then splitterclick's rules (g_pass: carried objects, Deathgrip targets, the move state) decide.
+// Window / XInput threads.
+bool SplitterInputTakeable() {
+    return g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay() && TakeForSplitter();
+}
+
+// One press / release event of a keyboard / mouse gear-use input (the middle click's rules): a taken press is queued
+// for the game thread (g_useQueued: split, or rejoin when split). True: hide the event from the game.
+bool GearInputEvent(splitterclick::PadGear& s, bool press, bool repeats) {
+    int pass = g_pass;
+    bool take = press && (!repeats || !s.last) && SplitterInputTakeable();
+    auto o = splitterclick::EventStep(s, press, repeats, take, pass);
+    if (o.use) {
+        ++g_useQueued;
+        ++g_clicksToSplitter;
+        ++g_splitterClicksTotal;
     }
-    if ((f & RI_MOUSE_MIDDLE_BUTTON_UP) && hidden) {
-        f &= static_cast<USHORT>(~RI_MOUSE_MIDDLE_BUTTON_UP);
-        hidden = false;
+    if (o.passed && pass > 0 && pass < splitterclick::kCount) ++g_clicksToGame[pass];
+    return o.hide;
+}
+
+// Window thread: while instant gear is selected, the gear-use input (middle click, or the mouse button / key bound to
+// the game's gear-use command: GearInputs) uses it instead of the real gear, but only when the game's own gear button
+// would use the gear: not while the move state has its own use for the button (holding a bomb, carrying an object,
+// ...) and not with a Deathgrip target in reach. A release follows its press: it is hidden only if the press was.
+splitterclick::PadGear g_mouseGear[5];  // window thread, per mouse button (keycombologic::kMouseButtons)
+void OnMouse(RAWMOUSE& m) {
+    USHORT f = m.usButtonFlags;
+    uint32_t inputs = g_gearInputs.load(std::memory_order_relaxed);
+    bool any = g_anyBinding.load(std::memory_order_relaxed);
+    for (int i = 0; i < 5; ++i) {
+        const auto& b = keycombologic::kMouseButtons[i];
+        if (!(f & (b.down | b.up))) continue;
+        auto& s = g_mouseGear[i];
+        if (!IsGearInput(inputs, any, b.vk) && !s.hidden) continue;  // a taken press keeps its release
+        if ((f & b.down) && GearInputEvent(s, true, false)) f &= static_cast<USHORT>(~b.down);
+        if ((f & b.up) && GearInputEvent(s, false, false)) f &= static_cast<USHORT>(~b.up);
     }
     m.usButtonFlags = f;
+}
+
+// Window thread: a key bound to the game's gear-use command, as the middle click above (its auto-repeats are part of
+// the press; releases also reach this filter while the game is in the background or the DS2Fix menu is open).
+splitterclick::PadGear g_keyGear[256];  // window thread, per VK
+void OnKey(RAWKEYBOARD& k) {
+    int vk = k.VKey;
+    if (vk <= 0 || vk >= 0xFF) return;  // hidden by an earlier filter
+    auto& s = g_keyGear[vk];
+    bool press = !(k.Flags & RI_KEY_BREAK);
+    if (!s.hidden && !s.last &&
+        !IsGearKey(g_gearInputs.load(std::memory_order_relaxed), g_anyBinding.load(std::memory_order_relaxed), vk,
+                   k.MakeCode, (k.Flags & RI_KEY_E0) != 0))
+        return;
+    if (GearInputEvent(s, press, true)) {
+        k.VKey = 0xFF;
+        k.MakeCode = 0;
+    }
 }
 
 // XInput thread: the right trigger, the game's gear button on the pad (its pad map has no other layout). With Soul
@@ -1131,8 +1221,7 @@ void OnPadState(DWORD user, XINPUT_GAMEPAD& pad) {
     // moved it; padbinds::GearButton).
     const int gearButton = padbinds::GearButton();
     bool down = ::padbinds::Down(pad.wButtons, pad.bLeftTrigger, pad.bRightTrigger, gearButton);
-    bool take = down && !g_padGear.last && g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay() &&
-                TakeForSplitter();
+    bool take = down && !g_padGear.last && SplitterInputTakeable();
     auto o = splitterclick::PadStep(g_padGear, down, g_padSplit.load(std::memory_order_relaxed), take, g_pass);
     if (o.use) {
         ++g_useQueued;
@@ -1157,6 +1246,16 @@ void SetPadSplitter(bool on) {
                      on ? "uses Soul Splitter" : "goes to the game (as before)");
 }
 unsigned PadSplitterUses() { return g_padUsesTotal.load(std::memory_order_relaxed); }
+
+bool AnyGearKey() { return g_anyBinding.load(); }
+void SetAnyGearKey(bool on) {
+    if (g_anyBinding.exchange(on) != on)
+        logger::Info("GearScroll: gear keys {} (F2 Dev > Testing)",
+                     on ? "follow Key Bindings (Soul Splitter on the Use Gear binding, the wheel only if free)"
+                        : "fixed: middle click and the wheel, whatever is bound (as before)");
+}
+unsigned GearInputsPacked() { return g_gearInputs.load(std::memory_order_relaxed); }
+bool WheelLeftToGame() { return g_wheelBound.load(std::memory_order_relaxed) && g_anyBinding.load(); }
 
 bool Riding() { return g_mounted; }
 bool InstantSelected() { return g_virtual != nullptr; }
@@ -1570,7 +1669,15 @@ void Install() {
     audio::SetPostWatcher(OnSoundPosted);
     input::AddPadFilter(OnPad);
     input::AddPadStateFilter(OnPadState);
-    input::AddMouseFilter(OnMouse);
+    g_installed = true;
     logger::Info("GearScroll: installed (mouse wheel switches gear)");
+}
+
+// After keycombos (keybinds::Install): its filters turn a combo's key / button into the spare key first, so a combo
+// isn't taken as its plain key, and a gear-use input bound to a combo (a spare key) is seen as the game sees it.
+void InstallInputFilters() {
+    if (!g_installed) return;
+    input::AddMouseFilter(OnMouse);
+    input::AddKeyFilter(OnKey);
 }
 }  // namespace fixes::gearscroll

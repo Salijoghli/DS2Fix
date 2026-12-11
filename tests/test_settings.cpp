@@ -336,7 +336,7 @@ TEST_CASE("HUD part rows read the older Hide / AlwaysShow keys and replace them 
     CHECK(settings::Read(Find(L"HUD", L"Potions")).text == L"Auto");
     CHECK(settings::Read(Find(L"HUD", L"BossHealth")).text == L"Hidden");  // the new key wins
     CHECK(settings::Read(Find(L"HUD", L"WrathMenu")).text == L"Hidden");  // missing: its default
-    CHECK(settings::Read(Find(L"HUD", L"SplitterPrompt")).text == L"Hidden");
+    CHECK(settings::Read(Find(L"HUD", L"SplitterPrompt")).text == L"Auto");  // missing: its default (Auto)
     // Event-only parts offer no Always; the faded ones do.
     CHECK(Find(L"HUD", L"Minimap").choices.size() == 2);
     CHECK(Find(L"HUD", L"HealthBars").choices.size() == 3);
