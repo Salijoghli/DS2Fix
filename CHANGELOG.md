@@ -13,6 +13,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Game version notice**: on a game version DS2Fix isn't made for (such as Steam's publicbeta branch), Mod Settings >
+  General starts with a **Game version** row that says which features are off and how to get the right version back
+  (Steam: Properties > Betas > None, or Verify integrity of game files); the title / pause menu shows it once per
+  session, and the rows of those features are greyed out with "Not available in this game version". The notice
+  names the Steam beta branch when one is selected. The problem report's `summary.txt` says it on its first lines
+  (game build with file version, size and time stamp; the Steam branch).
 - **Problem reports say more**: when you export a report from Mod Settings you can type one line about what happened
   (optional; Enter on an empty line is fine, Esc cancels); it goes to the top of `summary.txt`. The summary now also
   names other software in the game: mods in the game folder (ReShade, DXVK, CreamAPI, ... by their version info),
@@ -28,16 +34,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## v0.7.2 (2026-12-11)
 
 ### New
-- **Game version notice**: on a game version DS2Fix isn't made for (such as Steam's publicbeta branch), Mod Settings >
-  General starts with a **Game version** row that says which features are off and how to get the right version back
-  (Steam: Properties > Betas > None, or Verify integrity of game files); the title / pause menu shows it once per
-  session, and the rows of those features are greyed out with "Not available in this game version". The notice
-  names the Steam beta branch when one is selected. The problem report's `summary.txt` says it on its first lines
-  (game build with file version, size and time stamp; the Steam branch).
 - **Shop key icons**: with keyboard prompts, the empty key boxes beside the Buy / Sell tabs and the item category bar
   in the merchant screens now show the keys that switch them: **Q** / **E** for Buy / Sell, **A** / **D** for the
   categories (the box left of the category bar, which the game hides on PC, is shown for A). A key you bound to a menu action yourself (which then keeps that action) is not shown. With a controller
-  the game's LB / RB / LT / RT stay. Part of the shop keys (F2 Testing switch "Shop: Q / E and A / D switch tabs").
+  the game's LB / RB / LT / RT stay.
 - **Problem reports show Death Grip swings and wall runs**: DS2Fix.log now notes every Death Grip hook, zip, catch
   and miss, wall run, pole, fall and fall out of the level in one short line (where Death was, which way he moved,
   the hook he aimed at, the camera, the frame rate and whether the button press arrived), and marks Death moving
