@@ -28,6 +28,7 @@
 #include <backends/imgui_impl_dx9.h>
 #include <backends/imgui_impl_win32.h>
 
+#include "buildcheck.h"
 #include "config.h"
 #include "d3d9hook.h"
 #include "fixes/captions.h"
@@ -77,6 +78,12 @@ void DrawMenu() {
     // Only the developer tools: every setting is on the Mod Settings page (pause / title menu) and in DS2Fix.ini;
     // the per-slot appearance lists and the menu key are only in DS2Fix.ini (looks are picked in the inventory's
     // catalog, General > Appearance...).
+    if (buildcheck::NoticeActive()) {  // the game version notice (buildcheck.h), above the tabs
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.35f, 1.0f));
+        ImGui::TextWrapped("%s", buildcheck::NoticeText().c_str());
+        ImGui::PopStyleColor();
+        ImGui::Separator();
+    }
     if (ImGui::BeginTabBar("groups")) {
         if (ImGui::BeginTabItem("Dev")) {  // dev toolkit (development / testing only)
             devmenu::Draw();

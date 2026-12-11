@@ -74,6 +74,7 @@
 // to show the before / after values. Anything not found disables only the cheats that need it.
 
 #include "fixes/cheats.h"
+#include "buildcheck.h"
 
 #include <windows.h>
 #include <intrin.h>
@@ -1786,6 +1787,7 @@ void Install() {
         logger::Write("Cheats: quest lookup not found; Book of the Dead counts only held chapters");
     g_haveCollect = player && g_classRegistry && g_findClass && g_castItem && g_invAdd && g_getInventory && g_nameCtor &&
                     g_findItem && g_nameDtor;
+    if (!g_haveCollect) buildcheck::MarkOff(buildcheck::Feature::Collectibles);
     bool giltMult = g_haveGilt;
     g_haveGilt = g_haveGilt && g_game;  // the button needs the player data; the multiplier hook works regardless
 

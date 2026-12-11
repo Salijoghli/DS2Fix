@@ -124,6 +124,7 @@
 
 #include "fixes/cutsceneskip.h"
 
+#include "buildcheck.h"
 #include "config.h"
 
 #include <windows.h>
@@ -1830,6 +1831,7 @@ void Install() {
     if (!g_isAName || !upd || !stop) {
         logger::Info("CutsceneSkip: NOT installed (class check {}, update {}, stop {})", g_isAName != nullptr, upd != 0,
                      stop != 0);
+        buildcheck::MarkOff(buildcheck::Feature::CutsceneSkip);
         return;
     }
     // Mid hooks first: the update / stop detours rely on the trigger muting and the prompt.
@@ -1842,6 +1844,7 @@ void Install() {
     }
     if (!trig) {
         logger::Write("CutsceneSkip: NOT installed (trigger hook missing)");
+        buildcheck::MarkOff(buildcheck::Feature::CutsceneSkip);
         return;
     }
     Mid(g_playedHook, patches::kCinePlayed, OnPlayed);

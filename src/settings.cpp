@@ -9,6 +9,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "buildcheck.h"
 #include "accessinputlogic.h"
 #include "padbindslogic.h"
 #include "appearancelist.h"
@@ -393,6 +394,18 @@ std::vector<Setting> Build() {
              10, 100, "%.0f%%", nullptr, {}, false, Reload, dotOn, kDotHint});
     }
     // ---- Startup
+    // ---- Game version notice: only while the exe isn't the supported one or a feature is off (buildcheck.h)
+    {
+        Setting x{"General/Game version", L"BuildCheck", L"Notice", "Some features are off",
+                  "Your game version isn't the one DS2Fix is made for, so some features are off (their rows are greyed "
+                  "out). If a Steam beta branch is selected (Properties > Betas, e.g. publicbeta), switch it to None; "
+                  "otherwise Verify integrity of game files. Choose the row to see the list.",
+                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, buildcheck::ShowNotice};
+        x.visible = buildcheck::NoticeActive;
+        x.tipText = buildcheck::NoticeText;
+        x.tip = "Your game version isn't the one DS2Fix is made for: some features are off.";
+        add(std::move(x));
+    }
     add({"General/Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, true});
     add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
@@ -1084,6 +1097,8 @@ std::string PageLabel(const Setting& s) {
 }
 
 std::string Tip(const Setting& s) {
+    if (s.tipText)
+        if (std::string t = s.tipText(); !t.empty()) return t;
     std::string t = s.tip ? s.tip : s.help ? s.help : "";
     if (!s.tip) {  // the help's first sentence
         for (size_t i = 0; i + 1 < t.size(); ++i)

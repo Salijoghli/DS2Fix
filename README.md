@@ -11,6 +11,8 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
    game, Manage, Browse local files).
 3. Start the game.
 
+DS2Fix supports the default Steam version; beta branches such as publicbeta are not supported.
+
 To update, replace `dinput8.dll` and keep your `DS2Fix.ini`; new settings are added with their defaults. To uninstall,
 delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
