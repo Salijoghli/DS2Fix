@@ -233,7 +233,7 @@ void PadTick(double now) {
 // steps to Soul Splitter, middle click must not split (it isn't the gear key now), G must split, G must rejoin, with F2
 // Testing "Gear keys follow Key Bindings" off G must do nothing (as before the fix), the game's gear scroll bound to the
 // wheel for a moment leaves the wheel to the game, and back on middle click it splits and rejoins again.
-enum class Key { Off, Bind, BindCheck, Select, Middle, Split, RejoinWait, Rejoin, OffWait, OffUse, Restore, Wheel,
+enum class Key { Off, Solo, Bind, BindCheck, Select, Middle, Split, RejoinWait, Rejoin, OffWait, OffUse, Restore, Wheel,
                  Split2, Rejoin2Wait, Rejoin2, Done };
 int g_scrollUpKey = 0;  // GAMEPLAY_GEAR_SCROLLUP's keyboard key before the wheel check (Num+ by default)
 Key g_key = Key::Off;
@@ -244,6 +244,7 @@ int g_keyHeld = 0;  // VK held, released at g_keyUpT
 double g_keyUpT = -1;
 void* g_keyBody0 = nullptr;
 void* g_keySolo = nullptr;
+void* g_startBody = nullptr;  // the body in control when the probe started (before any split)
 constexpr int kCmdGearUse = 0x1B, kCmdScrollUp = 0x24, kKeyG = 'G';  // GAMEPLAY_POWERATTACK, GEAR_SCROLLUP
 
 bool KeyIsMouse(int vk) { return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON; }
@@ -307,6 +308,25 @@ void KeyTick(double now) {
     switch (g_key) {
         case Key::Off:
         case Key::Done:
+            return;
+        case Key::Solo:  // start unsplit: the pad round can end split (its RT may go to a state that keeps it)
+            if (!g_startBody || owner == g_startBody) return KeyNext(Key::Bind, now);
+            if (g_keyTaps >= 4) {
+                KeyCheck(false, "still split before the keyboard round");
+                return KeyNext(Key::Done, now);
+            }
+            if (!gs::InstantSelected()) {
+                if (dt < 0.4) return;
+                KeyWheel(1);
+                g_keyT = now;
+                return;
+            }
+            if (dt < 2.5 || !FreeForRT(dt)) return;
+            ++g_keyTaps;
+            KeyPress(VK_MBUTTON, 0.3, now);
+            logger::Info("SplitAimTest: key: split at the start (body {} not the first one {}): middle click to rejoin",
+                         owner, g_startBody);
+            g_keyT = now;
             return;
         case Key::Bind:
             logger::Info("SplitAimTest: key: start, body {}, use gear bound to {:#x} (gear-use inputs {:#x})", owner,
@@ -506,10 +526,11 @@ void OnTick() {
                 PadTick(now);
             }
             if (g_key != Key::Off && (g_pad == Pad::Off || g_pad == Pad::Done)) {  // after the pad round
-                if (g_key == Key::Bind && g_pad == Pad::Done && g_keyT < g_padT) g_keyT = now;
+                if (g_key == Key::Solo && g_pad == Pad::Done && g_keyT < g_padT) g_keyT = now;
                 KeyTick(now);
             }
             void* body = gs::Owner();
+            if (!g_startBody) g_startBody = body;
             bool aiming = gun::AimingNow();
             bool instant = gs::InstantSelected();
             if (body != g_body) {
@@ -621,7 +642,7 @@ void Install(const std::wstring& gameDir) {
         if (std::atoi(s + 4) && plugged) g_pad = Pad::Wake;
         else if (std::atoi(s + 4)) logger::Info("SplitAimTest: pad=1 needs DS2Fix_padtest at launch: no pad round");
     }
-    if (const char* s = std::strstr(buf, "key="); s && std::atoi(s + 4)) g_key = Key::Bind;
+    if (const char* s = std::strstr(buf, "key="); s && std::atoi(s + 4)) g_key = Key::Solo;
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("SplitAimTest: probe on (delay {:.0f} s, timeout {:.0f} s{}{})", g_delay, g_timeout,
                  g_pad != Pad::Off ? ", controller round" : "", g_key != Key::Off ? ", keyboard round" : "");
