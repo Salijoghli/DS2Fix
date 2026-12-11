@@ -43,15 +43,13 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the hook he aimed at, the camera, the frame rate and whether the button press arrived), and marks Death moving
   backwards in a swing or wall-running right after a hook. Export a problem report right after a bad swing: its
   `summary.txt` lists the last two minutes. Always on, costs next to nothing.
-- **Easier jump off poles** (F2 Dev > Testing "Pole jump: stick away + Jump jumps" and "Pole jump: Jump alone jumps
-  off", on while tested): on a pole or climbable pillar, Jump with the stick at rest now jumps off backwards, away from
+- **Easier jump off poles**: on a pole or climbable pillar, Jump with the stick at rest now jumps off backwards, away from
   the pole (before: nothing happened), and pushing the stick away from the pole with Jump jumps off anywhere on it
   (before: with the camera along the pole's chain that climbed instead). Stick + Jump toward the sides and climbing
   with the stick alone work as before. Keyboard and controller.
 - **Faster loading**: the game's archives are unpacked by the faster zlib-ng (the same data, byte for byte), so loads
   take less time (the unpacking part about a third less). A further speed-up of the first stretch of each loading
-  screen (F2 Dev > Testing "Loads: fast start", up to about 2 s per travel) is off by default until it has been
-  checked on slower PCs.
+  screen (up to about 2 s per travel) comes in a later update, once it has been checked on slower PCs.
 - **Controller Bindings**: your own controller buttons, one per action (jump, attack, interact, evade, lock on, wrath,
   gear, aim, Dust and the rest), in Mod Settings > **Controller**: turn on **Controller remapping** (off by default),
   choose an action and press the button you want; if another action has it, press it again to swap the two. The
@@ -65,17 +63,16 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   kept.
 
 ### Fixes
-- **Death Grip swings hanging at low frame rates** (F2 Dev > Testing "Moves: windows crossed in one frame count"):
+- **Death Grip swings hanging at low frame rates**:
   after grabbing a ceiling hook, Death lets go into the swing only in a short moment of the grab (about 0.43-0.5 s
   in). One slow frame across that moment (a frame spike of 100 ms or more, or a steady 12 FPS) skipped it: Death hung
   on the hook for two seconds, turned round and fell backwards. Such a moment stepped over in one frame now still
   counts, for every move the game times this way.
-- **Quick presses at low frame rates** (F2 Dev > Testing "Input: keep short presses"): the game reads keys, mouse
+- **Quick presses at low frame rates**: the game reads keys, mouse
   buttons and the controller once per frame, so a press let go before the next frame was lost: at 20 FPS about half
   of the quick taps, and in a frame spike even an ordinary press. In a Death Grip swing that meant no grab and a fall.
   Such a press now counts for one frame; held buttons and releases are unchanged.
-- **Whole picture darkening for a moment** (F2 Dev > Testing "Shadows: ambient volume around
-  the camera"): riding through the Weeping Crag (Z1_OS_06) the whole picture went about four times darker in one frame
+- **Whole picture darkening for a moment**: riding through the Weeping Crag (Z1_OS_06) the whole picture went about four times darker in one frame
   and came back about a second later, every ride. Each area has an ambient light box; with the camera inside one, the
   game's stencil marking of the box missed most of the screen at some camera positions, so the area's ambient light
   dropped out. With the camera inside an ambient box, DS2Fix now draws that box's light without the stencil test (it
@@ -84,7 +81,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   rejoins, as middle click does with the mouse. Before, RT did nothing there, so a controller could never split from
   the gear selection. As with middle click, a carried object, a Deathgrip target in reach or an aim already up still
   get RT; with any other gear selected RT works as before.
-- **Soul Splitter rejoin with Deathgrip under it** (F2 Dev > Testing "Splitter: Deathgrip enemy targets win"): while
+- **Soul Splitter rejoin with Deathgrip under it**: while
   split, RT or middle click rejoins again. With Deathgrip as the gear under Soul Splitter, the other body in view
   counted as a Deathgrip target, so the press went to Deathgrip and the souls didn't rejoin until the camera turned
   away. Unsplit, an enemy in Deathgrip's reach still gets the press.
@@ -93,7 +90,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   moved Use Gear to a key pressed it and nothing happened, while middle click split anyway. With Use Gear moved,
   middle click no longer splits and does what you bound it to. The mouse wheel likewise switches gear only while no
   other game action is bound to it.
-- **Dust taking off and landing again in a loop** (F2 Dev > Testing "Dust: back to Death when frozen"): 0.7.1 sent
+- **Dust taking off and landing again in a loop**: 0.7.1 sent
   Dust back to Death when he hung frozen in the air with none of his perches nearby, but while Death rode on there he
   took off again, froze and was sent back, over and over. He now stays on Death where no perch is in range and takes
   off as usual once one is.
@@ -124,8 +121,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Death's level. In the inventory, shops and the sacrifice screen; a name too long for its field is shown a little
   smaller instead of being cut.
 - **Possessed weapons' names in red**: in the inventory, shops and the sacrifice screen a possessed weapon's name is
-  now shown in the red of its outline on the ground, no longer in nearly the same gold as legendaries (F2 Dev →
-  Testing "Items: possessed names in red" while it is being checked). The weapon's name at the top of the sacrifice
+  now shown in the red of its outline on the ground, no longer in nearly the same gold as legendaries. The weapon's name at the top of the sacrifice
   screen too.
 - **A possessed weapon is named once**: after it has a name, its popup no longer offers **Change Name**, and the greyed
   Upgrade row (which only played an error sound) is gone too, so the popup is one row shorter. The editor still opens
@@ -135,11 +131,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   view angles.
 
 ### Fixes
-- **Dust frozen in the air** (being tested, F2 Dev > Testing "Dust: back to Death when frozen"): when Dust took off
+- **Dust frozen in the air**: when Dust took off
   from Death in a spot with none of his perches nearby (the Weeping Crag road, Z1_OS_06), he hung motionless in
   mid-air in his take-off pose until Death rode close to one, or for as long as Death stood there. After 1 s of that
   he is now sent back to land on Death (the game's own "idle on the player"); he flies off as usual once Death moves on.
-- **Chests from level 21 on** (being tested, F2 Dev > Testing "Chests: 17-20 odds from level 21"): in the game's loot
+- **Chests from level 21 on**: in the game's loot
   tables the small, medium and large chests' bands for levels 21-25, 26-28 and 29-30 were copies of the 1-9, 10-16 and
   17-20 ones, so a chest opened at level 21 or later fell back to early-game rarities (a medium chest at 21-25 was
   mostly Common, at 17-20 mostly Rare). From level 21 on every chest now rolls the rarities of its own 17-20 band.
@@ -159,8 +155,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   doesn't use).
 - **Less background work in gameplay**: the load timing no longer times the game's waits outside loads (tens of
   thousands of calls a second); the load lines in DS2Fix.log are unchanged.
-- **Deathgrip on large enemies with Soul Splitter selected** (being tested, F2 Dev > Testing "Splitter: Deathgrip
-  enemy targets win"): with Deathgrip as the gear under Soul Splitter, middle click (or the gear key) next to an enemy
+- **Deathgrip on large enemies with Soul Splitter selected**: with Deathgrip as the gear under Soul Splitter, middle click (or the gear key) next to an enemy
   Deathgrip can reach now Deathgrips it instead of splitting; with no enemy in reach it splits as before.
 - **Speaker names for Absalom's fight lines** (`[Subtitles] SpeakerNames`): his taunts in the fight had no name
   because the DLC's Hunter has the same recordings; they are now named by where you are: Absalom in his fight and the
@@ -170,21 +165,19 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Less heat with a frame cap**: the frame limiter (`[FrameLimiter] MaxFps`, and the 60 FPS cap on loading screens
   and in menus) now waits for the next frame on a high-resolution Windows timer instead of busy-waiting the last 2 ms
   of every frame: the main thread uses about 2 ms less CPU per frame at the same, exact frame rate. On Windows older
-  than 10 (1803) it waits as before. Testing switch in F2 > Dev > Testing until confirmed.
+  than 10 (1803) it waits as before.
 - **Pause menu at 30 FPS** (less heat while the game sits paused): behind the pause menu the game kept drawing the whole
   frozen world 60 times a second, as much CPU and GPU work as playing. The pause menu now runs at 30 FPS (CPU use of the
   game about 130 % -> 80 % of a core, GPU load about 80 % -> 40 % in a test); its sub-screens (Options, Mod Settings,
-  ...), the inventory, map, radial menu and photo mode keep their frame rate. Testing switch in F2 > Dev > Testing
-  until confirmed.
+  ...), the inventory, map, radial menu and photo mode keep their frame rate.
 - **Still picture behind the pause menu** (less heat while paused): once the pause menu has been open for a moment,
   the frozen world behind it is drawn once and shown as a picture instead of being drawn again every frame. In a test
   at 30 FPS: GPU load about 38 % -> 10 %, the game's render thread 26 % -> 0-2 % and the graphics driver's thread
   27 % -> 4 % of a core (process 85 % -> 58 %). The menu, its darkening and DS2Fix's picture effects look the same;
-  Options, Mod Settings, photo mode, the camera editor and a resolution change draw the world live again. Testing
-  switch in F2 > Dev > Testing ("Pause menu: still picture") until confirmed.
+  Options, Mod Settings, photo mode, the camera editor and a resolution change draw the world live again.
 - **Horns cut off in the inventory picture** (the game's own camera): the tips of the horns the Abyssal shoulders put on
   Death's head ended in a flat line at the top of the 3D Death. The inventory camera now leaves room above his head;
-  his feet stay where they were (F2 Dev > Testing has a switch until it is checked in game).
+  his feet stay where they were.
 - **HUD layout from the first frame**: after Continue, a load or a travel the HUD no longer shows in the game's own
   layout for about a second and then jumps to your HUD layout preset (or your Custom layout): it appears in your layout
   right away (also after a resolution change).
