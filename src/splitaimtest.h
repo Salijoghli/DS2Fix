@@ -19,6 +19,12 @@
 // must split again, RT rejoins. Each RT waits (up to 4 s) for a free state: a state that keeps the button gets it
 // (the game's, by design). Each step logs "SplitAimTest: pad: <check> ok|FAILED"; the round ends the probe. With pad=1, delay= counts
 // gameplay time outside menus and loads (tools/regress.py's "played" clock), not unbroken HUD-up time.
+// "key=1" (Soul Splitter and a holdable gear owned) runs the keyboard round (after the pad round when both are on):
+// "use gear" (GAMEPLAY_POWERATTACK, gameplay context) is bound to G for the round through the game's SetBinding (not
+// saved; middle click again at the end), the wheel steps to Soul Splitter, middle click must not split, G must split
+// and rejoin, with F2 Testing "Gear keys follow Key Bindings" off G must do nothing (the 0.7 behaviour), back on
+// middle click the wheel must switch gear, with the game's gear scroll (GEAR_SCROLLUP) bound to the wheel for a moment
+// it must be left to the game, and middle click must split and rejoin. Each step logs "SplitAimTest: key: <check> ok|FAILED".
 #include <string>
 
 namespace splitaimtest {

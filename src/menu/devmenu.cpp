@@ -354,6 +354,10 @@ void Testing() {
     if (ImGui::Checkbox("Controller gear button: Soul Splitter", &padSplit)) fixes::gearscroll::SetPadSplitter(padSplit);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Soul Splitter selected (D-pad), RT splits / rejoins as middle click does; off: RT goes to the game");
+    bool anyGearKey = fixes::gearscroll::AnyGearKey();
+    if (ImGui::Checkbox("Gear keys follow Key Bindings", &anyGearKey)) fixes::gearscroll::SetAnyGearKey(anyGearKey);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: Soul Splitter splits / rejoins on the Use Gear binding, the wheel steps gear only if no game command is on it; off: middle click / wheel always");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();

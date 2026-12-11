@@ -90,10 +90,12 @@ PROBES = [
     Probe('chestbands', 'DS2Fix_chestbandstest', '', 'played', 3, 'ChestBandsTest',
           'chest tables in memory: 21-30 roll the 17-20 band; switch off puts the shipped bands back'),
     # the virtual pad (DS2Fix_padtest at launch, Soul Splitter and Deathgrip given by the devtest): D-pad to Soul
-    # Splitter, RT splits, RT rejoins, RT with another gear is the game's; ends rejoined
-    Probe('splitpad', 'DS2Fix_splitaimtest', 'pad=1\ntimeout=120', 'played', 22, 'SplitAimTest',
-          'Soul Splitter on the controller: D-pad selects it, RT splits / rejoins (hidden from the game), RT '
-          'with another gear is the game\'s'),
+    # Splitter, RT splits, RT rejoins, RT with another gear is the game's; then the keyboard round: use gear bound to
+    # G for the round, the wheel to Soul Splitter, G splits / rejoins, middle click doesn't, switch off G does nothing,
+    # back on middle click it splits / rejoins; ends rejoined
+    Probe('splitpad', 'DS2Fix_splitaimtest', 'pad=1\nkey=1\ntimeout=180', 'played', 50, 'SplitAimTest',
+          'Soul Splitter on the controller and on a rebound gear key: D-pad / wheel select it, RT / the bound key '
+          'split / rejoin (hidden from the game), RT with another gear is the game\'s'),
     # last: it travels to Vulgrim (Z1_OS_05; the save must have him there, else SKIP) and leaves Death there
     Probe('shop', 'DS2Fix_shoptest', 'keys=1\ngo=1\nwait=60', 'first', 25, 'ShopTest',
           'shop keys: Q / E switch Buy / Sell, A / D the categories (Vulgrim\'s shop), nothing with the switch off'),
@@ -151,7 +153,7 @@ FILEMAP = [
       'CMakeLists.txt', 'build.bat', 'tools/patchcheck/*', 'tools/version.cmake'],
      'base', 'startup probes / log checks / the runner'),
     (['src/splitaimtest.*', 'src/splitterclicklogic.h', 'src/splitteraimlogic.h', 'src/fixes/gearscroll.*',
-      'src/fixes/splitstore.*'], 'splitpad', 'Soul Splitter / gear switching (the controller round)'),
+      'src/fixes/splitstore.*'], 'splitpad', 'Soul Splitter / gear switching (the controller and keyboard rounds)'),
     (['src/chestbandstest.*', 'src/chestbandslogic.h', 'src/fixes/chestbands.*'], 'chestbands', 'its probe'),
     (['src/*test.cpp', 'src/*test.h'], '', 'a probe not in the regression launch'),
     (['src/*'], 'base', 'no regression probe covers it: startup and log checks only'),

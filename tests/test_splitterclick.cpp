@@ -91,3 +91,84 @@ TEST_CASE("splitter pad gear button: a press decides once, at its start") {
     CHECK(o.hide);
     CHECK_FALSE(o.use);
 }
+
+TEST_CASE("splitter gear key: a key press uses Soul Splitter once; repeats and the release stay hidden") {
+    PadGear s;
+    auto o = EventStep(s, true, true, true, kTake);
+    CHECK(o.use);
+    CHECK(o.hide);
+    o = EventStep(s, true, true, true, kTake);  // auto-repeat
+    CHECK_FALSE(o.use);
+    CHECK(o.hide);
+    o = EventStep(s, false, true, true, kTake);  // release of the taken press
+    CHECK_FALSE(o.use);
+    CHECK(o.hide);
+    o = EventStep(s, true, true, true, kTake);  // the next press rejoins
+    CHECK(o.use);
+}
+
+TEST_CASE("splitter gear key: the game's contextual actions keep the key, press and release") {
+    PadGear s;
+    auto o = EventStep(s, true, true, true, kCarrying);
+    CHECK(o.passed);
+    CHECK_FALSE(o.use);
+    CHECK_FALSE(o.hide);
+    o = EventStep(s, false, true, true, kTake);
+    CHECK_FALSE(o.hide);
+    PadGear t;
+    o = EventStep(t, true, true, false, kTake);  // another gear / aim / riding / menu
+    CHECK_FALSE(o.use);
+    CHECK_FALSE(o.hide);
+    CHECK_FALSE(o.passed);
+}
+
+TEST_CASE("splitter gear key: a mouse button press after a missed release is a new press") {
+    PadGear s;
+    EventStep(s, true, false, true, kTake);  // taken, its release never seen
+    auto o = EventStep(s, true, false, true, kTake);
+    CHECK(o.use);
+    CHECK(o.hide);
+}
+
+TEST_CASE("splitter gear inputs: the bound inputs, or the middle click as before") {
+    int bound[] = {'G', 0x04};
+    uint32_t p = PackInputs(bound, 2);
+    CHECK(IsGearInput(p, true, 'G'));
+    CHECK(IsGearInput(p, true, 0x04));
+    CHECK_FALSE(IsGearInput(p, true, 0x02));
+    int key[] = {'G'};
+    uint32_t k = PackInputs(key, 1);
+    CHECK_FALSE(IsGearInput(k, true, 0x04));  // gear moved off the middle click: it isn't taken any more
+    CHECK(IsGearInput(k, false, 0x04));       // F2 switch off: the middle click only, as before
+    CHECK_FALSE(IsGearInput(k, false, 'G'));
+    CHECK(IsGearInput(0, true, 0x04));         // nothing readable: the middle click
+    CHECK_FALSE(IsGearInput(0, true, 'G'));
+    int none[] = {0, 0x1FF, 0x02};
+    CHECK(PackInputs(none, 3) == 0x02u);
+}
+
+TEST_CASE("splitter gear inputs: raw Shift / Ctrl / Alt match the side the map binds") {
+    int ls[] = {0xA0};
+    uint32_t p = PackInputs(ls, 1);
+    CHECK(IsGearKey(p, true, 0x10, 0x2A, false));        // left Shift
+    CHECK_FALSE(IsGearKey(p, true, 0x10, 0x36, false));  // right Shift
+    int rc[] = {0xA3};
+    uint32_t c = PackInputs(rc, 1);
+    CHECK(IsGearKey(c, true, 0x11, 0x1D, true));
+    CHECK_FALSE(IsGearKey(c, true, 0x11, 0x1D, false));
+    CHECK_FALSE(IsGearKey(0, true, 0x04, 0, false));  // a key event is never the middle-click fallback
+    int g[] = {'G'};
+    CHECK(IsGearKey(PackInputs(g, 1), true, 'G', 0x22, false));
+}
+
+TEST_CASE("gear wheel: DS2Fix steps gear only while the wheel has just the lock-on target switch (or nothing)") {
+    int none[1] = {};
+    CHECK(WheelFree(none, 0));
+    CHECK(WheelFree(none, -1));  // unreadable: as before
+    int focus[] = {0x28, 0x29};
+    CHECK(WheelFree(focus, 2));
+    int scroll[] = {0x24, 0x29};  // the game's own GEAR_SCROLLUP moved to the wheel
+    CHECK_FALSE(WheelFree(scroll, 2));
+    int other[] = {0x04};
+    CHECK_FALSE(WheelFree(other, 1));
+}

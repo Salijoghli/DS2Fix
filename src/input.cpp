@@ -158,10 +158,10 @@ using GetRawInputData_t = UINT(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
 GetRawInputData_t g_GetRawInputData;
 
 std::atomic<long> g_totalX{0}, g_totalY{0}, g_totalWheel{0};
-void (*g_keyFilters[12])(RAWKEYBOARD&) = {};
+void (*g_keyFilters[16])(RAWKEYBOARD&) = {};
 void (*g_padFilters[8])(DWORD, WORD&) = {};
 void (*g_padStateFilters[4])(DWORD, XINPUT_GAMEPAD&) = {};
-void (*g_mouseFilters[6])(RAWMOUSE&) = {};
+void (*g_mouseFilters[8])(RAWMOUSE&) = {};
 
 using RegisterRawInputDevices_t = BOOL(WINAPI*)(PCRAWINPUTDEVICE, UINT, UINT);
 RegisterRawInputDevices_t g_RegisterRawInputDevices;

@@ -1200,30 +1200,69 @@ int BoundKey(int command) {
     return 0;
 }
 
-int ContextInput(int command, int context) {
+int ContextInputs(int command, int context, int* out, int max) {
+    int n = 0;
     __try {
         const void* map = InputMap();
         const void* e = map ? FindContext(FindAction(map, command), context) : nullptr;
         if (!e) return 0;
         auto binds = At<const void* const*>(e, 0x10);
         int nb = At<int>(e, 0x18);
-        for (int j = 0; binds && j < nb && j < 64; ++j) {
+        for (int j = 0; binds && j < nb && j < 64 && n < max; ++j) {
             if (!binds[j]) continue;
-            int key = At<int>(binds[j], 0x10);
+            int key = At<int>(binds[j], 0x10), vk = 0;
             switch (At<uint8_t>(binds[j], 0x14)) {
                 case 1:
-                    if (key > 0 && key < 0xFF && key != kNoKey) return key;
+                    if (key > 0 && key < 0xFF && key != kNoKey) vk = key;
                     break;
                 case 2:
-                    if (key == 0x14) return VK_LBUTTON;
-                    if (key == 0x15) return VK_RBUTTON;
-                    if (key == 0x16) return VK_MBUTTON;
+                    vk = key == 0x14 ? VK_LBUTTON : key == 0x15 ? VK_RBUTTON : key == 0x16 ? VK_MBUTTON : 0;
                     break;
             }
+            if (vk) out[n++] = vk;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
-    return 0;
+    return n;
+}
+
+int ContextInput(int command, int context) {
+    int vk = 0;
+    return ContextInputs(command, context, &vk, 1) ? vk : 0;
+}
+
+int CommandsOn(int device, int key, int context, int* out, int max) {
+    int n = 0;
+    __try {
+        const void* map = InputMap();
+        if (!map) return -1;
+        for (int cmd = 0; cmd < 0x80 && n < max; ++cmd) {
+            const void* e = FindContext(FindAction(map, cmd), context);
+            if (!e) continue;
+            auto binds = At<const void* const*>(e, 0x10);
+            int nb = At<int>(e, 0x18);
+            for (int j = 0; binds && j < nb && j < 64; ++j)
+                if (binds[j] && At<uint8_t>(binds[j], 0x14) == device && At<int>(binds[j], 0x10) == key) {
+                    out[n++] = cmd;
+                    break;
+                }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+    return n;
+}
+
+bool TestSetBinding(int command, int context, int device, int key) {
+    if (!g_setBinding) return false;
+    __try {
+        const void* map = InputMap();
+        if (!map) return false;
+        g_setBinding(const_cast<void*>(map), command, context, device, key);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 int GameplayInput(int command) { return ContextInput(command, 0); }
