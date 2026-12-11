@@ -98,6 +98,7 @@
 #include <vector>
 
 #include "accessinputlogic.h"
+#include "buildcheck.h"
 #include "fixes/padbinds.h"
 #include "padbindslogic.h"
 #include "config.h"
@@ -272,7 +273,7 @@ void SetLabel(const std::string& path, const std::string& text) {
 void UpdateDisabled(Row& r, bool force) {
     if (r.setting < 0) return;
     auto& s = SettingOf(r);
-    bool dis = s.enabled && !s.enabled();
+    bool dis = (s.enabled && !s.enabled()) || buildcheck::RowUnavailable(s.section, s.key);
     if (dis == r.disabled && !(force && dis)) return;
     r.disabled = dis;
     SetBool(r.path + ".disabled", dis);
@@ -832,7 +833,10 @@ bool ShowTip(int tab, int i) {
     Row& r = t.rows[i];
     if (r.setting < 0 || r.shown != ml::kShown) return false;
     std::string text = settings::Tip(SettingOf(r));
-    if (r.disabled && SettingOf(r).disabledHint) text += std::string("\n") + SettingOf(r).disabledHint + ".";
+    // A feature this game version lacks says so instead of its usual hint (e.g. "Load a game to open the catalog").
+    const char* hint = buildcheck::RowUnavailable(SettingOf(r).section, SettingOf(r).key) ? buildcheck::kRowHint
+                                                                                        : SettingOf(r).disabledHint;
+    if (r.disabled && hint) text += std::string("\n") + hint + ".";
     return ShowTipText(text, RowBody(t, r), i, tab, true);
 }
 
@@ -1976,6 +1980,28 @@ void ProbeTips(int k, Probe& p) {
     }
 }
 
+// The game version notice row and the rows of features this game version lacks (buildcheck.h): each logged with its
+// state and tooltip text; the first one's tooltip stays up for the tab's screenshot (the notice row's if it is there).
+void ProbeBuildRows(int k) {
+    Tab& t = g_tabs[k];
+    int firstNotice = -1, firstOff = -1;
+    for (int i = 0; i < static_cast<int>(t.rows.size()); ++i) {
+        Row& r = t.rows[i];
+        if (r.setting < 0 || r.shown != ml::kShown) continue;
+        const auto& st = SettingOf(r);
+        bool notice = std::wcscmp(st.section, L"BuildCheck") == 0;
+        if (!notice && !buildcheck::RowUnavailable(st.section, st.key)) continue;
+        std::string text = settings::Tip(st);
+        const char* hint = buildcheck::RowUnavailable(st.section, st.key) ? buildcheck::kRowHint : st.disabledHint;
+        if (r.disabled && hint) text += std::string(" / ") + hint + ".";
+        logger::Info("ModMenuTest: build row '{}' ({}{}): tip '{}'", st.label, notice ? "notice" : "unavailable",
+                     r.disabled ? ", greyed out" : ", NOT greyed out", text);
+        int& first = notice ? firstNotice : firstOff;
+        if (first < 0) first = i;
+    }
+    if (int show = firstNotice >= 0 ? firstNotice : firstOff; show >= 0) ShowTip(k, show);
+}
+
 // The focusable row that scrolls the tab furthest down (the last one of the tallest column, not necessarily the last
 // in reading order): the tab's end as the keys / wheel reach it.
 int DeepestFocusable(Tab& t) {
@@ -2001,6 +2027,7 @@ void TestTick() {
         Tab& t = g_tabs[k];
         switch (g_testRun.phase) {
             case 0:
+                HideTip();
                 gfx::Call(g_root, "_root.changeCategory", {gfx::Value::Number(k + 1)});
                 g_testRun.phase = 1;
                 g_testRun.next = Now() + 1.0;
@@ -2028,12 +2055,14 @@ void TestTick() {
                                  k + 1, count, t.name, p.shown, t.scroll, t.fit.height - g_area.Room(),
                                  p.bad.empty() ? std::string("ok") : "BAD: " + Join(p.bad, 700));
                 }
+                if (!end) ProbeBuildRows(k);  // the game version notice / rows off in this game version
                 logger::Info("ModMenuTest: SHOT tab{}{}", k + 1, end ? "_end" : "");
                 g_testRun.phase = !end && t.fit.scrolls ? 2 : 4;
                 g_testRun.next = Now() + 2.5;
                 return;
             }
             case 2: {
+                HideTip();  // ProbeBuildRows' tooltip
                 // The wheel's and the indicator's way (WheelTick / BarTick): one notch down, then a drag to the end
                 // and back to the top; the tab must take the wheel from menuscroll.
                 g_testRun.wheelBad.clear();

@@ -1,3 +1,5 @@
+#include <string>
+
 // No-op stand-ins for the fix modules' reload functions, so the settings registry can be unit tested without
 // linking the hook code.
 namespace fixes::fov { void Reload() {} }
@@ -37,3 +39,4 @@ namespace fixes::appearance { void Reload() {} bool ChoiceAvailable(const wchar_
 namespace fixes::appearancemenu { void OpenCatalogAction() {} bool CatalogAvailable() { return true; } }
 namespace fixes::subtitles { void Reload() {} bool BackgroundOn() { return true; } }
 namespace fixes::menutext { void Reload() {} }
+namespace buildcheck { bool NoticeActive() { return false; } std::string NoticeText() { return ""; } void ShowNotice() {} }

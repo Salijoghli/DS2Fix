@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "buildcheck.h"
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diag/traversal.h"
@@ -319,6 +320,7 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     // summary.txt
     std::string s;
     s += std::format("DS2Fix problem report, made {}\n\n", diaglogic::Stamp(now));
+    s += buildcheck::ReportText() + "\n" + buildcheck::BranchText() + "\n\n";
     s += "Where (Death; DS2Fix_devtest in this zip takes the dev toolkit there):\n";
     for (auto& l : wherelogic::Block(where, spot)) s += l + "\n";
     s += "\n";

@@ -50,6 +50,7 @@
 
 #include <safetyhook.hpp>
 
+#include "buildcheck.h"
 #include "inlinehook.h"
 
 #include "fixes/framelimiter.h"
@@ -543,11 +544,13 @@ void Install() {
         logger::Info("Arena: stuck-enemy fix NOT installed (name {}, player {}, warp {}, Monster class {}, spawn step {})",
                      g_nameStr != nullptr, g_getPlayer != nullptr, g_warp != nullptr, g_monsterClass != nullptr,
                      step != 0);
+        buildcheck::MarkOff(buildcheck::Feature::Arena);
         return;
     }
     hooks::Inline(g_spawnHook, reinterpret_cast<void*>(step), reinterpret_cast<void*>(&SpawnStepDetour));
     if (!g_spawnHook) {
         logger::Info("Arena: stuck-enemy fix NOT installed (hook on the spawn step at {:#x} failed)", step);
+        buildcheck::MarkOff(buildcheck::Feature::Arena);
         return;
     }
     framelimiter::AddTickListener(OnTick);

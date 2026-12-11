@@ -62,6 +62,7 @@
 
 #include <safetyhook.hpp>
 
+#include "buildcheck.h"
 #include "inlinehook.h"
 
 #include "d3d9hook.h"
@@ -265,6 +266,7 @@ void InstallHook() {
     uintptr_t at = memory::Resolve(patches::kStartupResolution);
     if (!at) {
         logger::Write("Resolution: startup size copy not found, the game starts at its own size");
+        buildcheck::MarkOff(buildcheck::Feature::StartupResolution);
         return;
     }
     g_hook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnStartupSize);

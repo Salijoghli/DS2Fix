@@ -62,6 +62,7 @@
 #include <string>
 #include <vector>
 
+#include "buildcheck.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/sacrifice.h"
@@ -743,6 +744,7 @@ void Install() {
                      g_classRegistry != nullptr, g_findClass != nullptr, g_castItem != nullptr, g_raise != nullptr,
                      g_getDesc != nullptr, g_baseAttach != nullptr, g_baseDetach != nullptr, g_cstr != nullptr,
                      g_containerRemove != nullptr, sacrifice::Ready());
+        buildcheck::MarkOff(buildcheck::Feature::ScriptAbilities);
         return;
     }
     framelimiter::AddTickListener(OnTick);

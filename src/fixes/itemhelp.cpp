@@ -70,6 +70,7 @@
 
 #include <safetyhook.hpp>
 
+#include "buildcheck.h"
 #include "inlinehook.h"
 
 #include "fixes/framelimiter.h"
@@ -1703,12 +1704,14 @@ void Install() {
     uintptr_t loc = memory::Resolve(patches::kLocalize);
     if (!at || !loc) {
         logger::Write("ItemHelp: item list builder or localization lookup not found, NOT applied");
+        buildcheck::MarkOff(buildcheck::Feature::ItemHelp);
         return;
     }
     // The builder's `call CStr` on the item name (see patches::kItemListEntryCStrCall).
     uintptr_t call = at + patches::kItemListEntryCStrCall;
     if (*reinterpret_cast<const uint8_t*>(call) != 0xE8) {
         logger::Write("ItemHelp: unexpected code in the item list builder, NOT applied");
+        buildcheck::MarkOff(buildcheck::Feature::ItemHelp);
         return;
     }
     g_cstr = reinterpret_cast<CStr_t>(memory::RelTarget(call, 1, 5));

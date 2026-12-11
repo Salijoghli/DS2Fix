@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "buildcheck.h"
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "ds2fix_version.h"
@@ -32,8 +33,6 @@ ULONGLONG g_startTick = 0;
 std::string g_unknownExe;  // warning written after the header
 
 // The Steam exe DS2Fix's patch table was made from (patches.h expected RVAs).
-constexpr uint32_t kKnownTimeStamp = 0x56414237;
-constexpr uint64_t kKnownSize = 33637376;
 
 std::wstring RegString(HKEY root, const wchar_t* key, const wchar_t* value) {
     wchar_t buf[512]{};
@@ -93,11 +92,15 @@ void GameLines() {
     gmtime_s(&tm, &tt);
     char built[32];
     std::strftime(built, sizeof built, "%Y-%m-%d", &tm);
-    bool known = ts == kKnownTimeStamp && size == kKnownSize;
+    buildcheck::SetExe(size, ts);
+    auto build = buildcheck::GetBuild();  // DS2Fix_buildtest: publicbeta
+    bool known = build == buildcheck::Build::Supported;
     Add(std::format("Game      {}", Utf8(exe)));
     Add(std::format("          {} bytes, PE time stamp {:#x} ({}), {}", size, ts, built,
                     known ? "the Steam build DS2Fix is made for"
-                          : "NOT the build DS2Fix is made for (patches may be missing; see the patch summary)"));
+                    : build == buildcheck::Build::PublicBeta
+                        ? "Steam's publicbeta branch, NOT the build DS2Fix is made for (features off: see Game build)"
+                        : "NOT the build DS2Fix is made for (patches may be missing; see the patch summary)"));
     // Store: from the files next to the exe and the folder.
     std::string dir = Lower(Utf8(g_gameDir));
     std::vector<std::string> hints;
@@ -110,7 +113,9 @@ void GameLines() {
     std::string why;
     for (auto& h : hints) why += (why.empty() ? "" : ", ") + h;
     Add(std::format("          store: {}{}", store, why.empty() || gog || epic ? "" : " (" + why + ")"));
-    if (!known) g_unknownExe = std::format("Game exe is not the build DS2Fix is made for ({} bytes, time stamp {:#x})", size, ts);
+    if (!known)
+        g_unknownExe = std::format("Game exe is not the build DS2Fix is made for ({} bytes, time stamp {:#x}{})", size, ts,
+                                   build == buildcheck::Build::PublicBeta ? ", Steam's publicbeta branch" : "");
 }
 
 void WindowsLines() {
@@ -320,5 +325,6 @@ void WriteHeader(const std::wstring& gameDir) {
                      "\"patches:\", \"Health:\" and \"Perf:\" (frame costs) every 60 s.");
     logger::WriteRaw(rule);
     if (!g_unknownExe.empty()) logger::Warn("{}", g_unknownExe);
+    buildcheck::LogSimulation();
 }
 }  // namespace diag

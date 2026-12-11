@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include "buildcheck.h"
 #include "diag/diag.h"
 #include "log.h"
 #include "patches.h"
@@ -30,6 +31,7 @@ uintptr_t FindPattern(std::string_view text) {
 
 uintptr_t Resolve(const PatchSpec& spec) {
     uintptr_t p = FindPattern(spec.pattern);
+    if (buildcheck::SimulateMissing(spec.name)) p = 0;  // test: DS2Fix_buildtest
     if (!p) {
         diag::NotePatch(spec.name, false, false);
         logger::Warn("{}: pattern not found or ambiguous", spec.name);

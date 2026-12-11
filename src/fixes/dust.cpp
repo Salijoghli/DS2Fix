@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <string>
 
+#include "buildcheck.h"
 #include "dustlogic.h"
 #include "fixes/appearance.h"
 #include "fixes/cheats.h"
@@ -225,6 +226,7 @@ void OnTick() {
 void Install() {
     if (!scriptvm::Init()) {
         logger::Write("Dust: frozen-in-the-air fix NOT applied (script entry points not found)");
+        buildcheck::MarkOff(buildcheck::Feature::Dust);
         return;
     }
     fixes::framelimiter::AddTickListener(&OnTick);

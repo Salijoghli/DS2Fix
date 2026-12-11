@@ -320,6 +320,10 @@ Open decisions:
 
 ## Open
 
+- [ ] **Window names without itemhelp** (found 2026-12-11, work/buildwarn): on Steam's publicbeta exe (itemhelp.localize
+  missing) itemhelp doesn't install, and with it the window-name hooks gamestate uses: the Mod Settings page then
+  counts as open only while its movie calls DS2Fix (5 s), so its tooltips / wheel can stop when idle. Install the
+  window hooks on their own patterns.
 - [ ] **Dust frozen in the air when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near
   16238,275,12737; screenshots, reports 14-12-09 / 14-12-24): fix built, waiting for the user's confirmation (F2 Dev >
   Testing "Dust: back to Death when frozen"); then drop the switch and add a regression check.

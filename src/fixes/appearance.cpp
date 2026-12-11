@@ -77,6 +77,7 @@
 
 #include <safetyhook.hpp>
 
+#include "buildcheck.h"
 #include "inlinehook.h"
 
 #include "appearancelist.h"
@@ -1897,6 +1898,7 @@ void Install() {
         if (!n.ok) missing += std::string(missing.empty() ? "" : ", ") + n.what;
     if (!missing.empty()) {
         logger::Info("Appearance: not found: {}; armor appearance override NOT available", missing);
+        buildcheck::MarkOff(buildcheck::Feature::Appearance);
         return;
     }
     g_createVisual = create;
@@ -1907,6 +1909,7 @@ void Install() {
         g_createHook = {};
         g_requestHook = {};
         logger::Write("Appearance: hooks failed, armor appearance override NOT available");
+        buildcheck::MarkOff(buildcheck::Feature::Appearance);
         return;
     }
     InstallPreview();
