@@ -432,7 +432,7 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
         REQUIRE(s.enabled);
         CHECK_FALSE(s.enabled());
         REQUIRE(s.disabledHint);
-        CHECK(std::string(s.disabledHint) == "Being designed, disabled for now");
+        CHECK(std::string(s.disabledHint) == "Coming in a later update");
     }
     // The Controller tab's rows other than the master switch wait for it (RemapOn is false in the unit tests).
     for (auto* k : {L"ResetButtons", L"SwapSticks"}) {
