@@ -36,6 +36,7 @@
 #include <safetyhook.hpp>
 
 #include "diag/perf.h"
+#include "diag/stall.h"
 #include "fixes/framelimiter.h"
 #include "fixes/loadtimes.h"
 #include "log.h"
@@ -88,9 +89,10 @@ void OnTick() {
         if (g_hitchLines < kMaxHitchLines && (g_lastHitchLog == 0 || Ms(now - g_lastHitchLog) > 2000.0)) {
             ++g_hitchLines;
             g_lastHitchLog = now;
-            logger::Info("GameTiming: long frame {:.0f} ms (usual {:.1f} ms, streaming {:.1f} ms of it{}; {}){}",
+            std::string waited = diag::stall::LastFrameText();
+            logger::Info("GameTiming: long frame {:.0f} ms (usual {:.1f} ms, streaming {:.1f} ms of it{}; {}{}){}",
                          frameMs, usual, sliceMs, framelimiter::Paused() ? ", paused" : "",
-                         diag::perf::LastFrameText(),
+                         diag::perf::LastFrameText(), waited.empty() ? "" : "; " + waited,
                          g_hitchSuppressed ? std::format(", {} more since last line", g_hitchSuppressed)
                                            : std::string());
             g_hitchSuppressed = 0;

@@ -21,4 +21,14 @@ std::vector<std::string> ModuleList(bool& anyNotable);
 std::vector<std::string> OtherSoftwareLines();
 // The game's options file path ("" if none).
 std::wstring OptionsFilePath();
+
+// The watchdog's stack capture (monitor.cpp), shared with the stall sampler (stall.cpp). The main thread (the one
+// running the frame loop; nullptr / 0 before it is known): a handle with suspend / context access, and its id.
+HANDLE MainThread();
+DWORD MainThreadId();
+// Suspends `th` only while its registers and the top of its stack (up to `maxWords` 8-byte words from rsp) are copied:
+// no heap, no locks in between. False if it can't be read.
+bool CopyThread(HANDLE th, CONTEXT& ctx, uint64_t* stack, size_t maxWords, size_t& words);
+// The bytes before `ret` are a call instruction: `ret` is a return address, not some other value on the stack.
+bool AfterCall(uintptr_t ret);
 }  // namespace diag
