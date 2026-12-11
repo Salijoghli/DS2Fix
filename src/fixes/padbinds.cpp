@@ -11,8 +11,11 @@
 //
 // Start and Back are never given to an action (the pause menu, the map). DS2Fix's gear stepping (gearscroll,
 // [Gear] ControllerNext / ControllerPrev, D-pad right / left by default) takes its buttons before the game sees them in
-// gameplay: those buttons are "reserved", no action can be moved onto one, and the action that sits on one (Gear left /
-// right by default) is shown as DS2Fix's gear stepping on the screen.
+// gameplay: the action that sits on one (Gear right / left by default) is shown as DS2Fix's gear stepping on the
+// screen ("DS2Fix: next gear"), and choosing that row moves the gear stepping and its hidden action together
+// (padbindslogic.h Assign: the action on the new button gets the old one). Those two rows can be changed with
+// remapping off too (gear stepping is DS2Fix's own): then the game's map gets the game's buttons with only the gear
+// moves (padbindslogic.h GearOnly), so the action that had the new gear button moves to D-pad right / left.
 //
 // Old keys: before this [Controller] had one key per button (A, B, ..., DPadRight) naming what the game gets for it (a
 // raw remap that never left "being designed"). At load, when none of the action keys is in DS2Fix.ini and the old keys
@@ -47,6 +50,7 @@ constexpr int kOwnerPadMap = 0x60;  // the input owner's pad input map
 constexpr int kBuildSlot = 0x68;    // input map vtable: build the controller state
 
 std::atomic<bool> g_on{false};
+constexpr const wchar_t* kGearSection = L"Gear";
 std::atomic<int> g_layout[pb::kActions];  // the layout as set
 std::atomic<bool> g_applied{false};       // the game's map holds the layout now
 bool g_touched = false;                   // game thread: DS2Fix wrote the map at least once
@@ -157,8 +161,26 @@ void LogActions() {
         }
 }
 
+// The gear stepping buttons as gearscroll has them (its XInput bits back to pr::Button).
+int ButtonOfBit(unsigned short bit) {
+    if (!bit) return pb::kNoButton;
+    for (int b = 0; b < pr::kCount; ++b)
+        if (pr::kBits[b] == bit) return b;
+    return pb::kNoButton;
+}
+pb::Gear GearNow() { return {ButtonOfBit(gearscroll::PadNextButton()), ButtonOfBit(gearscroll::PadPrevButton())}; }
+
+void WriteGear(const pb::Gear& g) {
+    auto name = [](int b) { return b >= 0 ? pr::kNames[b] : L"None"; };
+    config::SetString(kGearSection, L"ControllerNext", name(g.next));
+    config::SetString(kGearSection, L"ControllerPrev", name(g.prev));
+    gearscroll::Reload();
+}
+
 void OnTick() {
-    const bool want = g_on.load(std::memory_order_relaxed) && !gamestate::InMenu();
+    // Remapping off: the game's buttons, unless the gear stepping was moved (its hidden actions move with it).
+    const pb::Layout cur = Current();
+    const bool want = (g_on.load(std::memory_order_relaxed) || !cur.IsDefault()) && !gamestate::InMenu();
     if (testinput::Active() && gamestate::InGameplay()) LogActions();
     if (!want && !g_touched) return;
     void* map = PadMap();
@@ -171,7 +193,7 @@ void OnTick() {
         g_applied.store(false, std::memory_order_relaxed);
         return;
     }
-    pb::Layout l = want ? Load() : pb::Layout();
+    pb::Layout l = want ? cur : pb::Layout();
     int n = WriteSlots(map, l);
     g_touched = true;
     g_applied.store(want && n >= 0, std::memory_order_relaxed);
@@ -184,47 +206,46 @@ void OnTick() {
 }  // namespace
 
 bool On() { return g_on.load(std::memory_order_relaxed); }
-pb::Layout Current() { return Load(); }
-
-unsigned Reserved() {
-    unsigned short mask = gearscroll::PadStepButtons();
-    unsigned r = 0;
-    for (int b = 0; b < pr::kCount; ++b)
-        if (pr::kBits[b] && (mask & pr::kBits[b])) r |= 1u << b;
-    return r;
-}
+pb::Layout Current() { return pb::Shown(Load(), On(), GearNow()); }
+pb::Gear GearButtons() { return GearNow(); }
 
 bool Assign(int action, int button) {
-    if (!On()) return false;
-    pb::Layout l = Load();
-    int before = action >= 0 && action < pb::kActions ? l.button[action] : -1;
-    if (!pb::Assign(l, action, button, Reserved())) return false;
-    Store(l);
-    Write(l);
-    logger::Info("PadBinds: {} on {} (was {}); layout: {}", pb::kInfo[action].label, pr::kLabels[button],
-                 before >= 0 ? pr::kLabels[before] : "?", Describe(l));
+    const bool on = On();
+    const pb::Gear g = GearNow();
+    const pb::Layout shown = pb::Shown(Load(), on, g);
+    if (!pb::Changeable(shown, g, on, action)) return false;
+    const int before = shown.button[action], step = pb::StepOf(shown, g, action);
+    pb::Layout l = shown, stored = Load();
+    pb::Gear ng = g;
+    if (!pb::Assign(l, ng, action, button)) return false;
+    if (on) stored = l;
+    else pb::FollowInStored(stored, g, shown, action, button);  // the same move in the player's own layout
+    Store(stored);
+    Write(stored);
+    if (!(ng == g)) WriteGear(ng);
+    logger::Info("PadBinds: {} on {} (was {}){}; layout: {}{}", step ? (step > 0 ? "DS2Fix next gear" : "DS2Fix previous gear")
+                 : pb::kInfo[action].label, pr::kLabels[button], before >= 0 ? pr::kLabels[before] : "?",
+                 on ? "" : " (remapping off: gear stepping only)", Describe(Current()),
+                 ng == g ? std::string() : std::string("; gear next ") + (ng.next >= 0 ? pr::kLabels[ng.next] : "none") +
+                     ", previous " + (ng.prev >= 0 ? pr::kLabels[ng.prev] : "none"));
     return true;
 }
 
 void Reset() {
     Store(pb::Layout());
     for (auto& i : pb::kInfo) config::RemoveKey(kSection, i.key);
-    logger::Info("PadBinds: controller buttons reset to the game's defaults");
+    WriteGear(pb::Gear());
+    logger::Info("PadBinds: controller buttons and gear stepping (D-pad right / left) reset to the defaults");
 }
 
 bool Changeable(int action) {
-    return On() && action >= 0 && action < pb::kActions && !pb::Shadowed(Load(), action, Reserved());
+    const pb::Gear g = GearNow();
+    return pb::Changeable(Current(), g, On(), action);
 }
 
-int GearStep(int action) {
-    if (action < 0 || action >= pb::kActions) return 0;
-    const unsigned short mask = pr::kBits[Load().button[action]];
-    if (!mask) return 0;
-    if (gearscroll::PadNextButton() & mask) return 1;
-    return gearscroll::PadStepButtons() & mask ? -1 : 0;
-}
+int GearStep(int action) { return pb::StepOf(Current(), GearNow(), action); }
 
-int GearButton() { return pb::ButtonNow(Load(), pb::UseGear, g_applied.load(std::memory_order_relaxed)); }
+int GearButton() { return pb::ButtonNow(Current(), pb::UseGear, g_applied.load(std::memory_order_relaxed)); }
 
 int SlotNow(int action) {
     void* map = PadMap();
@@ -247,7 +268,7 @@ void Reload() {
     }, &bad);
     if (bad) logger::Info("PadBinds: [Controller] puts two actions on one button (or on Start / Back): the defaults are used");
     Store(l);
-    logger::Info("PadBinds: controller bindings {} ({})", On() ? "on" : "off", Describe(l));
+    logger::Info("PadBinds: controller bindings {} ({}); in use: {}", On() ? "on" : "off", Describe(l), Describe(Current()));
 }
 
 void Install() {

@@ -139,7 +139,7 @@ void Tick(double now) {
         g_gearVk = fixes::keybinds::GameplayInput(kCmdGearUse);
         g_jumpVk = fixes::keybinds::GameplayInput(kCmdJump);
         g_gearPad = PadIndex(fixes::padbinds::GearButton());
-        g_jumpPad = PadIndex(fixes::padbinds::On() ? fixes::padbinds::Current().button[padbinds::Jump] : pr::A);
+        g_jumpPad = PadIndex(fixes::padbinds::Current().button[padbinds::Jump]);
     }
     input::PressCount gear = Sum(g_gearVk, g_gearPad), jump = Sum(g_jumpVk, g_jumpPad);
     tl::Input in;

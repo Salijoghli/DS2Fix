@@ -2092,11 +2092,24 @@ pad readers that stand for an action follow it: gearscroll's Soul Splitter filte
 names (Use gear's button while applied, else RT; `padbindslogic.h` `ButtonNow`, `Down`, `Clear`). The game's button
 prompts are text tokens, not checked against this map yet (see TODO).
 
-**The model.** 14 actions on the 14 buttons other than Start / Back, one action per button (`Valid`). Pressing button
-b for action a: `Same` (no change), `Taken` (another action has it: the screen asks, `Assign` swaps the two) or
-`Reserved` (Start, Back, or a button DS2Fix's gear stepping takes in gameplay: `gearscroll::PadStepButtons`, D-pad left
-/ right by default; refused). An action sitting on a reserved button is `Shadowed`: the screen shows it as DS2Fix's
-gear stepping and doesn't open it.
+**The model.** 14 actions on the 14 buttons other than Start / Back, one action per button (`Valid`). DS2Fix's gear
+stepping (`gearscroll`, `[Gear] ControllerNext / ControllerPrev`, D-pad right / left by default) is a `Gear` (two
+`pr::Button`s, `kNoButton` = none): the action sitting on a gear button never reaches the game in gameplay, so its row
+*is* the gear stepping row (`StepOf`: 1 next, -1 previous; "DS2Fix: next gear"). Pressing button b for row a:
+`Same` (no change), `Taken` (another action has it: the screen asks, `Assign` swaps the two), `Menu` (Start / Back,
+refused) or `Trigger` (the swap would put a gear button on LT / RT, which gearscroll's XInput button filter can't
+read; refused). `Assign` moves the gear with the actions: a's row was a gear row -> that gear button is b now; the other
+action's was -> it goes to a's old button (next onto prev's button swaps the two gear buttons).
+Remapping off (2026-12-11, the user: the gear rows replaced the old Gear section's "Pad next / prev gear" choices and
+must work without the master switch, as those did): `Changeable` lets only the gear rows change, and the layout in use
+and on the screen is `Shown` = `GearOnly(gear)`: the game's defaults with Gear right / Gear left moved onto the gear
+buttons (`Assign` from the defaults), so the action that had the new gear button by default goes to D-pad right /
+left and no action is lost under gear stepping; everything else keeps the game's button. padbinds' tick writes the
+pad map whenever that layout isn't the default, remapping on or not. The same move is made in the player's stored
+`[Controller]` layout (`FollowInStored`: the stored action under the old gear button moves to b), so turning remapping
+on later keeps the gear row and hides no other action. Old configs with a gear button no action has (Back, None) get no
+gear row (Reset brings the defaults back). Reset also writes `ControllerNext = DPadRight`, `ControllerPrev = DPadLeft`
+and is no longer greyed with remapping off. The `[Gear]` keys stay page-less settings (`set=` works).
 
 **Ini.** `[Controller] Jump = A`, `Attack = X`, ... (one key per action, `pr::kNames` values, registered as page-less
 Choice settings so `set=` works). Missing / unknown values keep the default; a layout with two actions on one button
@@ -2115,7 +2128,9 @@ look: a dimmer, a dark box with a light edge, the tooltip's text format at 22 px
 same button again calls `padbinds::Assign` (ini written, layout stored, applied on the next game tick). Back / Esc
 cancel. The pad buttons down at the end stay blocked until released. Rows on a gear stepping button read "DS2Fix:
 next gear" / "DS2Fix: prev gear" (`modpagelogic::kGearStepText`, at most `kPadActionChars` so the text
-stays left of the icon) from the page's first draw and are greyed out (`padbinds::Changeable`). The first version of this (2026-12-11) put the
+stays left of the icon) from the page's first draw; the popup names a gear row the same way. Rows greyed out:
+`padbinds::Changeable` (remapping off: all but the gear rows). Each row's icon shows `padbinds::Current()`'s button
+(with remapping off: the buttons the game uses). The first version of this (2026-12-11) put the
 screen into the Move List (CharacterMenu_MoveList) as a fifth category; the user preferred Mod Settings, and the
 game's getMoveList for that category crashed with controller prompts (no keyboard list: null read at `0x1401A7F69`).
 With a controller plugged in the pause menu has no Key Bindings row at all.
