@@ -317,10 +317,6 @@ void Testing() {
     if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Dust stays on Death while no wander perch is in range (and flies back if frozen in the air); off: he hangs there");
-    bool envFix = fixes::envvolume::Enabled();
-    if (ImGui::Checkbox("Shadows: ambient volume around the camera", &envFix)) fixes::envvolume::SetEnabled(envFix);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: an area's ambient light drawn whole while the camera is inside it (no 1 s darkening); off: the game's");
     bool animWin = fixes::animwindow::Enabled();
     if (ImGui::Checkbox("Moves: windows crossed in one frame count", &animWin)) fixes::animwindow::SetEnabled(animWin);
     ImGui::SameLine();
@@ -342,10 +338,6 @@ void Testing() {
     if (ImGui::Checkbox("Move: stuck check per time", &moveFix)) fixes::climb::SetMoveFix(moveFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: walking / falling / ledges / portal flights the same at any FPS; off: the game's per-frame check");
-    bool shopKeys = fixes::shop::ShopKeys();
-    if (ImGui::Checkbox("Shop: Q / E and A / D switch tabs", &shopKeys)) fixes::shop::SetShopKeys(shopKeys);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: in merchant screens Q / E = Buy / Sell (pad LB / RB), A / D = categories (LT / RT); off: the game's keys");
     bool carry = fixes::sacrifice::AlwaysCarry();
     if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
     ImGui::SameLine();
