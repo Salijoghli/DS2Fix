@@ -9,6 +9,13 @@ void Reload();  // re-read settings (menu)
 // frames before DS2Fix's middle click uses Soul Splitter; off = it is used at once.
 bool SplitStill();
 void SetSplitStill(bool on);
+// Controller gear button with Soul Splitter selected (F2 Dev > Testing, on by default): the pad's gear button (RT)
+// splits / rejoins as middle click does (hidden from the game then); off = it goes to the game, which can't use Soul
+// Splitter (as before).
+bool PadSplitter();
+void SetPadSplitter(bool on);
+// Probe: controller gear button presses that used Soul Splitter so far.
+unsigned PadSplitterUses();
 bool FocusWheelGear();
 void SetFocusWheelGear(bool on);
 

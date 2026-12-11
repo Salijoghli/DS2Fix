@@ -39,6 +39,14 @@
 // you then control, if it has Soul Splitter): riding dropped it for good, which read as Soul Splitter getting lost
 // (live_1205 report: split, then Despair, 12:28:13).
 //
+// The controller: RT (the game's gear button on the pad) with Soul Splitter selected went to the game, which can't use
+// it (it isn't the active gear; the gear button is held back, see GearButtonDetour), so a controller player who stepped
+// to Soul Splitter with the D-pad never split (0.7 report "Soul Splitter: nothing works"). A pad state filter now
+// takes an RT press as a middle click is taken: the same conditions (carried objects, Deathgrip targets, the move
+// state, aim, riding, menus: the game's), the same use (g_useQueued: split, or rejoin when split), and RT reads 0 to
+// the game until it is let go (splitterclicklogic.h PadStep). With another gear selected RT is untouched. F2 Dev >
+// Testing "Controller gear button: Soul Splitter".
+//
 // Split from standing. The game's gear button doesn't use gear directly: its handler (PlayerState, 0x1406185BC) asks
 // the active gear (vtable +0x590) and answers a move-state transition from the gear's desc (+0x3EC..+0x3F8), so the
 // use runs from that state. That needs the gear to be the active one, which Soul Splitter never is, so DS2Fix's
@@ -282,6 +290,11 @@ std::atomic<bool> g_carrying{false};  // game thread -> probe
 // Deathgrip enemy targets win").
 std::atomic<bool> g_enemyWins{true};
 std::atomic<unsigned> g_splitterClicksTotal{0};  // middle clicks that used Soul Splitter (probe)
+// The controller's gear button uses Soul Splitter (F2 Dev > Testing "Controller gear button: Soul Splitter").
+std::atomic<bool> g_padSplit{true};
+splitterclick::PadGear g_padGear;            // game thread (the controller state build)
+std::atomic<unsigned> g_padUsesTotal{0};     // pad gear presses that used Soul Splitter (probe)
+std::atomic<int> g_padToSplitter{0}, g_padToGame{0};  // for the log (game thread)
 
 struct PadButton {
     const wchar_t* name;
@@ -503,6 +516,14 @@ void LogClicks() {
     if (int n = g_clicksToSplitter.exchange(0); n && logs < 40) {
         ++logs;
         logger::Info("GearScroll: middle click used Soul Splitter (free state, no contextual action), {}x", n);
+    }
+    if (int n = g_padToSplitter.exchange(0); n && logs < 40) {
+        ++logs;
+        logger::Info("GearScroll: controller gear button used Soul Splitter (free state, no contextual action), {}x", n);
+    }
+    if (int n = g_padToGame.exchange(0); n && logs < 40) {
+        ++logs;
+        logger::Info("GearScroll: controller gear button left to the game ({}), {}x", PassReason(g_pass.load()), n);
     }
 }
 
@@ -1098,7 +1119,33 @@ void OnMouse(RAWMOUSE& m) {
     }
     m.usButtonFlags = f;
 }
+
+// XInput thread: the right trigger, the game's gear button on the pad (its pad map has no other layout). With Soul
+// Splitter selected a press uses it, as a taken middle click does (same conditions, same use path: g_useQueued), and
+// the trigger reads 0 to the game until it is released (splitterclicklogic.h PadStep). Anything else: untouched.
+void OnPadState(DWORD user, XINPUT_GAMEPAD& pad) {
+    if (user != 0) return;
+    bool down = pad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+    bool take = down && !g_padGear.last && g_virtual && g_owner == g_virtualOwner && !g_mounted && InGameplay() &&
+                TakeForSplitter();
+    auto o = splitterclick::PadStep(g_padGear, down, g_padSplit.load(std::memory_order_relaxed), take, g_pass);
+    if (o.use) {
+        ++g_useQueued;
+        ++g_padToSplitter;
+        ++g_padUsesTotal;
+    }
+    if (o.passed) ++g_padToGame;
+    if (o.hide) pad.bRightTrigger = 0;
+}
 }  // namespace
+
+bool PadSplitter() { return g_padSplit.load(); }
+void SetPadSplitter(bool on) {
+    if (g_padSplit.exchange(on) != on)
+        logger::Info("GearScroll: with Soul Splitter selected, the controller gear button {} (F2 Dev > Testing)",
+                     on ? "uses Soul Splitter" : "goes to the game (as before)");
+}
+unsigned PadSplitterUses() { return g_padUsesTotal.load(std::memory_order_relaxed); }
 
 bool Riding() { return g_mounted; }
 bool InstantSelected() { return g_virtual != nullptr; }
@@ -1511,6 +1558,7 @@ void Install() {
     framelimiter::AddTickListener(OnTick);
     audio::SetPostWatcher(OnSoundPosted);
     input::AddPadFilter(OnPad);
+    input::AddPadStateFilter(OnPadState);
     input::AddMouseFilter(OnMouse);
     logger::Info("GearScroll: installed (mouse wheel switches gear)");
 }

@@ -192,6 +192,8 @@ void SetDeferEnabled(bool on) {
     logger::Info("SplitStore: Death's data stored after the split {}", on ? "on" : "off");
 }
 
+int Splits() { return g_splits; }
+
 void Install() {
     uintptr_t split = memory::Resolve(patches::kSplitApart);
     uintptr_t store = memory::Resolve(patches::kStorePlayerData);

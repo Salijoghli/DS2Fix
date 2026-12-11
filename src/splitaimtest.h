@@ -12,6 +12,13 @@
 // push ball was held and the move state (to find a carry the checks miss); one while carrying is FAILED. Ball recipe:
 // in the Abyssal Forge, pick up a push ball with Soul Splitter selected, middle click: the ball must be thrown. "timeout=<s>" (default 900); ends early after 3 checks. Ends with
 // "SplitAimTest: RESULT PASS|FAIL|SKIP <summary>" (SKIP: no press while aiming with Soul Splitter selected).
+// "pad=1" (with DS2Fix_padtest at launch; Soul Splitter and a holdable gear owned: devtest gear=soulsplitter,
+// gear=deathgrip) drives the virtual pad itself: D-pad right to Soul Splitter, RT must split (a new splitApart),
+// hold B (logged only: whether it switched souls), RT must rejoin (no new split, control back on the first body),
+// D-pad to a holdable gear and RT must not split (the gear's move states are logged), back to Soul Splitter and RT
+// must split again, RT rejoins. Each RT waits (up to 4 s) for a free state: a state that keeps the button gets it
+// (the game's, by design). Each step logs "SplitAimTest: pad: <check> ok|FAILED"; the round ends the probe. With pad=1, delay= counts
+// gameplay time outside menus and loads (tools/regress.py's "played" clock), not unbroken HUD-up time.
 #include <string>
 
 namespace splitaimtest {
