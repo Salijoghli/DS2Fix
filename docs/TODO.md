@@ -644,7 +644,7 @@ Open decisions:
   - Wishes: a separate **Hide gear icon** row under HUD (done, Unreleased); rotate Death in the inventory by dragging with the mouse (built, In progress).
 
 ### After 1.0
-- [ ] **Soul Splitter split frame** (2026-12-08, work/splitread): read in full (docs/development.md Performance, item
+- [x] **Soul Splitter split frame** (closed 2026-12-12, the user: "soul splitter is enough, its fine as it is": 20.2-20.4 ms per split in play, from ~40) (2026-12-08, work/splitread): read in full (docs/development.md Performance, item
   2): each split builds both souls anew; per soul Death's inventory is deep-copied onto it, and binding it to the
   world copied Death's inventory, quests and gifts into the game's player record, twice per split. Done: that record
   copy once per split (F2 Testing "Soul Splitter: Death's data stored once per split"): 40 -> 35 ms per split. Check
