@@ -447,7 +447,7 @@ def game(args, parts):
     # The gamelock before anything touches the game folder (the dll install): the caller's (DS2_LOCK_TAG), else
     # regress-<pid> held by this process for the whole run; start.py inherits the tag.
     tag = drv.lock_tag() or 'regress-%d' % os.getpid()
-    took = drv.lock_status(tag)[0] == 'free'
+    took = drv.lock_status(tag)[0] != 'mine'  # held by another owner first (--wait) still means this run takes it
     while True:
         ok, line = drv.take_lock(tag, pid=None if drv.lock_tag() else os.getpid())
         if ok:
