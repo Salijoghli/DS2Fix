@@ -12,6 +12,14 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### New
+- **Controller Bindings**: your own controller buttons, one per action (jump, attack, interact, evade, lock on, wrath,
+  gear, aim, Dust and the rest), in Mod Settings > **Controller**: turn on **Controller remapping** (off by default),
+  choose an action and press the button you want; if another action has it, press it again to swap the two. The
+  Move List's button pictures follow. Menus always use the standard buttons; Start and Back never move.
+  **Reset controller buttons** in the Controller tab puts them back. Soul Splitter's gear button follows the gear
+  action to its new button.
+
 ### Fixes
 - **Soul Splitter on the controller**: with Soul Splitter selected (D-pad), **RT** now splits, and pressed again
   rejoins, as middle click does with the mouse. Before, RT did nothing there, so a controller could never split from

@@ -11,8 +11,13 @@ bool SplitStill();
 void SetSplitStill(bool on);
 // Controller gear button with Soul Splitter selected (F2 Dev > Testing, on by default): the pad's gear button (RT)
 // splits / rejoins as middle click does (hidden from the game then); off = it goes to the game, which can't use Soul
-// Splitter (as before).
+// Splitter (as before). The gear button is the one Use gear is on (fixes::padbinds: RT unless the controller
+// bindings moved it).
 bool PadSplitter();
+// The controller buttons DS2Fix's gear stepping takes in gameplay ([Gear] ControllerNext / ControllerPrev, XInput
+// button bits; 0 = none). Any thread.
+unsigned short PadStepButtons();
+unsigned short PadNextButton();  // the next-gear one of them
 void SetPadSplitter(bool on);
 // Probe: controller gear button presses that used Soul Splitter so far.
 unsigned PadSplitterUses();

@@ -40,7 +40,7 @@
 //   set=<Section>/<Key>=<value>  a DS2Fix setting (DS2Fix.ini section and key), applied live through the settings
 //                                registry like F2 / Mod Settings, in memory only: DS2Fix.ini is not written, the value
 //                                lasts until the game closes (or the player changes it in a menu). set=<Section>/<Key>
-//                                reads it. Not game state: it doesn't switch the save guard on.
+//                                reads it; for a button (Action) it runs it. Not game state: no save guard.
 //   hudget=<path>                read a number of the hudcanvas movie, e.g. hudget=_root.wrathmenu._visible
 //   hudcall=<path>(<arg>, ...)   call a function of the hudcanvas movie, e.g. hudcall=_root.wrathmenu.gotoAndStop(on)
 //                                (numbers pass as numbers, the rest as strings). UI only: no save guard.

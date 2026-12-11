@@ -148,6 +148,7 @@ add_library(DS2Fix SHARED
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
     src/fixes/accessinput.cpp
+    src/fixes/padbinds.cpp
     src/fixes/gun.cpp
     src/fixes/sacrifice.cpp
     src/fixes/rename.cpp
@@ -359,6 +360,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_subtitles.cpp
         tests/test_promptsubs.cpp
         tests/test_accessinput.cpp
+        tests/test_padbinds.cpp
         tests/test_perf.cpp
         tests/test_pace.cpp
         tests/test_pausestill.cpp

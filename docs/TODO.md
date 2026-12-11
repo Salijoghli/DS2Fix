@@ -7,6 +7,13 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Controller Bindings** (2026-12-11, branch work/padactions; the user's design: rows are actions, press the
+  button, swap popup): Mod Settings > Controller > Controller remapping on (off by default until confirmed), then the
+  action rows. To check: the look of the rows and the popup with a pad in use; a taken button twice swaps; in
+  gameplay the moved actions work; menus keep A / B; Reset controller buttons; the Move List's icons follow;
+  Soul Splitter on a moved gear button. Not done: gameplay button prompts still show the game's default buttons.
+  Session 2026-12-11 (virtual pad): rows, icons, swap popup, X/A swap in gameplay, ini keys, Move List icons, Reset,
+  Soul Splitter on LB all pass, no crash; the user: the look and feel with a real pad.
 - [ ] **Soul Splitter on the controller** (2026-12-11, 0.7 report "Soul Splitter: nothing works"; branch
   work/padsplit): with Soul Splitter selected by the D-pad, RT went to the game, which can't use it, so a pad never
   split. RT now splits / rejoins as middle click does (same rules: carried objects, Deathgrip targets, aim, the horse,
@@ -187,8 +194,8 @@ controller rows in the Controller tab, greyed out until Controller remapping is 
 - [ ] **Aim assist** at 50% and 100%: aiming Redemption / a pickup gun near an enemy pulls the view onto it; no pull
   far off. Log: `AccessInput: aim assist pulls ...`; a `... doesn't match its yaw / pitch` line means it can't work.
 - [ ] **Auto-run** key and a pad button set to AutoRun; **camera turn keys** (feel of the speed).
-- [ ] **Controller remap** (Controller remapping on; swap A / B, LB -> LT, sticks swapped): in gameplay only, menus standard, no stray press
-  when a menu opens with the button held.
+- [ ] **Swap sticks** (Controller remapping on): in gameplay only, menus standard. (The per-button remap rows were
+  replaced by Controller Bindings, see In progress.)
 - [ ] **Controller tab** (work/padtab, 2026-12-07): Mod Settings has a Controller tab after Controls (Controls now
   has the Key Bindings icon: the game's own Key Bindings tab icon in the character menu, the grey pad) with the remap
   rows, greyed out until Controller remapping is on. No Start row: Start always pauses (other buttons can send it).

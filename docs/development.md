@@ -1804,15 +1804,81 @@ Sources of text:
 
 Log: the first 30 texts as `Narration: says "..."` (" (sample)" for a Voice / Rate / Volume sample while narration is
 off), then `Narration: N texts spoken so far` every 5 minutes when it changed and when narration is turned off.
+## Controller bindings
+
+`src/fixes/padbinds.cpp` (the layout, the game's pad map, `[Controller]`), the screen in `src/fixes/keybinds.cpp`
+(Controller Bindings section), the pause row in `src/menu/native.cpp`; decisions in `src/padbindslogic.h` (unit tested,
+`tests/test_padbinds.cpp`).
+
+**The game's pad map.** The input owner (global `0x141FF71A0`, the object FindConflict reads; `+0x58` the keyboard
+map) holds the pad input map at `+0x60` (vtable `0x1414419F8`, checked by its slot `+0x68` = the controller state build
+`0x14023795C`, `patches::kPadStateBuild`). Its init (`0x140237500`) writes one XInput device button id per slot:
+`+0x28..+0x34` the sticks' axes, `+0x38` LT (4), `+0x3C` RT (5), `+0x40` A (0x14), `+0x44` X (0x16), `+0x48` Y
+(0x17), `+0x4C` B (0x15), `+0x50` RB (0x19), `+0x54` LB (0x18), `+0x58` RS click (0x1B), `+0x5C` LS click (0x1A),
+`+0x60` Start (0x1C), `+0x64` Back (0x1D), `+0x68` D-pad up (0x1E), `+0x6C` left (0x20), `+0x70` down (0x1F), `+0x74`
+right (0x21) (ids as the device query `0x140752C84` reads them). The state build asks the device (vtable `+0x38`)
+whether each slot's id is down and fills the state byte of a command; matched with the keyboard map's build
+(`0x14016AFB8`, command -> byte): `+0x38` -> `+0x99` GAMEPLAY_FOCUS, `+0x3C` -> `+0x8B` GEAR_DISPLAY (Use gear: the pad's
+gear button, gearscroll's Soul Splitter filter), `+0x40` -> `+0x82` JUMP (and `+0x97` SWIM_DOWN), `+0x44` -> `+0x89`
+PRIMARY_ATTACK, `+0x48` -> `+0x8D` POWERATTACK, `+0x4C` -> `+0x84` CONTEXT (and `+0x95` SWIM_UP), `+0x50` -> `+0x7E`
+BLOCK (evade), `+0x54` -> `+0x9B` WRATH_DISPLAY, `+0x58` -> `+0x9F` AIMMODE, `+0x5C` -> `+0x9D` WATCHER (Dust), `+0x68`
+-> `+0xA1` GEAR_UP, `+0x6C` -> `+0xA3` GEAR_LEFT, `+0x70` -> `+0xA5` SECONDARY_SWITCH, `+0x74` -> `+0xA7` GEAR_RIGHT
+(command ids: the name table `0x1402685F8`). Another query (vtable `+0x138`, `0x140237F4C`) reads the same slots by a
+navigation code (0 -> `+0x40`, 1 -> `+0x4C`, ...): moving Jump would move "accept" there too, so the layout is only in
+the map outside the menus.
+
+**Applying.** Every game tick (`framelimiter` tick listener) `padbinds` makes the 14 action slots hold the layout while
+`[Controller] Remap` is on and `!gamestate::InMenu()` (gameplay, cutscenes, dialogue), and the game's ids otherwise;
+nothing is written while remapping is off and the map was never changed. The raw pad isn't changed, so DS2Fix's own
+pad readers that stand for an action follow it: gearscroll's Soul Splitter filter takes the button `padbinds::GearButton()`
+names (Use gear's button while applied, else RT; `padbindslogic.h` `ButtonNow`, `Down`, `Clear`). The game's button
+prompts are text tokens, not checked against this map yet (see TODO).
+
+**The model.** 14 actions on the 14 buttons other than Start / Back, one action per button (`Valid`). Pressing button
+b for action a: `Same` (no change), `Taken` (another action has it: the screen asks, `Assign` swaps the two) or
+`Reserved` (Start, Back, or a button DS2Fix's gear stepping takes in gameplay: `gearscroll::PadStepButtons`, D-pad left
+/ right by default; refused). An action sitting on a reserved button is `Shadowed`: the screen shows it as DS2Fix's
+gear stepping and doesn't open it.
+
+**Ini.** `[Controller] Jump = A`, `Attack = X`, ... (one key per action, `pr::kNames` values, registered as page-less
+Choice settings so `set=` works). Missing / unknown values keep the default; a layout with two actions on one button
+falls back to the defaults (logged). The keys of the earlier per-button design (`A = Same`, ..., `DPadRight = Same`)
+are read once at load: when no action key is set and they only rearrange the action buttons (`ConvertOld`: every
+target a button, none sent by two, Start / Back untouched) they are written as action keys; in any case they are
+removed. Their `None` / `AutoRun` targets have no counterpart. `Swap sticks` stays the raw stick swap of `accessinput`.
+
+**The rows.** Mod Settings > Controller (`src/menu/modpage.cpp`, "Controller action rows"): one Choice setting per
+action with `Setting::padAction`, shown as a checkbox-style row (label; the button's icon at the right,
+`modpagelogic::PadIconOfToggle`, the game's pad icon or a drawn glyph as for the other pad icons). Choosing it (the
+toggle event; the checkbox is put back) starts a capture: input blocked (the game and the page get no pad or keys),
+DS2Fix reads the raw pad (`input::ReadPad`) and takes the first press after every button was up. `Check`: Same ends it,
+Reserved shows a popup saying why, Taken shows "X is used by Attack. Press X again to swap" (a popup in the tooltip's
+look: a dimmer, a dark box with a light edge, the tooltip's text format at 22 px, centred on the visible stage); the
+same button again calls `padbinds::Assign` (ini written, layout stored, applied on the next game tick). Back / Esc
+cancel. The pad buttons down at the end stay blocked until released. Rows on a gear stepping button read "DS2Fix:
+next gear" / "DS2Fix: prev gear" (`modpagelogic::kGearStepText`, at most `kPadActionChars` so the text
+stays left of the icon) from the page's first draw and are greyed out (`padbinds::Changeable`). The first version of this (2026-12-11) put the
+screen into the Move List (CharacterMenu_MoveList) as a fifth category; the user preferred Mod Settings, and the
+game's getMoveList for that category crashed with controller prompts (no keyboard list: null read at `0x1401A7F69`).
+With a controller plugged in the pause menu has no Key Bindings row at all.
+
+**Move guides.** The Move List's rows show moves through the game's text button replacement (scripts.obsp
+TextReplacementList: per platform package `ui_buttons_x360 / _xbox / _ps3 / _pc / _steam`, items
+PlatformButtonTextReplacementItem `Btn_Jump` -> `ui_Button_Face_3` + GAMEPLAY_JUMP, `Btn_Attack` -> `ui_button_face_0`,
+...). A pad token always gets its fixed icon (the action is for the keyboard's key names), so the pad map isn't
+consulted. While remapping is on, keybinds rewrites the icons in each row renderer's move text every frame the movie
+is drawn (`padbindslogic.h RemapIcons`: the icon of an action's default button -> the icon of the button it is on;
+one pass; `ui_buttons_pc` left alone), skipping text it left itself. The gameplay prompts use the same replacement
+and are not rewritten (they show the game's default buttons).
+
 ## How the accessibility input options work
 
 Gate (2026-12-08): each `[Controls]` feature is disabled until checked in game (`accessinput.h`, rows greyed out,
 values read as off): `kLockOnToggleAvailable` (no controller state hook), `kHoldToMashAvailable` (no mash hook),
 `kAimAssistAvailable` (strength 0, AimAssist() returns at once), `kAutoRunAvailable` (no stick filter; a controller
 button's `AutoRun` counts as Same and isn't offered), `kCameraKeysAvailable` (no tick listener while auto-run is off
-too). `kRemapAvailable` gates controller remapping (`[Controller]`): `Remap` reads as off, the map stays the identity,
-the pad state filter isn't added (it is also auto-run's, so it comes back with either gate), every Controller tab row
-is greyed out (the tab itself stays, so the tab strip and its layout tests are unchanged).
+too). `kRemapAvailable` (true since 2026-12-11) gates controller remapping (`[Controller]`); remapping itself is off by
+default (`[Controller] Remap = 0`) until the user confirms it: see [Controller bindings](#controller-bindings).
 
 `src/fixes/accessinput.cpp`, decisions in `src/accessinputlogic.h` (unit tested, `tests/test_accessinput.cpp`). All off
 by default (`[Controls]`, `[Controller]`).

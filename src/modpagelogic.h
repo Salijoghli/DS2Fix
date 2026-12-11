@@ -116,6 +116,18 @@ inline Rect PadIconOf(bool chosen) {
     double l = chosen ? body.r - 5 - kPadIcon : body.l + 3;
     return {l, mid - kPadIcon / 2, l + kPadIcon, mid + kPadIcon / 2};
 }
+// A controller action row (Setting::padAction, a checkbox row whose checkbox isn't shown): the button's icon at the
+// right end of the row's body, as tall as the 28 px body (the user, 2026-12-11: bigger, at the end, no gap after it).
+// Relative to the clip (scale 1).
+inline Rect PadIconOfToggle() {
+    constexpr double size = 28, mid = 14;
+    double l = kToggleBody.r - 6 - size;
+    return {l, mid - size / 2, l + size, mid + size / 2};
+}
+// The text left of that icon: "DS2Fix: next gear" (17) fits, "DS2Fix: previous gear" (21) ran into the icon (game,
+// 2026-12-11). The text of an action row on a button DS2Fix's gear stepping takes: [0] previous, [1] next.
+constexpr size_t kPadActionChars = 17;
+constexpr const char* kGearStepText[2] = {"DS2Fix: prev gear", "DS2Fix: next gear"};
 inline double ClipOffset(Kind k) { return -BoxOf(k).t; }  // the clip's y below its box's top
 // The clip's x relative to the column's x, and its scale.
 inline double ClipDX(Kind k) { return kBodyL - BodyOf(k).l; }

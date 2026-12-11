@@ -98,6 +98,8 @@
 #include <vector>
 
 #include "accessinputlogic.h"
+#include "fixes/padbinds.h"
+#include "padbindslogic.h"
 #include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -162,7 +164,13 @@ bool g_pending = false;
 ULONGLONG g_pendingAt = 0;
 const char* g_from = "";
 bool g_test = false;
-int g_captureTab = -1, g_captureRow = -1;  // Key row waiting for a key
+int g_captureTab = -1, g_captureRow = -1;  // Key row waiting for a key (or a controller action row for a button)
+bool g_capturePad = false;                 // the capture is a controller action row's (Setting::padAction)
+int g_padSwap = -1;                        // a taken button pressed once: pressing it again swaps
+bool g_padArmed = false;                   // every pad button was up since the capture started
+uint32_t g_padLast = 0;                    // pad buttons down at the last tick (pr::Pressed bits)
+bool g_padEscDown = false;
+uint32_t g_holdPadMask = 0;                // input stays blocked until these pad buttons are up
 int g_holdVk = 0;                          // input stays blocked until this key (or pad B) is up
 bool g_holdPadB = false;
 // A row that was a focus stand-in (invisible) when it got the focus: a mouse press there focuses it (it scrolls in)
@@ -244,6 +252,10 @@ const settings::Setting& SettingOf(const Row& r) { return settings::All()[r.sett
 
 std::string RowText(const Row& r, bool capturing = false) {
     auto& s = SettingOf(r);
+    if (s.padAction >= 0 && !capturing) {  // a row on a gear stepping button says so (its icon: the button)
+        int step = fixes::padbinds::GearStep(s.padAction);
+        if (step) return modpagelogic::kGearStepText[step > 0 ? 1 : 0];
+    }
     return settings::PageText(s, settings::Read(s), capturing);
 }
 
@@ -265,7 +277,7 @@ void UpdateDisabled(Row& r, bool force) {
     r.disabled = dis;
     SetBool(r.path + ".disabled", dis);
     if (r.slider) SetBool(r.path + ".m_Slider.disabled", dis);
-    if (s.padButton >= 0)
+    if (s.padButton >= 0 || s.padAction >= 0)
         for (const char* c : {".ds2fixPad0", ".ds2fixPad1"}) SetNum(r.path + c + "._alpha", dis ? kPadDimAlpha : 100);
 }
 
@@ -308,7 +320,8 @@ void SetupRow(Row& r, const gfx::Value& rootObj) {
         if (s.kind == Kind::Bool) SetBool(r.path + ".toggled", v.f != 0);
         Listen(r.path, "toggle", "onToggleOptionChange", rootObj);
     }
-    SetText(r, settings::PageText(s, v));
+    // An action row on a gear stepping button names DS2Fix's use from the start, not only after a refresh.
+    SetText(r, s.padAction >= 0 ? RowText(r) : settings::PageText(s, v));
     UpdateDisabled(r, true);
 }
 
@@ -384,6 +397,7 @@ std::string PadProbe(int i) { return std::string(kPage) + ".ds2fixPadProbe" + st
 // The button the row's icon `side` shows now (-1: none).
 int PadButtonNow(const Row& r, int side) {
     auto& s = SettingOf(r);
+    if (s.padAction >= 0) return side == 0 ? -1 : ::padbinds::ButtonOf(settings::Read(s).text.c_str());
     if (side == 0) return s.padButton;
     if (s.kind != Kind::Choice) return -1;
     return accessinput::padremap::ShownButton(s.padButton, settings::Read(s).text.c_str());
@@ -465,8 +479,9 @@ void DrawGlyph(const std::string& clip, int b) {
 
 // A picture (w x h in the clip's units at scale 100) fitted into its square, centred, its shape kept on screen.
 void FitPadIcon(Row& r, int side, double w, double h) {
-    const double sx = ml::ClipScale(ml::Kind::Slider), sy = ml::ClipScaleY(ml::Kind::Slider);
-    ml::Rect box = ml::PadIconOf(side == 1);
+    const ml::Kind kind = r.slider ? ml::Kind::Slider : ml::Kind::Toggle;
+    const double sx = ml::ClipScale(kind), sy = ml::ClipScaleY(kind);
+    ml::Rect box = r.slider ? ml::PadIconOf(side == 1) : ml::PadIconOfToggle();
     double f = ml::kPadIcon / std::max(w, h);  // stage px per image px
     double sw = w * f, sh = h * f;             // on the stage
     std::string clip = PadClip(r, side);
@@ -499,7 +514,7 @@ void LoadPadIcon(Row& r, int side, int b) {
 
 // Row r's icons show its button and the button its value names (after the build and a value change).
 void UpdatePadIcons(Row& r) {
-    if (r.setting < 0 || SettingOf(r).padButton < 0) return;
+    if (r.setting < 0 || (SettingOf(r).padButton < 0 && SettingOf(r).padAction < 0)) return;
     for (int side = 0; side < 2; ++side) {
         int b = PadButtonNow(r, side);
         if (b != r.padIcon[side]) LoadPadIcon(r, side, b);
@@ -1309,7 +1324,7 @@ void BuildTab(int k, const char* name, const gfx::Value& rootObj) {
         }
         Row r;
         r.setting = i;
-        r.slider = s.kind == Kind::Float || s.kind == Kind::Int || s.kind == Kind::Choice;
+        r.slider = (s.kind == Kind::Float || s.kind == Kind::Int || s.kind == Kind::Choice) && s.padAction < 0;
         std::string clip = "ds2fixRow" + std::to_string(n);
         r.path = t.pane + "." + clip;
         gfx::Call(g_root, t.pane + (r.slider ? ".m_AimSensitivity" : ".m_Rumble") + ".duplicateMovieClip",
@@ -1510,6 +1525,154 @@ void StartCapture(int tab, int row) {
     logger::Info("Mod Settings: '{}' waits for a key", SettingOf(r).label);
 }
 
+// ---- Controller action rows (Setting::padAction, the Controller tab): choose the row, press a controller button.
+// While a row waits, input is blocked (the game and the page get no pad or keys) and DS2Fix reads the pad itself
+// (input::ReadPad is not filtered): the first press after every button was up. A button another action has opens a
+// popup in the tooltip's look ("X is used by Attack. Press X again to swap"); the same button again swaps
+// (padbinds::Assign), another button asks again. Start / Back and the gear stepping buttons are refused in the popup.
+// Back or Esc cancels. The button that ended it stays blocked until it is up (it must not reach the page as a press).
+constexpr const char* kPop = "_root.m_PageMC.ds2fixPadPop";
+constexpr const char* kPopText = "_root.m_PageMC.ds2fixPadPop.txt";
+
+void HidePadPopup() {
+    if (g_root && Exists(kPop)) SetBool(std::string(kPop) + "._visible", false);
+}
+
+void ShowPadPopup(const std::string& text) {
+    if (!Exists(kPop)) {
+        gfx::Call(g_root, std::string(kPage) + ".createEmptyMovieClip",
+                  {gfx::Value::String("ds2fixPadPop"), gfx::Value::Number(5001)});
+        gfx::Call(g_root, std::string(kPop) + ".createTextField",
+                  {gfx::Value::String("txt"), gfx::Value::Number(2), gfx::Value::Number(18), gfx::Value::Number(14),
+                   gfx::Value::Number(420), gfx::Value::Number(100)});
+        std::string f = kTipFmt, t = kPopText;
+        gfx::Value fmt;
+        SetNum(f + ".size", 22);
+        SetStr(f + ".align", "center");
+        if (gfx::GetValue(g_root, kTipFmt, fmt) && IsObject(fmt)) gfx::Invoke(g_root, (t + ".setNewTextFormat").c_str(), &fmt, 1);
+        gfx::ReleaseValue(fmt);
+        SetNum(f + ".size", kTipSize * g_tipScale);  // the tooltip's own size back
+        SetStr(f + ".align", "left");
+        SetBool(t + ".embedFonts", true);
+        SetBool(t + ".html", false);
+        SetBool(t + ".multiline", true);
+        SetBool(t + ".wordWrap", true);
+        SetBool(t + ".selectable", false);
+    }
+    std::string t = kPopText, pop = kPop;
+    SetStr(t + ".text", text);
+    double th = 0;
+    Num(t + ".textHeight", th);
+    SetNum(t + "._height", th + 8);
+    const double w = 456, h = th + 8 + 28;
+    gfx::Call(g_root, pop + ".clear");
+    Rect(pop, -3000, -3000, 3000, 3000, 0x000000, 45);  // a dimmer over the page
+    Rect(pop, 0, 0, w, h, 0x7A7A7A, 95);                 // the box: a thin light edge, the tooltip's dark inside
+    Rect(pop, 2, 2, w - 2, h - 2, 0x000000, 96);
+    // Centred on the visible part of the stage.
+    SetNum(pop + "._x", (g_area.vis.l + g_area.vis.r) / 2 - w / 2);
+    SetNum(pop + "._y", (g_area.vis.t + g_area.vis.b) / 2 - h / 2);
+    SetBool(pop + "._visible", true);
+}
+
+uint32_t PadDown() {
+    XINPUT_STATE st{};
+    if (input::ReadPad(0, &st) != ERROR_SUCCESS) return 0;
+    accessinput::padremap::Pad p;
+    p.buttons = st.Gamepad.wButtons;
+    p.lt = st.Gamepad.bLeftTrigger;
+    p.rt = st.Gamepad.bRightTrigger;
+    return accessinput::padremap::Pressed(p);
+}
+
+void RefreshPadRows() {
+    for (auto& t : g_tabs)
+        for (auto& r : t.rows)
+            if (r.setting >= 0 && SettingOf(r).padAction >= 0) {
+                UpdatePadIcons(r);
+                if (!(g_capturePad && &r == &g_tabs[g_captureTab].rows[g_captureRow])) SetText(r, RowText(r));
+            }
+    RefreshDisabled();
+}
+
+void StartPadCapture(int tab, int row) {
+    g_captureTab = tab;
+    g_captureRow = row;
+    g_capturePad = true;
+    g_padSwap = -1;
+    g_padArmed = false;
+    g_padLast = PadDown();
+    g_padEscDown = input::KeyDown(VK_ESCAPE);
+    Row& r = g_tabs[tab].rows[row];
+    SetText(r, RowText(r, true));
+    input::SetBlocked(true);
+    HideTip();
+    logger::Info("Mod Settings: '{}' waits for a controller button", SettingOf(r).label);
+}
+
+void EndPadCapture(const char* why) {
+    Row& r = g_tabs[g_captureTab].rows[g_captureRow];
+    logger::Info("Mod Settings: '{}' controller capture ended ({})", SettingOf(r).label, why);
+    g_captureTab = g_captureRow = -1;
+    g_capturePad = false;
+    g_padSwap = -1;
+    HidePadPopup();
+    g_holdPadMask = PadDown();  // blocked until these are up
+    g_holdVk = input::KeyDown(VK_ESCAPE) ? VK_ESCAPE : 0;
+    if (!g_holdPadMask && !g_holdVk) input::SetBlocked(menu::IsOpen());
+    if (Alive()) {
+        SetText(r, RowText(r));
+        RefreshPadRows();
+    }
+}
+
+void PadCaptureTick() {
+    namespace pb = ::padbinds;
+    namespace pr = accessinput::padremap;
+    if (!Alive()) {
+        g_captureTab = g_captureRow = -1;
+        g_capturePad = false;
+        input::SetBlocked(menu::IsOpen());
+        return;
+    }
+    const bool esc = input::KeyDown(VK_ESCAPE);
+    const bool escPress = esc && !g_padEscDown;
+    g_padEscDown = esc;
+    const uint32_t down = PadDown();
+    if (!g_padArmed) g_padArmed = down == 0;
+    const uint32_t pressed = g_padArmed ? down & ~g_padLast : 0;
+    g_padLast = down;
+    if (escPress || (pressed & (1u << pr::Back))) return EndPadCapture("cancelled");
+    if (!pressed) return;
+    int b = 0;
+    while (!(pressed & (1u << b))) ++b;
+    auto& s = SettingOf(g_tabs[g_captureTab].rows[g_captureRow]);
+    const int a = s.padAction;
+    int other = -1;
+    const pb::Press p = pb::Check(fixes::padbinds::Current(), a, b, fixes::padbinds::Reserved(), &other);
+    logger::Info("Mod Settings: '{}': {} pressed", s.label, pr::kLabels[b]);
+    if (p == pb::Press::Same) return EndPadCapture("its own button");
+    if (p == pb::Press::Reserved) {
+        g_padSwap = -1;
+        ShowPadPopup(std::string(pr::kLabels[b]) +
+                     (b == pr::Start || b == pr::Back ? " stays the menu button." : " steps through gear (DS2Fix).") +
+                     "\nPress another button, or Back to cancel.");
+        Sound("UI_options_value_confirm");
+        return;
+    }
+    if (g_padSwap == b) {
+        bool ok = fixes::padbinds::Assign(a, b);
+        Sound("UI_options_value_confirm");
+        return EndPadCapture(ok ? "swapped" : "swap refused");
+    }
+    g_padSwap = b;
+    std::string otherName = other >= 0 ? settings::PageLabel(*settings::Find(L"Controller", pb::kInfo[other].key)) : "?";
+    ShowPadPopup(std::string(pr::kLabels[b]) + " is used by " + otherName + ".\nPress " + pr::kLabels[b] +
+                 " again to swap, or Back to cancel.");
+    logger::Info("Mod Settings: swap popup: {} is used by {}", pr::kLabels[b], otherName);
+    Sound("UI_options_value_confirm");
+}
+
 // "A parent setOption (name, value)" from one of our rows.
 void OnChange(const char* name, const gfx::Value* value) {
     int idx = std::atoi(name + std::strlen(kPrefix));
@@ -1528,6 +1691,11 @@ void OnChange(const char* name, const gfx::Value* value) {
         return;
     }
     g_revealed = nullptr;
+    if (s.padAction >= 0) {  // a controller action row: wait for a controller button (its checkbox stays as it is)
+        SetBool(r.path + ".toggled", false);
+        StartPadCapture(tab, row);
+        return;
+    }
     settings::Value v = settings::Read(s);
     double d = 0;
     switch (s.kind) {
@@ -1570,6 +1738,7 @@ void OnChange(const char* name, const gfx::Value* value) {
         case Kind::Action:
             logger::Info("Mod Settings: '{}' chosen", s.label);
             if (s.apply) s.apply();
+            RefreshPadRows();  // Reset controller buttons: the action rows' icons
             if (s.pageStatus)
                 if (const char* st = s.pageStatus(); st && *st && std::strlen(st) <= settings::kPageCheckChars)
                     SetText(r, st);
@@ -1970,12 +2139,18 @@ void OnTick() {
         g_pending = false;
         logger::Info("Mod Settings: no Options screen opened after the {} request, request dropped", g_from);
     }
+    if (g_holdPadMask && !(PadDown() & g_holdPadMask)) {
+        g_holdPadMask = 0;
+        if (!g_holdVk && !g_holdPadB) input::SetBlocked(menu::IsOpen());
+    }
     if ((g_holdVk || g_holdPadB) && !(g_holdVk && input::KeyDown(g_holdVk)) && !(g_holdPadB && PadB())) {
         g_holdVk = 0;
         g_holdPadB = false;
-        input::SetBlocked(menu::IsOpen());
+        if (!g_holdPadMask) input::SetBlocked(menu::IsOpen());
     }
-    if (g_captureTab >= 0) {
+    if (g_captureTab >= 0 && g_capturePad) {
+        PadCaptureTick();
+    } else if (g_captureTab >= 0) {
         if (!Alive()) {
             g_captureTab = g_captureRow = -1;
             input::SetBlocked(menu::IsOpen());
@@ -2068,10 +2243,13 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     if (std::strcmp(fn, "onExit") == 0) {
         // Nothing of the page may outlive it: key capture, the input block it holds, the movie, the rows. The
         // ExternalInterface filter stays installed but only acts on a new Request or on this (now cleared) movie.
-        bool capture = g_captureTab >= 0, hold = g_holdVk || g_holdPadB;
+        bool capture = g_captureTab >= 0, hold = g_holdVk || g_holdPadB || g_holdPadMask;
         g_captureTab = g_captureRow = -1;
+        g_capturePad = false;
+        g_padSwap = -1;
         g_holdVk = 0;
         g_holdPadB = false;
+        g_holdPadMask = 0;
         if (capture || hold) input::SetBlocked(menu::IsOpen());
         g_root = nullptr;
         g_shown = false;
