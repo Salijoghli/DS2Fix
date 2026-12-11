@@ -86,6 +86,12 @@ void* HookCursorPosImport(void* replacement, void** original);
 // The device the player used last: true = the pad (a button, stick or trigger), false = keyboard / mouse (a key or
 // button press, the wheel, or a real mouse movement). Followed on every input the game window gets. Any thread.
 bool PadUsedLast();
+// The game's own prompt mode (gamepromptslogic.h): its button platform (PlatformHelper +0x38; 1 = keyboard prompts,
+// 4 / 5 = controller), -1 when not readable. GamePromptsPad: the game shows controller prompts (unknown: PadUsedLast).
+// Anything drawn beside the game's prompts follows this; PadUsedLast stays for what is about DS2Fix's own input
+// (which device pressed, DS2Fix's own screens). Any thread.
+int GameButtonPlatform();
+bool GamePromptsPad();
 // A PlayStation pad is plugged in (Sony game pad in the Raw Input device list; it reaches the game through Steam
 // Input / DS4Windows as XInput). Looked up again after a device change and every few seconds. Present thread.
 bool PlayStationPad();

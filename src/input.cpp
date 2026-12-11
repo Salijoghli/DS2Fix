@@ -17,11 +17,14 @@
 #include "config.h"
 #include "fixes/borderless.h"
 #include "fixes/framelimiter.h"
+#include "gamepromptslogic.h"
 #include "inputlatchlogic.h"
 #include "iat.h"
 #include "log.h"
+#include "memory.h"
 #include "padcache.h"
 #include "padglyphs.h"
+#include "patches.h"
 #include "testinput.h"
 
 namespace input {
@@ -726,6 +729,20 @@ DWORD ReadPad(DWORD user, XINPUT_STATE* state) {
 }
 
 bool PadUsedLast() { return g_padLast.load(std::memory_order_relaxed); }
+
+int GameButtonPlatform() {
+    static void* const* ref = [] {
+        uintptr_t at = memory::Resolve(patches::kPlatformHelperRef);
+        if (!at) logger::Write("Input: the game's prompt mode (PlatformHelper) not found; prompts follow the device used last");
+        return at ? reinterpret_cast<void* const*>(memory::RelTarget(at, 3, 7)) : nullptr;
+    }();
+    if (!ref) return -1;
+    auto helper = static_cast<const uint8_t*>(*ref);
+    if (!helper) return -1;
+    return *reinterpret_cast<const int*>(helper + 0x38);
+}
+
+bool GamePromptsPad() { return gamepromptslogic::PadPrompts(GameButtonPlatform(), PadUsedLast()); }
 
 bool PlayStationPad() {
     static bool found = false;

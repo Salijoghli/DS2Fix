@@ -25,6 +25,7 @@
 #include "shoptest.h"
 
 #include <windows.h>
+#include <xinput.h>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -451,6 +452,84 @@ bool Navigate(const std::string& text, double now) {
     return false;
 }
 
+// ---- prompts=1 (with keys=1): the key letters follow the game's own prompt mode ---------------------------------
+// Needs the virtual pad (DS2Fix_padtest at launch). Before the key checks: untouched, a pad press (LB: Buy, harmless),
+// a keyboard key (Q: Buy) plus a mouse move, a pad press again. After each: the game's button platform
+// (input::GameButtonPlatform), DS2Fix's device used last and the four caps' letters as the movie holds them
+// (fixes::shop::ShopShown().caps). Letters must be there exactly when the game shows keyboard prompts (platform 1).
+bool g_prompts = false;
+int g_promptPhase = 0, g_promptChecks = 0;
+bool g_padDown = false;
+void PadButtons(WORD buttons) {
+    XINPUT_GAMEPAD g{};
+    g.wButtons = buttons;
+    input::SetFakePad(&g);
+}
+struct PromptPhase {
+    const char* what;
+    const char* shot;
+};
+constexpr PromptPhase kPromptPhases[] = {{"untouched (virtual pad plugged in at start)", "shop_prompts_start"},
+                                         {"after a pad press (LB)", "shop_prompts_pad"},
+                                         {"after a keyboard key (Q) and a mouse move", "shop_prompts_key"},
+                                         {"after a pad press again (LB)", "shop_prompts_pad2"}};
+
+void PromptCheck(const PromptPhase& p) {
+    fixes::shop::Shown s = fixes::shop::ShopShown();
+    bool keyboardPrompts = s.platform == 1;
+    bool letters = s.caps.find_first_not_of("- ") != std::string::npos;
+    bool ok = !s.caps.empty() && s.platform != -2 && letters == keyboardPrompts &&
+              (!keyboardPrompts || (s.caps.size() >= 3 && s.caps[0] == 'Q' && s.caps[2] == 'E'));
+    std::string line = std::format("prompts {}: game button platform {} ({} prompts), DS2Fix device used last {}, caps "
+                                   "\"{}\"{}",
+                                   p.what, s.platform, keyboardPrompts ? "keyboard" : "controller",
+                                   input::PadUsedLast() ? "pad" : "keyboard / mouse", s.caps, ok ? "" : " WRONG");
+    ++g_promptChecks;
+    if (ok) Note(line);
+    else Fail(line);
+    logger::Info("ShopTest: SHOT {}", p.shot);
+}
+
+// True when every phase ran.
+bool PromptsStep(double now, double inStep) {
+    constexpr int kPhases = static_cast<int>(std::size(kPromptPhases));
+    if (g_promptPhase >= kPhases * 2) return true;
+    int phase = g_promptPhase / 2;
+    bool acted = g_promptPhase % 2 == 1;
+    if (!acted) {  // act
+        if (phase == 1 || phase == 3) {
+            if (!g_padDown) {
+                if (inStep < 1.0) return false;
+                PadButtons(XINPUT_GAMEPAD_LEFT_SHOULDER);
+                g_padDown = true;
+                g_stepAt = now;
+                return false;
+            }
+            if (inStep < 0.15) return false;
+            PadButtons(0);
+            g_padDown = false;
+        } else if (phase == 2) {
+            if (inStep < 1.0 || !Tap(0x10, false, now)) return false;  // Q
+            INPUT m{};
+            m.type = INPUT_MOUSE;
+            m.mi.dx = 80;
+            m.mi.dy = 30;
+            m.mi.dwFlags = MOUSEEVENTF_MOVE;
+            input::Send(m);
+        } else if (inStep < 1.5) {
+            return false;
+        }
+        ++g_promptPhase;
+        g_stepAt = now;
+        return false;
+    }
+    if (inStep < 1.2) return false;  // the caps update every 10 frames
+    PromptCheck(kPromptPhases[phase]);
+    ++g_promptPhase;
+    g_stepAt = now;
+    return g_promptPhase >= kPhases * 2;
+}
+
 // ---- keys=1: the shop keys (fixes/shop.cpp) --------------------------------------------------------------------
 // Q / E / A / D presses (scan codes, as a player's) and what the merchant movie shows after each (fixes::shop::
 // ShopShown: its g_Mode and the category list's index). The keys go through input::Send like the probe's other keys.
@@ -570,8 +649,10 @@ void OnTick() {
             Note("shop closed with Esc");
             return Finish(g_fail ? "FAIL" : "PASS",
                           g_fail ? g_failures
-                                 : std::format("{} key checks ({} of them categories) as expected", g_keyChecks,
-                                               g_categoryChecks));
+                                 : std::format("{} key checks ({} of them categories){} as expected", g_keyChecks,
+                                               g_categoryChecks,
+                                               g_prompts ? std::format(", {} prompt checks", g_promptChecks)
+                                                         : std::string()));
         }
         if (g_keyDown || (inStep > 1.0 && inStep < 8)) {
             if (Tap(kEsc, false, now)) g_stepAt = now - 0.5;
@@ -624,6 +705,7 @@ void OnTick() {
                 if (inStep > 10) return Finish("FAIL", "a dialog stayed over the shop");
                 return;
             }
+            if (g_prompts && !PromptsStep(now, inStep)) return;
             if (KeysStep(now, inStep)) go(Step::CloseShop);
             return;
         case Step::CloseShop:
@@ -738,6 +820,7 @@ void Install(const std::wstring& gameDir) {
     g_buy = Option(buf, "buy=", 0, 1, 1) != 0;
     g_trace = Option(buf, "trace=", 0, 1, 0) != 0;
     g_keys = Option(buf, "keys=", 0, 1, 0) != 0;
+    g_prompts = g_keys && Option(buf, "prompts=", 0, 1, 0) != 0;
     g_go = Option(buf, "go=", 0, 1, 0) != 0;
     g_direct = !g_go && Option(buf, "open=", 0, 1, 1) != 0;
     g_delay = Option(buf, "delay=", 0, 3600, 0);
@@ -762,9 +845,10 @@ void Install(const std::wstring& gameDir) {
     if (gfx::InstallExternal()) gfx::AddExternalFilter(&OnExternal);
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("ShopTest: probe on: wait {:.0f} s, fixed row \"{}\", rolled row \"{}\", talk to merchants {}, popup "
-                 "skip {}, buy {}, trace {}, keys {}, open {}, delay {:.0f} s; this session's saves go to a temp folder",
+                 "skip {}, buy {}, trace {}, keys {}{}, open {}, delay {:.0f} s; this session's saves go to a temp folder",
                  g_wait, g_fixedText, g_rolledText, g_talk ? "on" : "off", g_skipOn ? "on" : "off",
                  g_buy ? "on" : "off (open only)", g_trace ? "on" : "off", g_keys ? "on" : "off",
+                 g_prompts ? " (prompts too)" : "",
                  g_direct ? "directly (showMerchant)" : g_go ? "travel to Vulgrim, talk" : "talk to a merchant nearby",
                  g_delay);
 }
