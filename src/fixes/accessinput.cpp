@@ -21,16 +21,12 @@
 // held, DS2Fix sets the pressed byte for the length of one mash update call every mash::kPeriod (10 per second; real
 // presses count as before and restart the wait), so the game's own increment (and its struggle path) runs.
 //
-// Controller remapping, [Controller] (Mod Settings' Controller tab); Remap is the master switch (its rows are greyed
-// out while it is off).
-// Before the game reads the pad (input::AddPadStateFilter, the XInput hook), each button is replaced by the button its row names (Same = itself, None = nothing, AutoRun = DS2Fix's auto-run
-// toggle); a trigger stays analog when it is its own target. Sticks can be swapped. Only outside the menus (gameplay,
-// cutscenes, dialogue: !gamestate::InMenu), so the pause menu and the title always have the standard buttons and a bad
-// mapping can't lock anyone out; a button held while that switches is ignored until released. The game's own
-// controller layout applies on top, as it does to a plain pad. DS2Fix's own pad reads (photo mode, camera editor)
-// are not remapped; its gear buttons ([Gear] Controller*) see the remapped buttons.
+// Controller remapping, [Controller] (Mod Settings' Controller tab); Remap is the master switch. The buttons: one per game
+// action, in the game's own pad map (fixes/padbinds.cpp, the Controller tab's action rows). Here: Swap sticks, before the
+// game reads the pad (input::AddPadStateFilter, the XInput hook), only outside the menus (gameplay, cutscenes,
+// dialogue: !gamestate::InMenu); a button held while that switches is ignored until released.
 //
-// Auto-run, [Controls] AutoRunKey (keyboard) or a controller button set to AutoRun: toggles a forward move on the
+// Auto-run, [Controls] AutoRunKey (keyboard; the controller button target went with the per-button remap): toggles a forward move on the
 // device it was started from (the other device's idle input must never look like movement to the game). Keyboard:
 // the player's move stick (keymove::SetStickFilter) goes full forward, left / right still steer, Back cancels.
 // Controller: the left stick (after a swap) goes full forward, pulling it back cancels. Leaving gameplay (menus,
@@ -66,6 +62,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/keymove.h"
+#include "fixes/padbinds.h"
 #include "input.h"
 #include "log.h"
 #include "memory.h"
@@ -308,15 +305,9 @@ bool TargetFeet(void* obj, float* out) {
 
 void LoadMap() {
     pr::Map m;
-    // Remapping disabled for now (accessinput.h kRemapAvailable): [Controller] is ignored, the map stays the identity.
+    // The buttons are remapped in the game's own pad map (fixes/padbinds.cpp); here only the stick swap is left.
     g_remapRows = kRemapAvailable && config::GetBool(kController, L"Remap", false);
     m.swapSticks = g_remapRows && config::GetBool(kController, L"SwapSticks", false);
-    for (int i = 0; i < pr::kCount && g_remapRows; ++i) {
-        if (i == pr::Start) continue;  // Start always opens the pause menu
-        std::wstring v = config::GetString(kController, pr::kNames[i]);
-        m.target[i] = pr::Parse(v.c_str());
-        if (!kAutoRunAvailable && m.target[i] == pr::kAutoRun) m.target[i] = pr::kSame;  // auto-run disabled for now
-    }
     AcquireSRWLockExclusive(&g_mapLock);
     g_map = m;
     ReleaseSRWLockExclusive(&g_mapLock);
@@ -326,17 +317,10 @@ void LoadMap() {
 void LogSettings() {
     std::string remap;
     if (g_remapOn.load()) {
-        if (g_map.swapSticks) remap = "sticks swapped";
-        for (int i = 0; i < pr::kCount; ++i) {
-            int t = g_map.target[i];
-            if (t == pr::kSame || t == i) continue;
-            std::string a = Narrow(pr::kNames[i]);
-            std::string b = t == pr::kNone ? "none" : t == pr::kAutoRun ? "auto-run" : Narrow(pr::kNames[t]);
-            remap += (remap.empty() ? "" : ", ") + a + " -> " + b;
-        }
+        if (g_map.swapSticks) remap = "on";
     }
     logger::Info("AccessInput: lock-on toggle (controller) {}, hold instead of mashing {}, aim assist {:.0f}%, auto-run "
-                 "key {}, camera keys {} / {} (speed x{:.1f}), controller remap {}",
+                 "key {}, camera keys {} / {} (speed x{:.1f}), controller stick swap {}",
                  g_lockToggle.load() ? "on" : "off", g_holdMash.load() ? "on" : "off", g_aimAssist.load() * 100.0f,
                  KeyText(g_autoRunKey.load()), KeyText(g_camLeft.load()), KeyText(g_camRight.load()), g_camSpeed.load(),
                  remap.empty() ? std::string("off") : remap);
@@ -400,6 +384,7 @@ void Reload() {
     LoadMap();
     if (!g_autoRunKey.load() && !g_remapOn.load()) SetAutoRun(false, "setting changed");
     LogSettings();
+    padbinds::Reload();  // the master switch is theirs too
 }
 
 void Install() {

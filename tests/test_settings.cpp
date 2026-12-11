@@ -20,6 +20,7 @@
 #include "fixes/narration.h"
 #include "fixes/postfx.h"
 #include "settings.h"
+#include "padbindslogic.h"
 
 namespace {
 // section -> key -> raw value, from the shipped ini (comments stripped).
@@ -204,6 +205,7 @@ TEST_CASE("values are shown as in the menus") {
 
 TEST_CASE("every row of the native Mod Settings page fits its fixed width") {
     for (auto& s : settings::All()) {
+        if (!s.page) continue;  // DS2Fix.ini only
         bool slider = s.kind == settings::Kind::Float || s.kind == settings::Kind::Int || s.kind == settings::Kind::Choice;
         size_t room = slider ? settings::kPageSliderChars : settings::kPageCheckChars;
         CAPTURE(settings::PageText(s, settings::Default(s), true));
@@ -216,31 +218,32 @@ TEST_CASE("every row of the native Mod Settings page fits its fixed width") {
     }
 }
 
-TEST_CASE("controller rows keep their ini keys and values, and show plain button names") {
-    const wchar_t* keys[] = {L"A",        L"B",         L"X",         L"Y",       L"LB",       L"RB",
-                             L"LT",       L"RT",        L"LeftStick", L"RightStick", L"Back", L"DPadUp",
-                             L"DPadDown", L"DPadLeft",  L"DPadRight"};
-    for (auto* k : keys) {
-        CAPTURE(settings::Narrow(k));
-        auto& s = Find(L"Controller", k);
+TEST_CASE("Controller tab: master switch, reset, stick swap; one ini key per action, a button name each") {
+    auto& remap = Find(L"Controller", L"Remap");
+    CHECK(std::string(remap.group) == "Controller");
+    CHECK(settings::Default(remap).f == 0);  // off by default
+    REQUIRE(remap.enabled);
+    CHECK(remap.enabled());  // remapping is available, the switch can be turned on
+    CHECK(Find(L"Controller", L"ResetButtons").kind == settings::Kind::Action);
+    CHECK(Find(L"Controller", L"SwapSticks").kind == settings::Kind::Bool);
+    for (int a = 0; a < padbinds::kActions; ++a) {
+        auto& i = padbinds::kInfo[a];
+        CAPTURE(settings::Narrow(i.key));
+        auto& s = Find(L"Controller", i.key);
         CHECK(s.kind == settings::Kind::Choice);
-        CHECK(std::string(s.group).starts_with("Controller/"));
-        CHECK(s.padButton >= 0);
-        CHECK(settings::Default(s).text == L"Same");
-        CHECK(settings::ChoiceIndex(s, L"DPadLeft") >= 0);  // the ini values stay as they were
-        CHECK(settings::ChoiceIndex(s, L"AutoRun") >= 0);
-        CHECK(settings::ChoiceIndex(s, L"None") >= 0);
-        CHECK(settings::ChoiceIndex(s, L"Start") >= 0);
+        CHECK(s.page);
+        CHECK(s.padAction == a);  // a row: choose it, press a button
+        CHECK(settings::PageText(s, settings::Default(s)) == settings::PageLabel(s));  // the button is its icon
+        CHECK(settings::PageText(s, settings::Default(s), true) == "Press a button");
+        REQUIRE(s.enabled);
+        CHECK_FALSE(s.enabled());  // greyed out while remapping is off
+        CHECK(settings::Default(s).text == accessinput::padremap::kNames[i.def]);
+        CHECK(settings::ChoiceIndex(s, L"DPadLeft") >= 0);
+        CHECK(settings::ChoiceIndex(s, L"Start") < 0);  // Start / Back are never an action's button
+        CHECK(settings::ChoiceIndex(s, L"Back") < 0);
     }
-    auto& dl = Find(L"Controller", L"DPadLeft");
-    settings::Value v;
-    v.text = L"LeftStick";
-    CHECK(settings::Format(dl, v) == "LS click");
-    CHECK(settings::PageText(dl, v) == std::string(settings::kPadIndent) + "D-pad left: LS click");
-    v.text = L"None";
-    CHECK(settings::Format(dl, v) == "Nothing");
-    CHECK(std::string(Find(L"Controller", L"Remap").group) == "Controller");
-    CHECK(std::string(Find(L"Controller", L"SwapSticks").group) == "Controller/Sticks and D-pad");
+    // The old per-button keys are gone (converted or removed at load, fixes/padbinds.cpp).
+    for (auto* k : {L"A", L"DPadLeft", L"LeftStick"}) CHECK(settings::Find(L"Controller", k) == nullptr);
 }
 
 TEST_CASE("set= values are parsed per kind and clamped to the range") {
@@ -414,14 +417,13 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     CHECK_FALSE(fixes::accessinput::AimAssistAvailable());
     CHECK_FALSE(fixes::accessinput::AutoRunAvailable());
     CHECK_FALSE(fixes::accessinput::CameraKeysAvailable());
-    CHECK_FALSE(fixes::accessinput::RemapAvailable());
+    CHECK(fixes::accessinput::RemapAvailable());  // controller remapping: off by default instead ([Controller] Remap)
     const std::pair<const wchar_t*, const wchar_t*> rows[] = {
         {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
         {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Vision", L"FlashReduction"},
         {L"Controls", L"LockOnToggle"},
         {L"Controls", L"HoldToMash"},   {L"Controls", L"AimAssist"},     {L"Controls", L"AutoRunKey"},
         {L"Controls", L"CameraLeftKey"}, {L"Controls", L"CameraRightKey"}, {L"Controls", L"CameraKeySpeed"},
-        {L"Controller", L"Remap"},      {L"Controller", L"SwapSticks"},
     };
     for (auto& [section, key] : rows) {
         CAPTURE(settings::Narrow(section));
@@ -432,24 +434,13 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
         REQUIRE(s.disabledHint);
         CHECK(std::string(s.disabledHint) == "Being designed, disabled for now");
     }
-    // Every row of the Controller tab (the master switch, each button, Swap sticks) is greyed out the same way.
-    int controllerRows = 0;
-    for (auto& s : settings::All()) {
-        if (std::wstring(s.section) != L"Controller") continue;
-        CAPTURE(settings::Narrow(s.key));
-        ++controllerRows;
-        REQUIRE(s.enabled);
-        CHECK_FALSE(s.enabled());
-        REQUIRE(s.disabledHint);
-        CHECK(std::string(s.disabledHint) == "Being designed, disabled for now");
+    // The Controller tab's rows other than the master switch wait for it (RemapOn is false in the unit tests).
+    for (auto* k : {L"ResetButtons", L"SwapSticks"}) {
+        auto& c = Find(L"Controller", k);
+        REQUIRE(c.enabled);
+        CHECK_FALSE(c.enabled());
+        CHECK(std::string(c.disabledHint) == "Turn on Controller remapping first");
     }
-    CHECK(controllerRows == 17);  // Remap, 15 buttons (no Start), SwapSticks
-    // Auto-run is not offered as a controller button's target (the ini value stays valid, it is just ignored).
-    auto& a = Find(L"Controller", L"A");
-    int autoRun = settings::ChoiceIndex(a, L"AutoRun");
-    REQUIRE(autoRun >= 0);
-    CHECK_FALSE(settings::ChoiceOffered(a, static_cast<size_t>(autoRun), L"Same"));
-    CHECK(settings::ChoiceOffered(a, static_cast<size_t>(settings::ChoiceIndex(a, L"None")), L"Same"));
     // Confirmed features nearby stay as they are.
     CHECK_FALSE(Find(L"MenuText", L"Size").enabled);
     CHECK_FALSE(Find(L"Vision", L"CenterDot").enabled);
