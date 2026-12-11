@@ -91,7 +91,8 @@ probe in the regression launch only for what code can't reach, and a row in docs
 
 - **A controller without the user**: `DS2Fix_padtest` (empty) at launch, then `do.py "ptap:a"`, `"pad:rx=1; wait:1;
   pad:none"` (the game only looks for pads at startup, so it must be there at launch). Touching the pad makes the
-  game show pad prompts (it follows the device used last).
+  game's prompts are fixed at startup too: a pad connected at launch = pad prompts for the whole session, whatever
+  device is used (button platform at 0x141FF7168 +0x38; input::GamePromptsPad()).
 - **One session, many checks.** Bundle every pending probe into as few launches as possible; don't launch once
   per feature. A fresh test agent per session with a short brief; ask for a short report.
 - **Never build while Darksiders2.exe runs** - any instance, the user's game or a test session (CPU heat). Check
