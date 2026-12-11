@@ -1685,7 +1685,19 @@ the game (it ignores them there). The mode and category are read every 10 frames
 (`fixes::shop::ShopShown`). F2 Testing switch "Shop: Q / E and A / D switch tabs" (on). Blackroot's window
 (`blackrootmenu`) was not opened in a session; it is handled the same way only if it loads `MerchantMenu.swf`. Logged:
 `Shop: key Sell (as RB): mode buy -> sell, category 0 -> 0 (of 9)`, `Shop: key <X> is bound to menu command N: not used
-for the shop tabs`.
+for the shop tabs`. The key boxes beside the tabs (`m_Merchant.m_LeftCategoryButton` / `m_RightCategoryButton`, a click
+on them is `setMode`) and the category bar (`m_Inventory.m_LeftCategoryButton` / `m_RightCategoryButton`) are
+SH_CLIK_Library pictures the game swaps per platform (`!button_catleft` / `catright` / `subcatleft` / `subcatright`;
+PlatformButtonReplacement in `scripts.obsp`: UI_CAT_LEFT / RIGHT, UI_CAT_SUB_LEFT / RIGHT = LB / RB / LT / RT). With
+keyboard prompts the game draws a key cap with the key of that UI action, and on PC none has one: empty caps. Every 10
+draws of the merchant movie DS2Fix keeps a text field `ds2fixKey` (depth 16300) in each cap clip: the movie's small sans
+font (`$MenuFontSmall`), centred on the cap's face, the key letter. On PC the Inventory component hides the category
+bar's left box (`getButtonPlatform` = PC: `m_LeftCategoryButton._visible = false`, twice; the right one stays); while A
+goes on it DS2Fix shows that box, moved to the mirror image of the right box about the centre of the category icons
+(`m_CategoryListRenderer1..9`), and hides it again when the letter goes (pad prompts, switch off); a box the game shows
+itself is left alone. Shown while the shop keys are on, the keyboard / mouse is the device used last
+(`input::PadUsedLast`) and the key is not bound in the menus' context; hidden otherwise (`Shop: key Q on its cap shown
+(keyboard prompts)` / `hidden (pad prompts)`).
 
 **Merchant dialogs and the list's focus** (reported in play, DLC3 merchant and Vulgrim, mouse: after
 an item was clicked in Buy or Sell and the question answered with No, the wheel no longer scrolled the list).
