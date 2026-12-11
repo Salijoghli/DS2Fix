@@ -14,7 +14,9 @@
 //   exit     the run's warning / error count (first few listed) when the game closes.
 //   report   "Export problem report" (F2 / Mod Settings > General > Stability): a zip on the Desktop with summary.txt,
 //            the logs (personal paths removed), the newest crash / hang dumps, DS2Fix.ini and options.dopt, and the
-//            traversal log's last two minutes (traversal.h).
+//            traversal log's last two minutes (traversal.h). summary.txt starts with the player's note (typed when
+//            exporting, optional), the other software in the game (software.cpp, softwarelogic.h) and has the last
+//            30 s before the export (recent.h).
 #include <string>
 #include <vector>
 
@@ -56,8 +58,11 @@ void NotePatch(const char* name, bool found, bool moved);  // memory::Resolve
 // ---- report (report.cpp)
 // Writes the zip; any thread. On success `path` is the zip and `summary` "N files, X KB". Logs
 // "Diagnostics: report exported to <path> (...)".
-bool ExportReport(std::wstring& path, std::string& summary);
-void ExportAction();             // the menu button: exports on a worker thread
+// `note`: the player's line for the top of summary.txt ("" none); `until`: the end of the "last 30 s" block
+// (timing::Seconds(), < 0 = now).
+bool ExportReport(std::wstring& path, std::string& summary, const std::string& note = {}, double until = -1);
+void ExportAction(const std::string& note = {});  // exports on a worker thread (F2 button, probes: no prompt)
+void ExportPrompt();             // Mod Settings row: asks for the optional note (menu::AskLine), then ExportAction
 bool ExportBusy();               // an export started by ExportAction is still running
 const char* ExportStatus();      // F2 menu: where it was saved (or why not)
 const char* ExportPageStatus();  // Mod Settings row: short text that fits the row

@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "bosslogic.h"
+#include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/appearance.h"
 #include "fixes/cheats.h"
@@ -61,6 +62,7 @@
 #include "gfx.h"
 #include "log.h"
 #include "memory.h"
+#include "menu/menu.h"
 #include "patches.h"
 #include "settings.h"
 #include "timing.h"
@@ -979,6 +981,10 @@ void Execute(void* movie, const std::string& raw) {
             return Fail("res " + arg + ": needs <width>x<height>");
         return resolution::ProbeSetResolution(w, h) ? Note("res " + arg + " asked for (not saved)")
                                                     : Fail("res " + arg + ": no live resolution hook");
+    }
+    if (cmd == "report") {  // report=prompt: Mod Settings' Export problem report (the note prompt, then the export)
+        diag::ExportPrompt();
+        return Note(std::string("report: ") + (menu::AskingLine() ? "note prompt open" : "no prompt (export busy?)"));
     }
     if (cmd == "faststart") {  // the F2 Testing switch "Loads: fast start" (comparisons)
         loadtimes::SetStartBoost(arg != "0");

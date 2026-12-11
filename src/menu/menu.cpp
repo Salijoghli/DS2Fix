@@ -62,6 +62,19 @@ ULONGLONG g_closedAt = 0;
 UINT g_cursorMsg = 0;  // registered message: the window thread sets the Windows cursor (wParam 1 = menu open: none)
 bool (*g_textListener)(unsigned, uintptr_t, intptr_t) = nullptr;  // SetTextListener
 
+// AskLine: the prompt's state (window thread types, Present thread draws and closes, any thread opens).
+std::mutex g_askMx;
+std::atomic<bool> g_asking{false};
+std::string g_askTitle, g_askHint;
+std::wstring g_askText;
+void (*g_askDone)(bool, const std::string&) = nullptr;
+bool g_askHeld[256] = {};        // keys down when it opened: ignored until their release (window thread after open)
+bool g_askEatChar = false;       // the WM_CHAR of an ignored key press
+std::atomic<int> g_askResult{0};  // 1 accept, 2 cancel (window thread / pad) -> closed at the next Present
+bool g_askPadArmed = false;      // pad A and B were seen up since it opened (Present thread)
+bool g_askHold = false;          // closed: input stays blocked until Enter / Esc / pad A / B are up (Present thread)
+constexpr size_t kAskMaxChars = 160;
+
 using settings::Narrow;
 
 void DrawMenu() {
@@ -95,6 +108,31 @@ void DrawMenu() {
     if (!open) g_open = false;
 }
 
+// The prompt's keys (window thread).
+void AskMessage(UINT msg, WPARAM wp, LPARAM lp) {
+    std::lock_guard lock(g_askMx);
+    if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
+        if (wp < 256) g_askHeld[wp] = false;
+        return;
+    }
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+        g_askEatChar = wp < 256 && g_askHeld[wp];
+        if (g_askEatChar) return;
+        bool repeat = (lp >> 30) & 1;
+        if (wp == VK_BACK && !g_askText.empty()) {
+            g_askText.pop_back();
+            if (!g_askText.empty() && g_askText.back() >= 0xD800 && g_askText.back() < 0xDC00) g_askText.pop_back();
+        } else if (wp == VK_RETURN && !repeat) {
+            g_askResult = 1;
+        } else if (wp == VK_ESCAPE && !repeat) {
+            g_askResult = 2;
+        }
+        return;
+    }
+    if (msg == WM_CHAR && !g_askEatChar && wp >= 0x20 && wp != 0x7F && wp <= 0xFFFF && g_askText.size() < kAskMaxChars)
+        g_askText += static_cast<wchar_t>(wp);
+}
+
 void SetWindowsCursor(bool menuOpen) { SetCursor(menuOpen ? nullptr : LoadCursorW(nullptr, IDC_ARROW)); }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -108,6 +146,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_SETCURSOR && LOWORD(lp) == HTCLIENT) {
         SetWindowsCursor(g_initialized && g_open);
         return TRUE;  // as the game does (it sets no shape)
+    }
+    if (g_asking && !g_open && (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR || msg == WM_SYSKEYDOWN ||
+                                msg == WM_SYSKEYUP || msg == WM_SYSCHAR)) {
+        AskMessage(msg, wp, lp);
+        return 0;
     }
     if (g_textListener && !g_open && (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR) &&
         g_textListener(msg, static_cast<uintptr_t>(wp), static_cast<intptr_t>(lp)))
@@ -235,6 +278,80 @@ void DrawToast() {
     ImGui::End();
 }
 
+std::string WideToUtf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<size_t>(n > 0 ? n : 0), '\0');
+    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+bool PadDownBits(WORD bits) {
+    XINPUT_STATE st{};
+    return input::ReadPad(0, &st) == ERROR_SUCCESS && (st.Gamepad.wButtons & bits);
+}
+
+// AskLine's per-frame work (Present thread): the pad, closing, and the input hold after it closed.
+void AskTick() {
+    if (g_asking) {
+        bool a = PadDownBits(XINPUT_GAMEPAD_A), b = PadDownBits(XINPUT_GAMEPAD_B);
+        if (!g_askPadArmed) g_askPadArmed = !a && !b;
+        else if (a || b) g_askResult = a ? 1 : 2;
+        int r = g_askResult.exchange(0);
+        if (!r) return;
+        void (*done)(bool, const std::string&) = nullptr;
+        std::string text;
+        {
+            std::lock_guard lock(g_askMx);
+            done = g_askDone;
+            text = WideToUtf8(g_askText);
+            g_askDone = nullptr;
+            g_asking = false;
+        }
+        input::SetTextEntry(false);
+        g_askHold = true;
+        logger::Info("Menu: prompt {} ({} characters)", r == 1 ? "answered" : "cancelled", text.size());
+        if (done) done(r == 1, r == 1 ? text : std::string());
+        return;
+    }
+    if (!g_askHold) return;
+    // A little after the release too: the release's raw input event may still be on its way to the game.
+    static ULONGLONG upSince = 0;
+    if (input::PhysicalKeyDown(VK_RETURN) || input::PhysicalKeyDown(VK_ESCAPE) ||
+        PadDownBits(XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)) {
+        upSince = 0;
+        return;
+    }
+    if (!upSince) upSince = GetTickCount64();
+    if (GetTickCount64() - upSince < 200) return;
+    upSince = 0;
+    g_askHold = false;
+    input::SetBlocked(g_open || g_holdBlock);
+}
+
+void DrawAsk() {
+    std::string title, hint, text;
+    {
+        std::lock_guard lock(g_askMx);
+        title = g_askTitle, hint = g_askHint, text = WideToUtf8(g_askText);
+    }
+    auto& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.3f), ImGuiCond_Always, ImVec2(0.5f, 0));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(io.DisplaySize.x * 0.4f, 0), ImVec2(io.DisplaySize.x * 0.9f, io.DisplaySize.y));
+    ImGui::SetNextWindowBgAlpha(0.92f);
+    ImGui::Begin("##ds2fix_ask", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextUnformatted(title.c_str());
+    ImGui::TextDisabled("%s", hint.c_str());
+    ImGui::Separator();
+    bool caret = (GetTickCount64() / 500) % 2 == 0;
+    ImGui::Text("> %s%s", text.c_str(), caret ? "_" : " ");
+    ImGui::Separator();
+    ImGui::TextDisabled("%s", input::PadUsedLast() ? "A: OK      B: cancel" : "Enter: OK      Esc: cancel");
+    ImGui::End();
+}
+
 void OnPresent(IDirect3DDevice9* device) {
     PresentImpl(device);
     for (auto fn : g_afterDraw)
@@ -266,11 +383,13 @@ void PresentImpl(IDirect3DDevice9* device) {
         g_eatEscRelease = false;  // the release never came (focus lost): don't eat a later one
         input::SetBlocked(false);
     }
+    AskTick();
+    const bool asking = g_asking && !g_open;
     const bool editor = cameditor::Update();  // after the block release above: the editor re-blocks in the same frame
     const bool photo = photomode::Update(device);  // a screenshot is taken here, before the overlay draws
     const bool toast = ToastActive();
     const bool captions = fixes::captions::Active();  // sound captions (fixes/captions.cpp)
-    if (!g_open && !editor && !photo && !toast && !captions) return;
+    if (!g_open && !editor && !photo && !toast && !captions && !asking) return;
     const bool wasOpen = g_open;
 
     ImGui_ImplDX9_NewFrame();
@@ -295,6 +414,7 @@ void PresentImpl(IDirect3DDevice9* device) {
     if (editor) cameditor::Draw();
     if (photo) photomode::Draw();
     if (toast) DrawToast();
+    if (asking) DrawAsk();
     if (captions) fixes::captions::Draw();
     ImGui::EndFrame();
     if (SUCCEEDED(device->BeginScene())) {
@@ -326,6 +446,28 @@ void InstallEarly() {
 }
 
 void SetTextListener(bool (*fn)(unsigned, uintptr_t, intptr_t)) { g_textListener = fn; }
+
+bool AskLine(const std::string& title, const std::string& hint, void (*done)(bool ok, const std::string& text)) {
+    {
+        std::lock_guard lock(g_askMx);
+        if (g_asking) return false;
+        g_askTitle = title;
+        g_askHint = hint;
+        g_askText.clear();
+        g_askDone = done;
+        for (int vk = 1; vk < 256; ++vk) g_askHeld[vk] = input::PhysicalKeyDown(vk);
+        g_askEatChar = false;
+        g_askResult = 0;
+        g_askPadArmed = false;
+        g_asking = true;
+    }
+    input::SetTextEntry(true);
+    input::SetBlocked(true);
+    logger::Info("Menu: prompt opened ({})", title);
+    return true;
+}
+
+bool AskingLine() { return g_asking; }
 
 void Reload() { g_menuKey = config::GetKey(L"Menu", L"Key", VK_F2); }
 
