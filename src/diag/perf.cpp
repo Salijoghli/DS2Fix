@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 
+#include "diag/darken.h"
 #include "diag/stall.h"
 #include "fixes/framelimiter.h"
 #include "fixes/shadows.h"
@@ -406,14 +407,14 @@ void PerfLine() {
         };
         auto sh = fixes::shadows::GetTestState();
         text += std::format("; GPU ({} frames timed, {} dropped): shadow maps {} (game's {}) {}, AO {}, "
-                            "sharpen {}, film grain {}",
+                            "sharpen {}, film grain {}, brightness check {}",
                             gpuFrames, dropped, sh.usedSize, sh.gameSize, g(kGpuShadows), g(kGpuAo),
-                            g(kGpuSharpen), g(kGpuGrain));
+                            g(kGpuSharpen), g(kGpuGrain), g(kGpuLuma));
     } else {
         text += gpuOn ? "; GPU: no frames timed" : "; GPU: timing off";
     }
     text += "; report " + recent::PerfText();  // the problem report's last-30-s ring (recent.h)
-    text += "; " + stall::MinuteText();
+    text += "; " + stall::MinuteText() + "; " + darken::MinuteText();
     logger::Plain("{}", text);
 }
 }  // namespace diag::perf

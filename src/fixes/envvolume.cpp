@@ -26,8 +26,24 @@ bool IsCube(unsigned stage) {
     return t && t->GetType() == D3DRTYPE_CUBETEXTURE;
 }
 
+// The ambient volumes drawn this frame with the camera inside (render thread; taken at Present by the darkening
+// detector, diag/darken.cpp).
+Box g_frameBoxes[kMaxFrameBoxes];
+int g_frameBoxN = 0;
+unsigned g_frameEngaged = 0;
+
+void NoteBox(const float* centre, const float* size) {
+    for (int i = 0; i < g_frameBoxN; ++i)
+        if (g_frameBoxes[i].centre[0] == centre[0] && g_frameBoxes[i].centre[1] == centre[1] &&
+            g_frameBoxes[i].centre[2] == centre[2])
+            return;
+    if (g_frameBoxN >= kMaxFrameBoxes) return;
+    Box& b = g_frameBoxes[g_frameBoxN++];
+    for (int i = 0; i < 3; ++i) b.centre[i] = centre[i], b.size[i] = size[i];
+}
+
 bool Before(IDirect3DDevice9* dev) {
-    if (!g_on.load(std::memory_order_relaxed) || !IsCube(3) || !IsCube(4)) return false;
+    if (!IsCube(3) || !IsCube(4)) return false;
     DWORD stencil = 0, func = 0, write = 0, blend = 0;
     if (FAILED(dev->GetRenderState(D3DRS_STENCILENABLE, &stencil)) || FAILED(dev->GetRenderState(D3DRS_STENCILFUNC, &func)) ||
         FAILED(dev->GetRenderState(D3DRS_COLORWRITEENABLE, &write)) || FAILED(dev->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend)))
@@ -37,7 +53,10 @@ bool Before(IDirect3DDevice9* dev) {
     const float* centre = d3d9hook::PsConstant(envvolumelogic::kRegCentre);
     const float* size = d3d9hook::PsConstant(envvolumelogic::kRegSize);
     if (!envvolumelogic::Plausible(cam, centre, size) || !envvolumelogic::CameraInside(cam, centre, size)) return false;
+    NoteBox(centre, size);
+    if (!g_on.load(std::memory_order_relaxed)) return false;
     dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    ++g_frameEngaged;
     g_applied.fetch_add(1, std::memory_order_relaxed);
     if (g_logged < 20 && (centre[0] != g_lastCentre[0] || centre[1] != g_lastCentre[1] || centre[2] != g_lastCentre[2])) {
         ++g_logged;
@@ -101,4 +120,13 @@ void SetEnabled(bool on) {
     logger::Info("EnvVolume: ambient volume fix {} (F2 Testing)", on ? "on" : "off");
 }
 unsigned Applied() { return g_applied.load(); }
+
+int TakeFrameBoxes(Box* out, int max, unsigned& engaged) {
+    int n = g_frameBoxN < max ? g_frameBoxN : max;
+    for (int i = 0; i < n; ++i) out[i] = g_frameBoxes[i];
+    engaged = g_frameEngaged;
+    g_frameBoxN = 0;
+    g_frameEngaged = 0;
+    return n;
+}
 }  // namespace fixes::envvolume

@@ -3965,7 +3965,8 @@ d3d9.dll (Direct3D, waiting) 31%, lock / condition wait in exe+0xbfd650 16%, ...
 once per frame to read two numbers; `stalls: 0` minutes show no sampler time); in a long frame ~0.09 ms of main thread
 hold per sample (suspend, context, stack copy), at most 64 samples. The first attempt crashed one closing game (an
 access violation in ntdll while DLLs unloaded and the never-ending last frame was being sampled); since then sampling
-stops when the window is gone or diag::OnExit runs and the unwind lookup is guarded (not yet run in game).
+stops when the window is gone or diag::OnExit runs and the unwind lookup is guarded; three launches after that (one
+3.5 min with travels, two short ones) closed cleanly, no first-chance exception at exit.
 
 ## How the faster loads work (unpacking, fast start; 2026-12-11)
 
@@ -4171,6 +4172,39 @@ that angle: a zone change between two outdoor (type 1) zones, which the doorway 
 detector (work/diagperf) logged one step on foot at the crag with the inside-box fix applying: 42.5 -> 22.1, camera
 15307,-705,13030 (324 units inside B's x-min face), yaw -19 pitch 17; not repeated. Both point at the same kind of
 outdoor zone hand-over; next: track the cube pair and volume set across such a step (pswatch s3 / d<draws>).
+**Darkening detector (src/diag/darken.cpp, decision in src/darkenlogic.h, test_darken).** So the next report of a
+darkening names its place and box: at every Present (before DS2Fix's overlay and post passes) the back buffer is
+StretchRect'ed (linear) to a 32x18 render target, copied to system memory with GetRenderTargetData and an event query
+4 frames side by side in a 128x18 target and copied back once per 4 frames with an event query behind it (3 batches
+in flight); a batch is read (average Rec. 709 luma per frame, 0-255) once its query is done, never waited for (dropped
+after 8 frames; a frame with every batch in flight is left out). Copying every frame cost 0.14 ms of GPU time (the
+shrink itself 0.00 ms in the perf GPU timing), hence the batches. `darkenlogic::Detector`: a sample one or
+two frames after the last one whose brightness is under 0.6x / over 1.6x of it (both over 6), with the camera moved at
+most 60 units and turned at most 4 degrees per frame, starts a candidate; it is logged when the next samples stay under
+0.75x / over 1.33x of the level before for 8 samples (flashes don't hold) without a camera cut; not in the first 120 samples (~2 s) of an
+eligible stretch (a travel's arrival went 103 -> 42 while settling); at most one per 10 s, 30 per run. Only in gameplay (gamestate::InGameplay, not loading / paused / camera editor freeze / F2 / photo mode, the
+rendered camera known). fixes/envvolume notes every ambient volume draw with the camera inside its box (with the fix
+on or off) and the draws it changed; the line lists the boxes of the step's frame (and the frame before when they
+differ). The last 5 go to summary.txt ("Screen darkening events"); the Perf line has the check's CPU per frame and
+the GPU line `brightness check`.
+Checked (2026-12-11, two launches, 60 FPS cap, the crag walked with `walk=` from 14839,-1374 via 15400,-600 to
+16145,198 and back; `envvolume=0|1` is the dev toolkit's switch): fix off, `Darkening: the picture went darker 45.5 ->
+18.4 (x0.40) in 1 frame and held 8 frames ... camera at 15400,-606,13020 yaw 93 pitch -0; Death: world Z1_OS_06 ...
+at 15314,-722,12954 ...; camera inside ambient volume(s): 16733,-771,13645 (size 3500x5000x2500); ambient volume fix off
+(changed 0 draw(s) in that frame); 61 fps` (launch A), and in launch B the way out of it, `brighter 24.8 -> 53.9
+(x2.17)`, same box. Fix on, two walks each way: nothing, except once right after switching it on (`brighter 15.7 ->
+25.2 (x1.61) in 2 frames`, fix changed 1 draw: probably the held dark state lifting; not seen on the repeat). Normal play
+(walking, turning, jumps, attacks), the O menu, the pause menu, two travels: no event after the settle time was added
+(before it: one at a travel's arrival). Cost per frame: CPU 0.013-0.015 ms; GPU 0.14 ms with a copy every frame
+(launch A), shrink only 0.00 ms; batched (4 frames per copy, launch C): GPU 0.04 ms, CPU 0.010 ms per frame (3600
+frames read, 0 dropped, 0 skipped).
+Launch C (batched build): fix off, `darker 35.5 -> 19.9 (x0.56) ... camera at 15019,-1130,13090 yaw -69 pitch -8 ...
+camera inside ambient volume(s): 16733,-771,13645 (size 3500x5000x2500); ambient volume fix off` and `brighter 20.3 ->
+41.8` on another walk (the start spot was already dark after the arrival, so only the way out was seen). Switching the
+fix on while the frame is dark logs one `brighter` step when it first engages (seen twice: an artefact of toggling).
+Fix on, five walks: once `darker 42.5 -> 22.1 (x0.52) ... camera at 15307,-705,13030 yaw -19 pitch 17 ... box B ...
+fix on (changed 1 draw(s) in that frame)`, not seen again on the repeat with screenshots. Open: whether the fix leaves
+a darkening on foot at some camera angles (the rides showed none); the next one the detector logs says where.
 
 ### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
 
