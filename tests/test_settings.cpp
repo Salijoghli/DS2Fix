@@ -355,13 +355,14 @@ TEST_CASE("HUD part rows read the older Hide / AlwaysShow keys and replace them 
     std::filesystem::remove(path);
 }
 
-TEST_CASE("the Mod Settings page leaves out the F2 menu key and the per-slot appearance lists") {
+TEST_CASE("the Mod Settings page leaves out the F2 menu key, the per-slot appearance lists and the gear buttons") {
     int page = 0;
     for (auto& s : settings::All()) {
         CAPTURE(N(std::wstring(s.section) + L"." + s.key));
         bool off = (std::wstring(s.section) == L"Menu" && std::wstring(s.key) == L"Key") ||
                    (std::wstring(s.section) == L"Appearance" && std::wstring(s.key) != L"Catalog" &&
-                    std::wstring(s.key) != L"AnyLook" && std::wstring(s.key) != L"HideHeadPiece");
+                    std::wstring(s.key) != L"AnyLook" && std::wstring(s.key) != L"HideHeadPiece") ||
+                   std::wstring(s.section) == L"Gear";  // set on the Controller tab's "DS2Fix: next gear" rows
         CHECK(s.page == !off);
         page += s.page;
         if (s.swatch) CHECK(s.kind == settings::Kind::Choice);
@@ -435,7 +436,9 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
         CHECK(std::string(s.disabledHint) == "Coming in a later update");
     }
     // The Controller tab's rows other than the master switch wait for it (RemapOn is false in the unit tests).
-    for (auto* k : {L"ResetButtons", L"SwapSticks"}) {
+    // Reset (actions and gear stepping) works with remapping off too: the gear rows do.
+    CHECK_FALSE(Find(L"Controller", L"ResetButtons").enabled);
+    for (auto* k : {L"SwapSticks"}) {
         auto& c = Find(L"Controller", k);
         REQUIRE(c.enabled);
         CHECK_FALSE(c.enabled());

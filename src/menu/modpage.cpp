@@ -397,7 +397,7 @@ std::string PadProbe(int i) { return std::string(kPage) + ".ds2fixPadProbe" + st
 // The button the row's icon `side` shows now (-1: none).
 int PadButtonNow(const Row& r, int side) {
     auto& s = SettingOf(r);
-    if (s.padAction >= 0) return side == 0 ? -1 : ::padbinds::ButtonOf(settings::Read(s).text.c_str());
+    if (s.padAction >= 0) return side == 0 || s.padAction >= ::padbinds::kActions ? -1 : fixes::padbinds::Current().button[s.padAction];
     if (side == 0) return s.padButton;
     if (s.kind != Kind::Choice) return -1;
     return accessinput::padremap::ShownButton(s.padButton, settings::Read(s).text.c_str());
@@ -1529,7 +1529,9 @@ void StartCapture(int tab, int row) {
 // While a row waits, input is blocked (the game and the page get no pad or keys) and DS2Fix reads the pad itself
 // (input::ReadPad is not filtered): the first press after every button was up. A button another action has opens a
 // popup in the tooltip's look ("X is used by Attack. Press X again to swap"); the same button again swaps
-// (padbinds::Assign), another button asks again. Start / Back and the gear stepping buttons are refused in the popup.
+// (padbinds::Assign), another button asks again. Start / Back are refused in the popup, and so is a swap that would put
+// DS2Fix's gear stepping on a trigger. The gear stepping rows ("DS2Fix: next gear") swap the same way (their hidden
+// action and the gear button move together) and can be chosen with remapping off too.
 // Back or Esc cancels. The button that ended it stays blocked until it is up (it must not reach the page as a press).
 constexpr const char* kPop = "_root.m_PageMC.ds2fixPadPop";
 constexpr const char* kPopText = "_root.m_PageMC.ds2fixPadPop.txt";
@@ -1649,14 +1651,18 @@ void PadCaptureTick() {
     auto& s = SettingOf(g_tabs[g_captureTab].rows[g_captureRow]);
     const int a = s.padAction;
     int other = -1;
-    const pb::Press p = pb::Check(fixes::padbinds::Current(), a, b, fixes::padbinds::Reserved(), &other);
+    const pb::Layout cur = fixes::padbinds::Current();
+    const pb::Gear gear = fixes::padbinds::GearButtons();
+    const pb::Press p = pb::Check(cur, gear, a, b, &other);
     logger::Info("Mod Settings: '{}': {} pressed", s.label, pr::kLabels[b]);
     if (p == pb::Press::Same) return EndPadCapture("its own button");
-    if (p == pb::Press::Reserved) {
+    if (p == pb::Press::Menu || p == pb::Press::Trigger) {
         g_padSwap = -1;
-        ShowPadPopup(std::string(pr::kLabels[b]) +
-                     (b == pr::Start || b == pr::Back ? " stays the menu button." : " steps through gear (DS2Fix).") +
-                     "\nPress another button, or Back to cancel.");
+        std::string why = p == pb::Press::Menu ? std::string(pr::kLabels[b]) + " stays the menu button."
+                          : pb::StepOf(cur, gear, a) ? std::string("Gear stepping can't use a trigger (") + pr::kLabels[b] + ")."
+                          : std::string(pr::kLabels[b]) + " steps through gear (DS2Fix), which can't move to a trigger.";
+        ShowPadPopup(why + "\nPress another button, or Back to cancel.");
+        logger::Info("Mod Settings: refused popup: {}", why);
         Sound("UI_options_value_confirm");
         return;
     }
@@ -1666,7 +1672,10 @@ void PadCaptureTick() {
         return EndPadCapture(ok ? "swapped" : "swap refused");
     }
     g_padSwap = b;
-    std::string otherName = other >= 0 ? settings::PageLabel(*settings::Find(L"Controller", pb::kInfo[other].key)) : "?";
+    const int otherStep = pb::StepOf(cur, gear, other);
+    std::string otherName = otherStep ? modpagelogic::kGearStepText[otherStep > 0 ? 1 : 0]
+                            : other >= 0 ? settings::PageLabel(*settings::Find(L"Controller", pb::kInfo[other].key))
+                                         : "?";
     ShowPadPopup(std::string(pr::kLabels[b]) + " is used by " + otherName + ".\nPress " + pr::kLabels[b] +
                  " again to swap, or Back to cancel.");
     logger::Info("Mod Settings: swap popup: {} is used by {}", pr::kLabels[b], otherName);

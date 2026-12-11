@@ -8,19 +8,24 @@ void Install();  // after keybinds and gearscroll
 void Reload();   // re-read [Controller] (menu)
 // [Controller] Remap is on (and remapping is available, accessinput.h kRemapAvailable). Any thread.
 bool On();
-// The layout as set (DS2Fix.ini), whether it is applied or not. Any thread.
+// The layout in use and on the Controller tab: the one set in DS2Fix.ini with remapping on, else the game's buttons
+// with only the gear stepping moves (padbindslogic.h Shown / GearOnly). Any thread.
 ::padbinds::Layout Current();
-// The buttons DS2Fix's gear stepping takes in gameplay, as pr::Button bits (gearscroll). Any thread.
-unsigned Reserved();
-// Puts action a on button b (the action that had b gets a's old button), writes [Controller] and applies it. False if
-// refused (Start / Back / a gear stepping button) or remapping is off. Game thread.
+// DS2Fix's gear stepping buttons ([Gear] ControllerNext / ControllerPrev as gearscroll has them). Any thread.
+::padbinds::Gear GearButtons();
+// Puts action a's row on button b (the action that had b gets a's old button; a gear stepping row moves the gear
+// stepping too, padbindslogic.h Assign), writes [Controller] (and [Gear] ControllerNext / ControllerPrev) and applies
+// it. False if refused (Start / Back, gear stepping onto a trigger) or the row can't be changed now (Changeable).
+// Game thread.
 bool Assign(int action, int button);
-// Every action back on its default button ([Controller] action keys removed). Game thread.
+// Every action back on its default button ([Controller] action keys removed), gear stepping back on D-pad right /
+// left. Game thread.
 void Reset();
 // The pr::Button the game's Use gear action (GAMEPLAY_GEAR_DISPLAY) is on right now: the layout's while it is in the
 // game's map (remapping on, outside the menus), else RT. The Soul Splitter pad filter (gearscroll) follows it. Any thread.
 int GearButton();
-// Action a's row can be changed: remapping is on and its button isn't one DS2Fix's gear stepping takes. Any thread.
+// Action a's row can be changed: remapping is on, or the row is DS2Fix's gear stepping (with remapping off too).
+// Any thread.
 bool Changeable(int action);
 // Action a's button is a gear stepping button: next (1) or previous (-1) gear, 0 if not. Any thread.
 int GearStep(int action);

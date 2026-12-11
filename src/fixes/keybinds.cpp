@@ -1136,7 +1136,7 @@ std::string g_moveHtml[kMoveRows];
 unsigned g_moveRewrites = 0;
 
 void MoveGuideIcons(void* root) {
-    if (!padbinds::On()) return;
+    // Remapping off: the game's buttons, or only the gear stepping moves (padbinds::Current).
     const ::padbinds::Layout l = padbinds::Current();
     if (l.IsDefault() && root != g_moveRoot) return;
     double sel = 0;
