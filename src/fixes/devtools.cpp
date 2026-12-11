@@ -56,6 +56,7 @@
 #include "fixes/fastunpack.h"
 #include "fixes/polejump.h"
 #include "fixes/animwindow.h"
+#include "fixes/envvolume.h"
 #include "fixes/resolution.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -1006,6 +1007,11 @@ void Execute(void* movie, const std::string& raw) {
         animwindow::SetEnabled(arg != "0");
         return Note(std::format("animwindow {} (stepped over {}, taken {})", animwindow::Enabled() ? "on" : "off",
                                 animwindow::Crossed(), animwindow::Applied()));
+    }
+    if (cmd == "envvolume") {  // the F2 Testing switch "Shadows: ambient volume around the camera" (comparisons)
+        envvolume::SetEnabled(arg != "0");
+        return Note(std::format("envvolume {} (draws changed so far {})", envvolume::Enabled() ? "on" : "off",
+                                envvolume::Applied()));
     }
     if (cmd == "hudstartfix") {  // the F2 Testing switch "HUD: layout from the first frame" (comparisons)
         hud::SetStartFix(arg != "0");

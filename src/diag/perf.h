@@ -27,7 +27,7 @@ enum Cpu : int {
     kGameCall,      // game work a DS2Fix tick listener started (GameCallScope): the game's time, not DS2Fix's
     kCpuCount
 };
-enum Gpu : int { kGpuShadows, kGpuAo, kGpuSharpen, kGpuGrain, kGpuCount };
+enum Gpu : int { kGpuShadows, kGpuAo, kGpuSharpen, kGpuGrain, kGpuLuma, kGpuCount };  // kGpuLuma: diag/darken.cpp
 
 void AddCpu(Cpu c, int64_t qpcTicks);
 int64_t Qpc();
