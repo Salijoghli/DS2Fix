@@ -283,6 +283,21 @@ directly, see docs/regression.md). Read what the shop shows mid-session: `dev.py
 and `"movieget=merchantmenu|_root.m_PageMC.m_Merchant.m_Inventory.selectedCategory"`. Tri-Stone's trainer (same
 movie): `goto=Z1_Twn_Rm02/3130,-14944,14085` (Thane; the test save shows his "no moves" message at once).
 
+## Cut weapons in chests (cutweaponstest)
+
+```
+DS2Fix_devtest:        god=1
+DS2Fix_cutweaponstest: delay=5; equipat=30
+DS2Fix_itemtexttest:   delay=25; tabs=SecondaryWeapon; shots=42; skills=0; hold=1
+```
+Anywhere in the world (no chest needed: the probe rolls the loaded chest table as dropLoot does). The probe sets the
+option itself for each step (the ini value comes back at the end). Expected: `CutWeaponsTest: off: ... 0 cut
+weapons`, five `share:` lines near 33 % (axe, claws) / 25 % (Noss), `not a chest: ... 0 looked at`, `chest (forced)`
+with all five out, five `gave <label>: '<name>' (...), rarity 0-3`, the `gift text` lines, then per weapon `equip ...`
+and `SHOT cut_<n>_idle / _swing1 / _swing2` (the secondary attack, right mouse by default), `RESULT PASS`.
+itemtexttest (opens the menu between the rolls and the equip part; gameplay time stops while it is open) logs every
+secondary weapon panel's rows and takes a SHOT of each: the cut ones are the names the `gave` lines list.
+
 ## Sacrifice carry-over and the question before a legendary (sacrificetest)
 
 ```

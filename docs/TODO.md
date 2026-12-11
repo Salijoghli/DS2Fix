@@ -7,6 +7,10 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Cut weapons in chests** (2026-12-11, branch work/cutweapons): chest rolls, share, panels checked in game
+  (docs/development.md "Cut weapons in chests"). Equipped and swung in hand: done (all five). Open: a fight with an enemy that
+  really spawns (boss=gharn/skip didn't start Gharn) and damage numbers landing; then the user opens a few chests at 17-30 with
+  the option on. Option `[Loot] CutWeapons` (no F2 switch).
 - [ ] **Camera editor without the pause menu** (2026-12-11, branch work/camedopen): from the Mod Settings page the
   menus close by their own Back (no Esc presses) and the pause menu that comes back is hidden. Run 3 (camedtest PASS): the
   Esc way 22 visible pause list frames; direct from the page, F2 over the page and F2 over the pause menu 0 visible

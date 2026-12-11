@@ -50,6 +50,7 @@
 #include "gnomadtest.h"
 #include "ngplustest.h"
 #include "chestbandstest.h"
+#include "cutweaponstest.h"
 #include "scriptfixtest.h"
 #include "cutscenetest.h"
 #include "ridetest.h"
@@ -127,6 +128,7 @@
 #include "fixes/gnomad.h"
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
+#include "fixes/cutweapons.h"
 #include "fixes/dust.h"
 #include "fixes/envvolume.h"
 #include "fixes/dialogskip.h"
@@ -243,6 +245,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::ngplus::Install();  // the end-game NG+ pop-up on an NG+ save too; after itemhelp (window names)
     fixes::dust::Install();  // Dust with no wander waypoint in range: kept on Death (or sent back to him)
     fixes::chestbands::Install();  // chests from level 21 roll their 17-20 band (loaded loot tables, in memory)
+    fixes::cutweapons::Install();  // cut weapons in chests ([Loot] CutWeapons, off by default; item roll hooks)
     fixes::dialogskip::Install();  // Space line skip lost after a talk (game bug)
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
@@ -279,6 +282,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     gnomadtest::Install(g_dir);  // GnoMAD lost-scythe check; nothing without the flag file
     ngplustest::Install(g_dir);  // NG+ again check (end-game pop-up on an NG+ save); nothing without the flag file
     chestbandstest::Install(g_dir);  // chest loot bands check (tables in memory); nothing without the flag file
+    cutweaponstest::Install(g_dir);  // cut weapons check (chest rolls, item panels, equip); nothing without the flag file
     scriptfixtest::Install(g_dir);  // gear swap / stuck scene / hidden menu checks; nothing without the flag files
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file
