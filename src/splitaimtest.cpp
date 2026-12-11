@@ -79,8 +79,15 @@ void PadCheck(bool ok, const char* what) {
     logger::Info("SplitAimTest: pad: {} {}", what, ok ? "ok" : "FAILED");
 }
 // RT only once the press would be DS2Fix's (free state): right after a split or a B press the move state may keep the
-// button for a moment (the game's own use then, correctly). Waits up to 4 s; true = press now.
-bool FreeForRT(double dt) { return gs::ClickPass() == 0 || dt > 4.0; }
+// button for a moment (the game's own use then, correctly). Waits up to 4 s; true = press now. A press after the wait
+// with the button still the game's names the reason (splitterclick::Pass) in the log.
+bool FreeForRT(double dt) {
+    int pass = gs::ClickPass();
+    if (pass != 0 && dt > 4.0)
+        logger::Info("SplitAimTest: the gear button is still the game's after 4 s (click pass {}, split {}): pressing anyway",
+                     pass, gs::SplitNow() ? 1 : 0);
+    return pass == 0 || dt > 4.0;
+}
 void* g_soloBody = nullptr;  // the body before the split (a rejoin hands control back to it)
 
 void PadNext(Pad p, double now) {
@@ -136,7 +143,7 @@ void PadTick(double now) {
             if (dt < 2.5) return;
             logger::Info("SplitAimTest: pad: after RT: splits {} -> {}, pad uses {} -> {}, body {} -> {}", g_splits0,
                          splits, g_padUses0, uses, g_owner0, owner);
-            PadCheck(splits > g_splits0 && uses == g_padUses0 + 1, "RT split");
+            PadCheck(splits > g_splits0 && uses == g_padUses0 + 1 && gs::SplitNow(), "RT split");
             g_owner0 = owner;
             PadPress(XINPUT_GAMEPAD_B, 0, 1.5, now);  // Switch Forms (Hold)
             logger::Info("SplitAimTest: pad: hold B (Switch Forms) 1.5 s");
@@ -145,8 +152,11 @@ void PadTick(double now) {
             if (dt < 2.0) return;
             logger::Info("SplitAimTest: pad: after holding B: body {} -> {}, Soul Splitter selected {}", g_owner0, owner,
                          gs::InstantSelected() ? 1 : 0);
-            // Logged, not judged: which pad button switches souls isn't known to the probe (B didn't, 2026-12-11).
-            logger::Info("SplitAimTest: pad: holding B {} the controlled soul", owner != g_owner0 ? "switched" : "didn't switch");
+            // Logged, not judged. B is the pad's Switch Forms: in the 2026-12-11 runs the game's player changed at the
+            // hold (Cheats "player found", Sacrifice "the body in control changed", the camera's FocusObjectCameraState)
+            // while the gear owner DS2Fix captures (the last getActiveGear caller) stayed: the owner isn't proof here.
+            logger::Info("SplitAimTest: pad: holding B: gear owner {}, split {}", owner != g_owner0 ? "changed" : "unchanged",
+                         gs::SplitNow() ? 1 : 0);
             if (!gs::InstantSelected()) {
                 PadCheck(false, "Soul Splitter still selected on the soul you control");
                 return PadNext(Pad::Done, now);
@@ -164,8 +174,10 @@ void PadTick(double now) {
             if (dt < 2.5) return;
             logger::Info("SplitAimTest: pad: after RT: splits {} -> {}, pad uses {} -> {}, body {} -> {}", g_splits0,
                          splits, g_padUses0, uses, g_owner0, owner);
-            PadCheck(splits == g_splits0 && uses == g_padUses0 + 1 && owner == g_soloBody,
-                     "RT rejoined (no new split, control back on the first body)");
+            // The split flag, not the owner: after Switch Forms the gear owner may still be the other soul.
+            logger::Info("SplitAimTest: pad: split {}, control on the first body {}", gs::SplitNow() ? 1 : 0,
+                         owner == g_soloBody ? 1 : 0);
+            PadCheck(splits == g_splits0 && uses == g_padUses0 + 1 && !gs::SplitNow(), "RT rejoined (no new split, unsplit)");
             return PadNext(Pad::Other, now);
         case Pad::Other:
             if (!gs::InstantSelected()) {
@@ -212,7 +224,7 @@ void PadTick(double now) {
         case Pad::Split2:
             if (dt < 2.5) return;
             logger::Info("SplitAimTest: pad: after RT: splits {} -> {}, body {} -> {}", g_splits0, splits, g_owner0, owner);
-            PadCheck(splits > g_splits0 && uses == g_padUses0 + 1, "RT split again (so the earlier RT had rejoined)");
+            PadCheck(splits > g_splits0 && uses == g_padUses0 + 1 && gs::SplitNow(), "RT split again (so the earlier RT had rejoined)");
             return PadNext(Pad::Rejoin2Wait, now);
         case Pad::Rejoin2Wait:
             if (!FreeForRT(dt)) return;
@@ -223,7 +235,8 @@ void PadTick(double now) {
             return PadNext(Pad::Rejoin2, now);
         case Pad::Rejoin2:
             if (dt < 2.5) return;
-            PadCheck(uses == g_padUses0 + 1 && splits == g_splits0 && owner == g_soloBody, "RT rejoin at the end");
+            PadCheck(uses == g_padUses0 + 1 && splits == g_splits0 && !gs::SplitNow() && owner == g_soloBody,
+                     "RT rejoin at the end");
             return PadNext(Pad::Done, now);
     }
 }
