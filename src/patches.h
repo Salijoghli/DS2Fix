@@ -764,6 +764,30 @@ inline constexpr PatchSpec kStoreFlyList{
     "splitter.storeFlyList",
     "48 8B 49 58 41 83 CD FF 48 85 C9 0F 84 ?? ?? ?? ?? 48 81 C1 70 01 00 00 4C 8D 05 ?? ?? ?? ?? 48 8D 55 A0 E8",
     0x18, 0x4A1A57, 0};
+// The game's interned-string table (fixes/stringtable.cpp): one global, built by 0x1400FA3D4 with a fixed 3,001
+// buckets for ~46,000 strings in play (8.8 nodes visited per lookup). Read only (call / rip-relative targets).
+// Its constructor: `call` the game allocator (0x1400C2D00) for the bucket array (heap 1, size = count * 4).
+inline constexpr PatchSpec kStringTableCtor{
+    "stringtable.ctor",
+    "4C 8B DC 57 48 83 EC 50 49 C7 43 E8 FE FF FF FF 49 89 5B 10 48 8B F9 49 89 4B 08 C7 01 B9 0B 00 00 48 83 61 10 00 "
+    "83 61 18 00 C7 41 1C 00 00 00 80 83 49 20 FF 83 61 24 00 44 8B 01 49 C1 E0 02 C7 44 24 38 45 01 00 00 48 8D 05 ?? "
+    "?? ?? ?? 49 89 43 D8 83 64 24 28 00 49 83 63 C8 00 45 33 C9 33 D2 8D 4A 01 E8 ?? ?? ?? ??",
+    0x65, 0xFA439, 0};
+// A lookup wrapper (0x1400C1920): `mov rcx, [rip + table pointer]` (0x141FF4838), built on first use.
+inline constexpr PatchSpec kStringTableGet{
+    "stringtable.get",
+    "40 53 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B D9 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 ?? 88 0D ?? ?? ?? ?? 48 8D "
+    "0D ?? ?? ?? ?? 48 89 4C 24 40 E8",
+    0x12, 0xC1932, 0};
+// The release (0x1400FA71C): `call` the game's free (0x1400C2EFC, heap 1) for a string whose count reached 0.
+inline constexpr PatchSpec kStringTableRelease{
+    "stringtable.release",
+    "48 8B C4 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 10 48 89 68 18 48 89 70 20 48 8B F2 48 8B F9 48 8D 51 28 "
+    "48 8D 48 08 E8 ?? ?? ?? ?? 90 33 D2 8B 06 F7 37 48 8B 47 08 33 DB 83 CD FF 39 2C 90 74 0E 48 63 14 90 48 C1 E2 05 "
+    "48 03 57 10 EB 03 48 8B D3 48 85 D2 0F 84 C6 00 00 00 48 8B 0E 48 39 4A 08 74 1C 48 63 02 3B C5 74 0D 48 8B D0 48 "
+    "C1 E2 05 48 03 57 10 EB 03 48 8B D3 48 85 D2 75 DE 48 85 D2 0F 84 98 00 00 00 8B 42 18 8D 48 FF 33 C8 41 B8 FF FF "
+    "FF 7F 41 23 C8 33 C8 89 4A 18 41 85 C8 75 7D 45 33 C9 45 33 C0 48 8B 52 10 41 8D 49 01 E8 ?? ?? ?? ??",
+    0xB5, 0xFA7D1, 0};
 // Lighting: in the light submit (0x1408BF930), `mov eax, [rsi+0x170]` where all the LOD fade paths join; xmm6 =
 // the final intensity factor about to be multiplied into the light colour (rsi = light component, rdi = record).
 inline constexpr PatchSpec kLightFade{
@@ -2152,7 +2176,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
