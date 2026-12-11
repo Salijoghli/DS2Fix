@@ -2082,6 +2082,19 @@ inline constexpr PatchSpec kMashUpdate{
     "18 8B 97 F8 01 00 00",
     0, 0x4AF690, 0};
 
+// Pole jump help (src/fixes/polejump.cpp): the player controller's update (0x1402D3A28), right after its input map
+// built this frame's controller state at [rbp-0x70] (+0/+4 dead-zoned move stick, +8/+0xC the map's stick, +0x14 its
+// length, +0x82 jump down, +0x110 the stick quadrant relative to Death's facing; 3 = behind him) and the press
+// suppression counter (+0x988) ran: `mov rax, [rsi+0x10]` (0x1402D43DE; rsi = controller, [rsi+0x40] = the previous
+// state; the camera basis the stick was turned with: [rbp-0x90] right, [rbp-0x80] forward). Mid hook.
+inline constexpr PatchSpec kPoleInputBuilt{
+    "polejump.inputBuilt", "44 88 A8 84 00 00 00 48 8B 46 10 F3 0F 10 80 8C 09 00 00 41 0F 2F C0", 7, 0x2D43DE, 0};
+// Pole jump help: the pole climb update (0x140653230, the vtable entry at 0x141590448; rsi = state, rbx = character)
+// right after it loaded the raw stick (xmm11 = y from +0xA04, xmm1 = x from +0xA00), before |y| > 0.5 climbs / sets the
+// climb byte +0x105 and |x| > 0.9 moves around the pole (byte 4..7 for the side jumps). Mid hook on `or edi, -1`.
+inline constexpr PatchSpec kPoleStick{
+    "polejump.poleStick", "F3 44 0F 10 9B 04 0A 00 00 F3 0F 10 8B 00 0A 00 00 83 CF FF 0F 2F 0D", 0x11, 0x653317, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kInflateInit, kInflate, kInflateEnd, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
@@ -2111,7 +2124,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,
-                                 kPlayerInputBuilt, kPadStateBuild, kMashUpdate,
+                                 kPlayerInputBuilt, kPadStateBuild, kMashUpdate, kPoleInputBuilt, kPoleStick,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
