@@ -661,6 +661,86 @@ rendered camera's axes. Not checked in game: the keyboard (the test layer's keys
 virtual pad was plugged in, not even Space on the ground; the keyboard map fills the same controller state, so the
 same hooks see it), and pillar 2 / other poles.
 
+### Seventh pass: jitter, tap loss, long swings, measured per frame (2026-12-11, work/gripfps)
+
+Player report (same player, 20-40 fps with drops): "every single swing except when it's small", wall runs, Death
+going backwards. Method: the game MCP (local work/gamemcp) with a frame-time jitter on the game thread (`jitter
+lo=20 hi=40 spike=<p> spikelo/spikehi=<ms>`: each frame stretched to a random 25-50 ms, spikes of 80-150 / 200 ms),
+per-frame tracks of the move state, position, heading, camera and what XInputGetState handed the game (`xi.*`), Death
+driven by the virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.py`, `swing.py`, `longswing.py`,
+`rm10.py`, `hookat.py`). Data: `build/session/gripfps/L<n>`.
+- Launch 1-2 status (2026-12-11):
+  - **Tap loss (pad)**: the game calls XInputGetState once per frame (1.0 calls / frame at 60 and 20 fps), so a press
+    is seen only when it spans a frame start: at a steady 20 fps 20 ms taps 4 of 6 seen, 35 ms 5 of 6, 50 / 70 ms 6 of
+    6; with 20-40 fps + 8% spikes of 80-150 ms: 50 ms 4 of 6, 80 ms 5 of 6, 120 ms 6 of 6. Every press the poll saw
+    started `GhostHook - Grab` (nothing lost after the poll). A normal press (80-150 ms) is lost only when a spike frame
+    swallows it.
+  - **RN02a hooks 1-3 + pillar under jitter**, played from the ledge by pad (RT, stick toward the chain or straight up,
+    RT 0.15 or 0.4 s into each CeilingJump): 3 hooks + `PoleClimb From Jump` in 6 of 6 runs at 20-40 fps with 80-150 ms
+    spikes, 12-25 fps with spikes to 200 ms, and plain 20-40; the same as 8 of 8 at 60. Not the frame rate.
+  - **A long swing** (Z2_LD_Rm10: from the ledge (11136, 3700, 1282) run, jump, RT -> ceiling hook C_03 (11136, 4128,
+    1632); the next hooks are 923 / 1536 units away): the CeilingJump runs the same forward at 60 and 20 fps and 7 / 16 /
+    21 units lower at 0.25 / 1.0 / 1.5 s at 20 fps (the known Euler step). With the stick toward the 923-unit hook the
+    swing still went straight along the zip (x constant) at both rates, and RT at 0.6-1.5 s into it gave `Grab Air` ->
+    `Grab Air Miss` at both (8 of 8): no hook in reach on that line. From the ledge itself (570 units from the hook) RT
+    finds no target at any rate; from RN02a's ledge (474 units) it does: the reach is about 500 units.
+  - The zip itself runs at a constant ~1100 units/s from its first frame (18 units a frame at 60, 26-110 under jitter):
+    a long zip takes no bigger steps than a short one.
+  - DS2Fix doesn't change the game's dt (only the test freeze / time scale); the engine clamps dt to 0.1 s.
+- Launch 3 status:
+  - **Reach, read live** (`player.getActiveGear()` -> `death_ghosthook`'s PlayerGearGhostHookDesc): MaxHookDistance 600,
+    MinHookDistance 10, MaxHookAngle 20, MaxHookGrabDistance 600, MaxHookGrabAngle 180, ZipMaxAllowedAngle 20,
+    SwingMaxAllowedAngle 35, SwingAngleMinDistance 300, SwingLength 350, ExtendSpeed 10000, GenericGrabSpeed 3000.
+    The targeting pass (0x14044AC5C, static): a sphere query of radius desc +0x494 around Death; a hook is dropped
+    when closer than +0x49c, farther than its own scale (hook desc +0x34) x +0x494, or more than +0x4a8 degrees off
+    Death's heading (character GetHeading, vtable +0x268, not the camera), or off screen (0x140441270 against the
+    view); the rest are scored by angle, distance and height. Nothing per frame or per dt in it. (The Rm10 ledge miss
+    above was the 20-degree heading cone, not the distance.)
+  - **Hold time**: a press the poll sees in one frame only (30 ms at 20 fps, 20 ms at 60 fps) gives the full `Grab >
+    Zip > Grab Ceiling > CeilingJump` (5 of 5), the same as a 120 ms press: the zip needs no held button.
+  - The Grab's turn toward the hook is dt-scaled (0x1406FE818: turn rate x dt through 0x140718088).
+  - What a long swing costs at 20 fps, from the measured paths (same forward speed, 16-21 units lower at 1-1.5 s):
+    with the next hook at the same height D ahead, it is in reach (600) while (D - 375 t)^2 + dz(t)^2 < 600^2; for
+    D = 900 that is 0.84-1.26 s into the swing at 60 fps and 0.85-1.22 s at 20 fps (the window 12% shorter); the
+    longest reachable gap drops from about 955 to about 940 units. Small, not "every long swing".
+- Launch 4 (no virtual pad, keyboard / mouse through Raw Input): the game read every raw event (`ri.mdown` counted all
+  6 downs per length) and still lost short presses: middle click (the gear button) at 20 fps 10 / 20 / 35 / 60 ms ->
+  4 / 3 / 4 / 6 of 6 started a Grab; Space (jump) 10 / 20 / 35 / 60 ms -> 2 / 3 / 6 / 6 of 6 jumps; 20-40 fps with
+  spikes: 100 ms clicks 5 of 6. The keyboard device keeps a state byte per key (0x140752060: `+0x28[vk]`, an event 3 /
+  4 queued at +0x228 on a change), and the game acts on the state once per frame: a press and release inside one
+  frame never reaches an action, whatever the device.
+- **Cause, the one frame-rate effect found in seven passes**: the game reads its input once per frame (the pad with
+  one XInputGetState call, keyboard and mouse folded into a held state), so a press made and let go between two frame
+  starts is dropped. At 20 fps that is about half of the quick taps (20-35 ms), and in a frame spike (100-150 ms) an
+  ordinary 80-120 ms press. In a swing a dropped press means no `Grab Air`: Death flies on and falls. Reproduced on
+  RN02a (launch 5, 20 fps, 25 ms RT taps at a random moment in each CeilingJump): latch off 3 of 3 runs fell after
+  hook 1 or 2 (`KillRegion - Death ReaperSave Fall`); latch on 3 of 3 runs took hooks 1-3 and the pillar. (With the
+  taps fired right after a `state` answer, i.e. at the same point of every frame, none were lost: the loss depends on
+  where in the frame the press falls.) What this doesn't explain: the wall runs and "backwards" (the pole jump's
+  design and stick-relative directions, earlier passes), and why only long swings: a quick press is lost on any
+  swing, but on a short one the next hook stays in reach long enough to press again.
+- **Fix** (work/gripfps, `src/inputlatchlogic.h`, input.cpp "Short presses", F2 Dev > Testing "Input: keep short
+  presses", on by default): a press that starts and ends between two of the game's reads is kept for one frame.
+  Raw Input: a release that arrives in the frame of its press (frame counter `framelimiter::Frame()`; auto-repeat
+  keeps the first press's frame) is taken out of the event (keyboard Message 0, which the key handler skips; the
+  mouse button's up bit cleared) and posted back to the game window as a WM_INPUT with a made-up handle (tag
+  0x1A7C...) once the frame counter has moved on (or after 150 ms), answered by the GetRawInputData hook from a small
+  list without running DS2Fix's filters again (they saw it the first time); DefWindowProcA never sees the handle.
+  Pad: a thread polls the slots the game reads (every 4 ms, only slots the game read successfully within 1 s) and
+  notes buttons / triggers (over 30) that went down after the game's last read; the game's next read gets them as down
+  once. A held button, a press the game already saw and every later release keep their timing.
+- Launch 5-6 checks (latch off / on, same session): pad 20 ms taps at 20 fps 3 / 6 -> 6 / 6 acted on; at 60 fps a
+  120 ms press is 7-8 frames down either way and a 20 ms tap 1 frame either way. Raw: middle click 10 / 20 / 35 ms at
+  20 fps 1 / 5 / 3 -> 6 / 6 / 6 of 6; Space 10 / 20 ms 2 / 1 -> 6 / 6; at 60 fps a 5 ms click 2 -> 6 of 6, a 120 ms
+  click 6 / 6 either way; a held D key walks 118.3-118.8 units in 0.5 s either way; no key left held afterwards.
+- Ruled out with data (this pass): frame-time jitter and spikes in the hook chain and the pillar catch; a press seen in
+  one frame (no hold needed); the targeting pass (per press, no per-frame sampling; 600 units within 20 degrees of
+  Death's heading); the zip's speed (constant 1100 from the first frame); the Grab turn (dt-scaled); DS2Fix's dt
+  (unchanged) and its Soul Splitter gear-button handling (only with Soul Splitter selected; the Deathgrip record
+  holds the last hook during a chain, so presses pass). Not measured: a real long-swing route (the Rm10 hooks are not
+  a straight swing; the 923-unit hook is 56 degrees off the swing line), a real pad's timing (the virtual pad's
+  `padset` from the channel thread stands in for it), keyboard / mouse with a real device.
+
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 
 - **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
