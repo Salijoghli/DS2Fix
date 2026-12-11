@@ -13,7 +13,8 @@
 //            then a "Perf:" line (frame costs per frame, CPU and GPU, see perf.h).
 //   exit     the run's warning / error count (first few listed) when the game closes.
 //   report   "Export problem report" (F2 / Mod Settings > General > Stability): a zip on the Desktop with summary.txt,
-//            the logs (personal paths removed), the newest crash / hang dumps, DS2Fix.ini and options.dopt.
+//            the logs (personal paths removed), the newest crash / hang dumps, DS2Fix.ini and options.dopt, and the
+//            traversal log's last two minutes (traversal.h).
 #include <string>
 #include <vector>
 

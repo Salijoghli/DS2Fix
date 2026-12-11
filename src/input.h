@@ -6,6 +6,8 @@
 #include <windows.h>
 #include <xinput.h>
 
+#include <cstdint>
+
 namespace input {
 void InstallEarly();                 // Raw Input and XInput import hooks
 void WrapDirectInput(void* dinput);  // called by the dinput8 proxy with the IDirectInput8 it returns
@@ -107,4 +109,12 @@ struct ShortPressCounts {
     unsigned raw = 0, pad = 0;
 };
 ShortPressCounts ShortPressesKept();
+// Presses the game got (counts since startup, only going up) and how many of them the short-press latch kept (released
+// in their frame). Raw Input keys / mouse buttons by VK (VK_LBUTTON .. VK_XBUTTON2 for the mouse); pad buttons by
+// XInput bit number 0-15 (XINPUT_GAMEPAD_A = 12), 16 = LT, 17 = RT (any slot). For the traversal log. Any thread.
+struct PressCount {
+    uint32_t presses = 0, kept = 0;
+};
+PressCount KeyPresses(int vk);
+PressCount PadPresses(int index);
 }  // namespace input

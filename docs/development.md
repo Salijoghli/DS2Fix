@@ -2194,6 +2194,42 @@ its own. A `Where:` line goes to the log when world / region / map area changed 
 `DS2Fix_devtest` runs `level=`, `gear=` and `goto=<region>/<x>,<y>,<z>` (equipped items, quests and save flags are
 not recreated).
 
+## How the traversal log works
+
+Player builds, always on (`src/diag/traversal.cpp`, decisions in `src/traversallogic.h`, unit tested in
+`tests/test_traversallog.cpp`). Why: the Death Grip swing reports (wall runs, "backwards" at 20-40 fps, sections
+above) could not be reproduced reliably; the player's own log has to show what happened. Switch it off in code with
+`diag::traversal::kEnabled` (no setting).
+- A frame-limiter tick listener (game thread) reads, in gameplay only, Death (`cheats::dev::Player`), his move state
+  name (`cutsceneskip::MoveStateNameOf`, the probes' "Traversal" names) and his position (WorldObject vtable +0x70),
+  plus the gear / jump press counts from input.cpp (`input::KeyPresses` by the keyboard binding's VK,
+  `input::PadPresses` by the pad button the action is on; both also count the presses the short-press latch kept).
+  Only on a logged state change: his heading (Character vtable +0x268, turned into a world yaw with
+  `kHeadingOfDir` for +X / +Y once), the rendered camera yaw (`camera::RenderedCamera`) and the Death Grip target
+  (`gearscroll::DeathgripTarget` + `kHookTargetPos`). No new hooks or addresses.
+- A chain starts at a Death Grip (GhostHook / BeamNub), wall run, pole, ledge, kill region or other `Traversal`
+  state and ends after 1.5 s out of all of them and of falls / jumps (or at a load). Each state change in a chain is
+  one line: `Traversal: #<chain> +<s> '<state>' [from '<before>'] at (x, y, z) vel <u/s> yaw <deg> up <u/s> face
+  <deg> cam <deg> [nub (x, y, z) dist <u> off <deg>] | dt <ms> <fps over the last second> fps [gear|jump [-<n>f]
+  [kept]] [| note]`. Yaws are world degrees (0 = +X, 90 = +Y, the camera's convention); `off` is the hook's bearing
+  minus Death's facing (the targeting cone is 20 degrees); the velocity is the move since the last frame over the
+  engine's step (dt clamped to 0.1 s); `kept` = the press was let go inside its frame and the latch held it.
+- Marks: `BACKWARDS (moving <yaw>, swing <yaw>)` when the horizontal velocity (over 150 u/s) points more than 120
+  degrees away from the last zip's direction (Death -> hook) for 0.08 s and two frames, in a hook / fall / jump
+  state (not on walls, poles, ledges, a hook catch), once per state; `zip back (toward <yaw>, the last zip <yaw>)`
+  on a zip more than 120 degrees from the chain's last zip (e.g. a hook taken back after a pole jump-back, whose
+  flight is a pole state and isn't checked); `after hook (<s>)` on a wall run that starts
+  within 1 s of a hook state (`(wall hook)` after `Grab From WallRunV`, which is by design); `wall run ended after`.
+- Each chain ends with `Traversal: chain #N ended after <s>: hooks, misses, falls, kills, wall runs (after hook),
+  poles, BACKWARDS, presses gear / jump (kept), fps lowest, longest frame, path <GA Z GC CJ ...>, lines`.
+- Limits: 48 full lines per chain (then only misses, falls, kills, wall runs and marks; the path keeps the rest),
+  200 lines a minute (a line says how many were left out; chain lines always pass).
+- The report: the last 2 minutes of lines (and the open chain) in `summary.txt` "Traversal (last 2 min ...)", plus the
+  last 3 chain summaries when they are older, with the log's own cost (microseconds per frame, timed in the listener;
+  5.2 us measured in the test session, 2026-12-11).
+- The velocity on a hook catch line is the zip's last step (it snaps onto the hook: 1400-3000 u/s, mostly upward);
+  a teleport (dev toolkit, the swing probe's resets) shows as one huge step.
+
 ## How the Dust fix works (frozen in the air)
 
 Dust is the script class dust/dust (Crow < Monster < NPC < Character). His Behavior member holds his behavior object:

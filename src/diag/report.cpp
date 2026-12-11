@@ -15,6 +15,7 @@
 
 #include "diag/diag.h"
 #include "diag/internal.h"
+#include "diag/traversal.h"
 #include "diaglogic.h"
 #include "fixes/camera.h"
 #include "fixes/devtools.h"
@@ -327,6 +328,14 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     for (auto& l : logger::SummaryLines()) s += "  " + l + "\n";
     auto wd = GetWatchdogInfo();
     if (wd.hangs) s += std::format("  {} freeze(s) noticed by the watchdog this run\n", wd.hangs);
+    if (traversal::kEnabled) {
+        // Death Grip swings, wall runs, poles, falls: the player exports right after a bad one.
+        auto tr = traversal::ReportLines();
+        s += std::format("\nTraversal (last 2 min; Death Grip, wall runs, poles, falls; log cost {}):\n",
+                         traversal::CostText());
+        if (tr.empty()) s += "  none\n";
+        for (auto& l : tr) s += "  " + l + "\n";
+    }
     s += "\nRuns in the included logs (newest first):\n";
     for (auto& r : runs) s += r + "\n";
     s += "\nCrashes, freezes and errors in the included logs:\n";
