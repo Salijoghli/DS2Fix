@@ -99,6 +99,7 @@
 
 #include "accessinputlogic.h"
 #include "buildcheck.h"
+#include "camedopenlogic.h"
 #include "fixes/padbinds.h"
 #include "padbindslogic.h"
 #include "config.h"
@@ -108,6 +109,7 @@
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
+#include "menu/cameditor.h"
 #include "menu/menu.h"
 #include "fixes/menutext.h"
 #include "modpagelogic.h"
@@ -2172,6 +2174,27 @@ void TestTick() {
 }
 
 // ---- hooks
+// The camera editor closes the menus directly (camedopenlogic.h, menu/cameditor.cpp): the page gets the release of Esc
+// its own handleInput takes (its sound and "A parent onExit", exactly what the player's Esc runs), no key event; again
+// after a second if the page stays.
+double g_edBackAt = -1;
+void CamEdBack() {
+    using MC = menu::cameditor::MenuClose;
+    const MC mc = menu::cameditor::MenuCloseNow();
+    if (mc == MC::None) {
+        g_edBackAt = -1;
+        return;
+    }
+    bool sent = false;
+    if (mc == MC::HideAndBack && g_captureTab < 0 && camedopen::BackDue(Now(), g_edBackAt)) {
+        g_edBackAt = Now();
+        logger::Write("Mod Settings: the camera editor closes the menus: the page's own Back (its Esc release, no key)");
+        sent = gfx::SendKeyUp(g_root, 27);  // DSConst.KEYBOARD_ESCAPE
+        if (!sent) logger::Write("Mod Settings: the page's Back could not be called");
+    }
+    menu::cameditor::NoteMenu(0, sent);
+}
+
 void OnTick() {
     if (g_pending && GetTickCount64() - g_pendingAt > kPendingMs) {
         g_pending = false;
@@ -2230,6 +2253,7 @@ void OnTick() {
     }
     if (g_navOn && (!g_root || !Alive())) g_navOn = false;  // the page went away without its Back: keys are the game's
     if (int dir = g_navPending.exchange(-1); dir >= 0 && g_root && Alive()) Navigate(dir);
+    if (g_root && g_shown && Alive()) CamEdBack();
     if (g_root && Alive()) {
         TipTick();
         WheelTick();

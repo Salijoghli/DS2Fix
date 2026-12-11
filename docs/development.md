@@ -190,9 +190,22 @@ distance to it, every 0.2 s for 4 s after any state / desc change):
 ## How the camera editor works
 
 `src/menu/cameditor.cpp`, drawn by the F2 menu's ImGui overlay. Opening sets a request; the overlay's Present tick then
-closes the F2 menu and, while the game is paused (pause menu, Mod Settings page), taps Esc once a second as a player
-would (Back on the page, then resume), until the game has been in gameplay for a quarter of a second (at most 5 taps
-in 12 s; logged as `CameraEditor: ...`). Values are applied live without the ini: `fov::SetScaleLive` and
+closes the F2 menu and gets the game back to gameplay; once it has been there for a quarter of a second the panel
+opens (logged as `CameraEditor: ...`). Direct closing (`src/camedopenlogic.h`, F2 Dev > Testing "Camera editor: no
+pause menu on the way", on by default): the menus get the Back their own Esc runs, called in the movies on the game
+thread with no key event (`gfx::SendKeyUp`: `_root.handleInput` with a `keyUp` details object made from an empty movie
+clip; the Mod Settings page (Options movie) gets code 27 `DSConst.KEYBOARD_ESCAPE`, which plays its sound and calls
+`A parent onExit`; the pause list (genericselection) code 8 `DSNavigationCode.CANCEL`, which calls `A parent
+returnCancel`). The pause list that the game brings back after the page is hidden (`_root._visible = false`, from its
+first draw, a young movie told by its `_url`) for the whole closing (set again at every draw: the game shows the control again after setting the list up) and shown
+again if it outlives it. The list's Back waits for its intro to end (`_root.g_AllowSound`, set by `OnPageLoop`): a
+Cancel during the intro resumed the game but left the list on screen with no gameplay HUD (test run 2026-12-11). The Back calls
+wait until Enter / Space / left mouse / pad A are up (CLIK's `Button.handleInput` clicks on any Enter `keyUp`, so a
+release reaching the pause list would choose its highlighted row), the F2 menu is closed and no DS2Fix input block is
+held (native.cpp drops `returnCancel` then); each is retried after a second if its menu stays. If neither the page nor
+a pause list is seen for 1.5 s (2 s after the request) while the game is still paused, Esc taps take over (the old
+way). With the switch off: Esc taps once a second as a player would (Back on the page, then resume; at most 5 taps in
+12 s), which showed the pause menu (with its intro) for about a second. Values are applied live without the ini: `fov::SetScaleLive` and
 `camera::SetLive` change what the existing hooks use, so the camera reacts exactly as it does with those settings
 (distance through the camera state, height / side offset through the rendered camera matrix). The orbit preview turns
 only the rendered copy of the camera matrix around the platform camera's focus point (Death), like the height / side

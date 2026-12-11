@@ -32,7 +32,7 @@ controller close it again. While it is open the game doesn't receive input.
 
 Camera settings are hard to judge from a list of sliders, so they can be tuned while you watch the game. Choose
 **Camera editor** at the top of **Controls > Camera** (Mod Settings page; it has no key of its own). The
-menus close, the game is back on screen with Death in view and the HUD
+menus close (straight from the page, without the pause menu on the way), the game is back on screen with Death in view and the HUD
 hidden, and a small panel in a corner lists the field of view, camera distance, height, side offset and camera
 shake. Every change shows at once:
 
