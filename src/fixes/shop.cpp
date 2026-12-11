@@ -421,18 +421,19 @@ void ReadShown(void* root) {
 struct Cap {
     const char* clip;
     int vk;
+    double faceMid;  // the letter's centre / cap height: the category bar's caps are cut off at the bottom by the
+                     // item list (user screenshot 2026-12-11), so their letter sits higher, in the visible part
 };
-constexpr Cap kCaps[] = {{"_root.m_PageMC.m_Merchant.m_LeftCategoryButton", 'Q'},
-                         {"_root.m_PageMC.m_Merchant.m_RightCategoryButton", 'E'},
-                         {"_root.m_PageMC.m_Merchant.m_Inventory.m_LeftCategoryButton", 'A'},
-                         {"_root.m_PageMC.m_Merchant.m_Inventory.m_RightCategoryButton", 'D'}};
+constexpr Cap kCaps[] = {{"_root.m_PageMC.m_Merchant.m_LeftCategoryButton", 'Q', 0.46},
+                         {"_root.m_PageMC.m_Merchant.m_RightCategoryButton", 'E', 0.46},
+                         {"_root.m_PageMC.m_Merchant.m_Inventory.m_LeftCategoryButton", 'A', 0.36},
+                         {"_root.m_PageMC.m_Merchant.m_Inventory.m_RightCategoryButton", 'D', 0.36}};
 constexpr const char* kCapField = "ds2fixKey";
 constexpr double kCapFieldDepth = 16300;
 constexpr const char* kCapFormat = "_root.m_PageMC.m_Merchant.m_BuyHeader.textField";  // a format to start from
 constexpr const char* kCapFont = "$MenuFontSmall";  // the movie's sans font (list levels), as the key caps' text
 constexpr const char* kCapTmp = "_root.ds2fixCapTmp";
 constexpr double kCapTextShare = 0.45;  // font size / cap height
-constexpr double kCapFaceMid = 0.46;    // the cap's face centre (its bevel is at the bottom) / cap height
 constexpr uint32_t kCapColor = 0xE0E0E0;
 constexpr int kCapEvery = 10;           // frames
 
@@ -487,7 +488,7 @@ bool MakeCapField(void* root, const Cap& c) {
     gfx::SetString(root, (f + ".text").c_str(), letter);
     double th = 0;  // the line's centre on the cap's face
     if (CapNum(root, f + ".textHeight", th) && th > 0)
-        gfx::SetNumber(root, (f + "._y").c_str(), y0 + (y1 - y0) * kCapFaceMid - th / 2 - 2);
+        gfx::SetNumber(root, (f + "._y").c_str(), y0 + (y1 - y0) * c.faceMid - th / 2 - 2);
     return true;
 }
 
