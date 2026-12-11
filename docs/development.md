@@ -4658,6 +4658,44 @@ MaxFps = 120` (or 60) is the workaround.
 | 95 | Steam Controller trackpads ignored, d-pad ignored in some menus | | one; S/569289424252267282 | open | |
 | 96 | Maxed possessed weapon levels up again after drop and pickup | Drop a fully levelled possessed weapon, pick it up, and it can be fed to 5 more levels (repeatable; stats stack) | one; forum report 2015 | fixed | EquippableItem::onPickup set the possessed level counter back to the item level (cap = item level + 5) and kept the gained stats. DS2Fix keeps the levels gained through the pickup (src/fixes/sacrifice.cpp, probe DS2Fix_possessedtest). Weapons over-levelled before keep their stats; their counter allows only the levels it still shows. |
 
+## How Teleport Slash picks its target (src/fixes/tpslash.cpp)
+
+Static research 2026-12-12 (no game launch), branch work/tpslash. The skill is the script class
+`death/skill_teleport_slash` (scripts.obsp, package @0x80009D; method names and bytecode strings read around it):
+
+- **onUse** takes `getOwner().getCurrentTargetActor()` and dashes to it at once if `isValidTarget(t)` (the script's
+  `getDashPositionForTarget` found a spot: line of sight, `pathExists`; and `!t.isDead()`), `getTargetScore(t) > 5`
+  and `-50 < t.z - death.z < 50` (bytecode: int literals 5, 50, -50; op 0x14 = `>`, 0x13 = `<`, 0x0D = and).
+- **getCurrentTargetActor** (native 0x14043EC00 -> Character 0x1404A3B88): `[this+0xAAC] ? [this+0xAB0] :
+  [this+0xC30]`. +0xAAC / +0xAB0 are the lock-on flag and target: the lock-on code (vtable function 0x1401C560C)
+  sets them and hands +0xAB0 to the focus reticle's focus begin (call at 0x1401C69CE, the reticle's +0x1C8 that
+  `enemyinfo::LockedTarget` reads). +0xC30 is the auto target. So locked on, the first try IS the locked enemy; it
+  fails mostly on the 50-unit height test.
+- Otherwise it clears `mFoundTargetArr` and plays `mTargetEffect`: an **AOESelectorCEffect** (Radius 1200, Height 60;
+  class defaults 150 / 50) with one **EventCEffect** `onTeleportSlashFound`. Its handler appends each target that is a
+  `Monster`; a timer then runs **doDelayedDash**: `bestScore = -1`, for each found target `isValidTarget` and
+  `score > bestScore` (strict, so the first of equal scores wins), then dashes, or `doNoTargetDash` if none.
+- **getTargetScore**: 1000 if the target has no `death/enhancement_teleport_slash_marker` (Duration 3 s, container
+  `TeleportSlashMarker`, added to every target the skill hits), else the marker's `Age`; -1 if the target has
+  `NoTargetTeleportSlash`. So among enemies not hit in the last 3 s all score 1000 and the search order decides.
+- **AOESelectorCEffect** (desc 0x70 bytes, vtable 0x1414CCBA0; +0x10 / +0x18 child effects, +0x54 EffectSource,
+  +0x5C Radius, +0x60 Height, +0x64 / +0x68 angle range, +0x6C max targets 20). Apply = vtable +0x60, 0x1403FFCB8:
+  world query 0x140695DF0 into a stack array, a loop that keeps hostile, in-angle targets in a list ([rbp+0x100]
+  pointer, [rbp+0x108] count, object pointers), then for each list entry in order the children run (vtable +0x68);
+  with more than the max it picks at random instead.
+
+Fix: a mid hook at 0x14040015E (`kAoeTargetsBuilt`, right after the list is built). For the selector matching
+`tpslashlogic::IsTeleportSlashSearch` (1200 / 60 / one child: unique among the game's scripts) while the focus camera
+is on and the player's +0xAAC is set, the +0xAB0 target is moved to the front of the list (`MoveToFront`, the rest keep
+their order). The script's checks still decide (valid, NoTargetTeleportSlash, the 3 s marker). Logged as `TpSlash:`
+(first 40 searches: found count, where the locked target was, whether the reticle's target is the same object).
+
+Not checked in game yet. What one test should show: locked on in a group with several enemies spread in height /
+distance, every Teleport Slash that logs `TpSlash: search found N ... moved first` lands on the locked enemy (the
+reticle's health bar drops; `reticle target the same`); with the F2 switch off the same casts often hit others.
+Open questions: whether `Age` is seconds (then a recast within 3 s still prefers an unhit enemy, by the skill's
+design) and whether bosses (boss reticle) set +0xAAC the same way.
+
 ## How New Game Plus again works
 
 Built 2026-12-08 (`src/fixes/ngplus.cpp`, rule and save header in `src/ngpluslogic.h` with doctests, probe

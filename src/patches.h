@@ -735,6 +735,13 @@ inline constexpr PatchSpec kActorLightRelease{
     "40 53 48 83 EC 20 48 8B D9 C6 81 60 02 00 00 00 48 8B 89 58 02 00 00 48 85 C9 74 ?? E8 ?? ?? ?? ?? 48 8B 8B 58 02 "
     "00 00 F0 FF 49 08 75 ?? C7 41 08 AD DE AD DE 48 8B 01 BA 01 00 00 00 FF 10 48 8B 8B 58 02 00 00",
     0x21, 0x524AF5, 0x1E};
+// Teleport Slash (fixes/tpslash.cpp). AOESelectorCEffect apply (0x1403FFCB8; rsi = the selector, rdi = the effect
+// context): `mov r14d, [rsi+0x6C]` (its max target count) right after the loop that built the list of targets found
+// ([rbp+0x100] pointer, [rbp+0x108] count), before the child effects run for each of them in list order.
+inline constexpr PatchSpec kAoeTargetsBuilt{
+    "tpslash.aoeTargetsBuilt",
+    "8B 9D 08 01 00 00 8B 44 24 40 FF C0 89 44 24 40 49 83 C4 50 49 FF CD 0F 85 ?? ?? ?? ?? 44 8B 76 6C 41 3B DE 0F 8D",
+    0x1D, 0x40015E, 0};
 // Soul Splitter (fixes/splitstore.cpp). splitApart (0x1404EFA08; this = DeathSplitter): builds the two souls, each
 // with 0x1404EF868 (the soul class instantiated from its template, bound to the world, Death's Inventory cloned onto
 // it). Entry, inline hook.
@@ -2205,7 +2212,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
