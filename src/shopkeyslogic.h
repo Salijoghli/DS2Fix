@@ -59,6 +59,13 @@ constexpr bool ShouldAct(Action a, const State& s) {
            !s.repeat;
 }
 
+// The key's letter on its cap: only while the game itself shows keyboard prompts (padPrompts =
+// input::GamePromptsPad(): the game's prompt mode, which the caps' pictures follow, not the device used last), the
+// shop keys are on and the player didn't bind the key in the menus.
+constexpr bool CapLetter(bool keysOn, bool padPrompts, bool boundInMenus) {
+    return keysOn && !padPrompts && !boundInMenus;
+}
+
 // Key-down tracking for the four keys (raw input repeats the press while held). Returns true for a new press.
 struct Keys {
     bool down[4] = {};

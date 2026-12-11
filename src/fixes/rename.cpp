@@ -571,7 +571,8 @@ void ShowBar() {
         logger::Info("Rename: bar prompts \"{}\", \"{}\", \"{}\"", text[0], text[1], text[2]);
     }
     rl::BarPrompt p[4];
-    int n = rl::BarPrompts(input::PadUsedLast(), g_edit.steam, p);
+    // The bar's glyphs are the game's pictures: they follow its prompt mode, not the device used last.
+    int n = rl::BarPrompts(input::GamePromptsPad(), g_edit.steam, p);
     std::vector<navbar::Prompt> prompts;
     for (int i = 0; i < n; ++i) prompts.push_back({p[i].slot, text[static_cast<int>(p[i].label)], p[i].glyph, p[i].vk});
     navbar::SetPrompts(prompts);

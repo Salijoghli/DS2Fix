@@ -86,6 +86,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/keybinds.h"
+#include "gamepromptslogic.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -276,6 +277,7 @@ struct DialogWatch {
     int capShown[4] = {-1, -1, -1, -1};  // per cap: -1 not yet, 0 hidden, 1 letter shown
     bool leftRevealed = false;           // DS2Fix shows the category bar's left box (RevealLeftCap)
     bool leftRevealFailed = false;       // logged once
+    int capPlatform = -2;                // the game's button platform last logged
 };
 DialogWatch g_dw;
 int g_dialogLogs = 0;
@@ -413,8 +415,9 @@ void ReadShown(void* root) {
 // platform (SH_CLIK_Library images !button_catleft / catright / subcatleft / subcatright: PlatformButtonReplacement
 // in scripts.obsp, UI_CAT_LEFT / RIGHT and UI_CAT_SUB_LEFT / RIGHT = LB / RB / LT / RT). With keyboard prompts the game
 // draws a key cap with the key bound to that UI action, and on PC none is: the four caps are empty. While the shop
-// keys are on and the keyboard is the device used last, DS2Fix puts the key that really switches there (Q / E / A /
-// D; none for a key the player bound in the menus, which the shop keys leave alone) as a text field on the cap: the
+// keys are on and the game itself shows keyboard prompts (input::GameButtonPlatform, the game's prompt mode, not the
+// device used last), DS2Fix puts the key that really switches there (Q / E / A / D; none for a key the player bound
+// in the menus, which the shop keys leave alone) as a text field on the cap: the
 // movie's small sans font ($MenuFontSmall, as the game's own key caps), centred on the cap's face. The category bar
 // hides its left box on PC (Inventory, PLATFORM_PC): DS2Fix shows it for A (RevealLeftCap). With pad prompts the
 // field is hidden and the game's LB / RB / LT / RT show as before.
@@ -553,13 +556,21 @@ bool RevealLeftCap(void* root) {
 }
 
 void UpdateCaps(void* root) {
-    bool keyboard = !input::PadUsedLast();
+    // The game's own prompt mode, not DS2Fix's last-device tracking: the caps are the game's pictures (2026-12-11:
+    // with a pad plugged in at start the game kept LB / RB / LT / RT while test keys counted as the keyboard).
+    int platform = input::GameButtonPlatform();
+    bool keyboard = !gamepromptslogic::PadPrompts(platform, input::PadUsedLast());
+    std::string caps;
+    if (platform != g_dw.capPlatform) {
+        g_dw.capPlatform = platform;
+        DialogLog("Shop: the game shows {} prompts (button platform {})", keyboard ? "keyboard" : "controller", platform);
+    }
     for (int i = 0; i < 4; ++i) {
         const Cap& c = kCaps[i];
         std::string clip = c.clip, f = clip + "." + kCapField;
         double visible = 0;
         bool there = CapNum(root, clip + "._visible", visible);
-        bool letter = g_keysOn && keyboard && !BoundInMenus(c.vk);
+        bool letter = shopkeyslogic::CapLetter(g_keysOn, !keyboard, BoundInMenus(c.vk));
         if (i == kRevealCap && there) {
             if (letter && visible == 0 && !g_dw.leftRevealed && !g_dw.leftRevealFailed && RevealLeftCap(root)) {
                 g_dw.leftRevealed = true;
@@ -581,10 +592,17 @@ void UpdateCaps(void* root) {
             if (!have && g_dw.capShown[i] != 0) {
                 g_dw.capShown[i] = 0;
                 DialogLog("Shop: key {} could not be put on its cap ({})", static_cast<char>(c.vk), c.clip);
+                caps += i ? " -" : "-";
                 continue;
             }
         }
         if (have) gfx::SetBool(root, (f + "._visible").c_str(), want);
+        std::string text;  // read back from the movie (the probe checks what is drawn)
+        double fieldVisible = 0;
+        if (!have || !CapNum(root, f + "._visible", fieldVisible) || fieldVisible == 0 ||
+            !gfx::GetString(root, (f + ".text").c_str(), text) || text.empty())
+            text = "-";
+        caps += (i ? " " : "") + text;
         int shown = want && have ? 1 : 0;
         if (shown != g_dw.capShown[i]) {
             g_dw.capShown[i] = shown;
@@ -597,6 +615,8 @@ void UpdateCaps(void* root) {
                                   : "the key is bound in the menus");
         }
     }
+    g_shown.platform = platform;
+    g_shown.caps = caps;
 }
 
 // A shop key: the pad button's key down and key up, to the two handlers that read it (see the top of the file).

@@ -42,6 +42,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   while the camera turned. Turning brought the Tree's doorway in and out of view, and the game then mixed the
   interior's lighting into the whole outdoor view: its ambient light (about twice as bright) and no sun shadow. An
   interior seen through its doorway from outside (or the outside seen from inside) now keeps its lighting to itself.
+- **Shop key letters over controller buttons**: with a controller connected, the shop showed Q / E / A / D over the
+  game's LB / RB / LT / RT after a keyboard key was pressed. The letters (and the category bar's left box) now
+  follow the prompts the game itself shows; the name editor's button bar does the same.
 
 ### Changes
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no

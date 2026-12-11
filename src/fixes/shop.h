@@ -22,6 +22,8 @@ struct Shown {
     int category = -1;      // the category list's selected index
     int categories = 0;     // how many categories it lists
     int keyActions = 0;     // presses of the shop keys passed to the movie (whole session)
+    int platform = -2;      // the game's button platform at the caps' last update (input::GameButtonPlatform)
+    std::string caps;       // the letters on the four caps as drawn ("Q E A D", "-" for none), "" not read yet
 };
 Shown ShopShown();
 struct LastBuy {

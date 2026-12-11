@@ -2026,6 +2026,12 @@ inline constexpr PatchSpec kDialogManagerRef{
     "4C 24 58 E8 ?? ?? ?? ?? 90 48 89 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 80 78 38 00 75 04 C6 43 49 01",
     11, 0x3DFD8D, 0};
 
+// The game's prompt mode (input::GameButtonPlatform, gamepromptslogic.h): in the startup function that creates the
+// PlatformHelper singleton (pointer at 0x141FF7168) and calls its UpdateButtonPlatform (0x14026DD20),
+// `mov rcx, [rip+X]; jmp; mov esi, 0x20; call`: X = that pointer. +0x38 = the button platform. Not hooked.
+inline constexpr PatchSpec kPlatformHelperRef{
+    "gameprompts.platformHelper", "48 8B 0D ?? ?? ?? ?? EB 05 BE 20 00 00 00 E8", 0, 0x119C9D, 0};
+
 // Shops (src/fixes/shop.cpp). The merchant screens' UI control, script class MerchantMenu (natives registered at
 // 0x14024B4BE..0x14024C4BA; Vulgrim's ui_vulgrim_menu/vendermenu holds one): +0x178 the merchant's script object,
 // +0x180 mode (0 = the player buys), +0x190 Item** shown list, +0x198 its count (merchantIndex = position).
@@ -2171,5 +2177,6 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
                                  kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer, kAkSinkList, kAkSinkSourceVoice,
                                  kBossManagerRef, kFocusTargetCtor, kCaptionActionBegin, kCaptionTargetAcquired, kCaptionScriptAttack, kIsEnemy,
-                                 kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop, kDialogManagerRef, kShowMerchantCall, kMerchantList};
+                                 kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop, kDialogManagerRef, kShowMerchantCall, kMerchantList,
+                                 kPlatformHelperRef};
 }  // namespace patches

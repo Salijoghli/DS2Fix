@@ -35,7 +35,9 @@
 //   "keys=1" (the regression launch; implies buy=0): the shop keys (fixes/shop.cpp): Q / E / A / D presses, each
 //   followed by what the movie shows (mode Buy / Sell, category index): Q -> Buy, E -> Sell (SHOT shop_keys_sell),
 //   D, D -> two categories on (wrapping; SHOT shop_keys_category), A -> one back, D with the F2 switch off -> nothing,
-//   E on Sell -> nothing, Q -> Buy (SHOT shop_keys_buy); then Esc leaves the shop. "go=1" (the fallback to the direct
+//   E on Sell -> nothing, Q -> Buy (SHOT shop_keys_buy); then Esc leaves the shop. "prompts=1" (with keys=1 and the
+//   virtual pad, DS2Fix_padtest): first the caps' letters against the game's own prompt mode, untouched / after LB /
+//   after Q and a mouse move / after LB (SHOT shop_prompts_start / _pad / _key / _pad2). "go=1" (the fallback to the direct
 //   open): travel to Vulgrim's first-world spot first (goto + pos, ~70 units from him: the interact reach) and talk. "delay=<s>": gameplay seconds
 //   (wall time from the first gameplay frame) before anything.
 #include <string>
