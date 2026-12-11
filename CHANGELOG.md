@@ -21,6 +21,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   action to its new button.
 
 ### Fixes
+- **Whole picture darkening for a moment** (F2 Dev > Testing "Shadows: ambient volume around
+  the camera"): riding through the Weeping Crag (Z1_OS_06) the whole picture went about four times darker in one frame
+  and came back about a second later, every ride. Each area has an ambient light box; with the camera inside one, the
+  game's stencil marking of the box missed most of the screen at some camera positions, so the area's ambient light
+  dropped out. With the camera inside an ambient box, DS2Fix now draws that box's light without the stencil test (it
+  covers everything the camera sees from inside), for every area.
 - **Soul Splitter on the controller**: with Soul Splitter selected (D-pad), **RT** now splits, and pressed again
   rejoins, as middle click does with the mouse. Before, RT did nothing there, so a controller could never split from
   the gear selection. As with middle click, a carried object, a Deathgrip target in reach or an aim already up still

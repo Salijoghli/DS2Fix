@@ -63,6 +63,7 @@
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
 #include "fixes/dust.h"
+#include "fixes/envvolume.h"
 #include "fixes/dialogskip.h"
 #include "fixes/menustuck.h"
 #include "fixes/resolution.h"
@@ -220,6 +221,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::resolution::InstallEarly(g_dir);  // the Video Resolution from the options file at startup
         fixes::renderer::InstallEarly(g_dir);  // [Graphics] Renderer: Vulkan hands Direct3DCreate9 to DXVK
         d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present
+        fixes::envvolume::InstallEarly();  // draw filter: ambient volume around the camera (before the device)
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy

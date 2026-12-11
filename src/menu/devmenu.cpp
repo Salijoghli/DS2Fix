@@ -34,6 +34,7 @@
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
 #include "fixes/dust.h"
+#include "fixes/envvolume.h"
 #include "fixes/itemhelp.h"
 #include "fixes/rename.h"
 #include "fixes/rolleyball.h"
@@ -296,6 +297,10 @@ void Testing() {
     if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Dust frozen in the air for 1 s with no wander target flies back to Death; off: he hangs there");
+    bool envFix = fixes::envvolume::Enabled();
+    if (ImGui::Checkbox("Shadows: ambient volume around the camera", &envFix)) fixes::envvolume::SetEnabled(envFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: an area's ambient light drawn whole while the camera is inside it (no 1 s darkening); off: the game's");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();

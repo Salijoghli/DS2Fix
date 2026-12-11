@@ -8,6 +8,7 @@
 struct IDirect3D9;
 struct IDirect3DDevice9;
 struct IDirect3DTexture9;
+struct IDirect3DBaseTexture9;
 struct HWND__;
 struct _D3DPRESENT_PARAMETERS_;
 struct tagRECT;
@@ -74,6 +75,13 @@ void SetRenderTargetTextureListener(void (*fn)(IDirect3DTexture9* tex, unsigned 
 // and clears made while a square depth surface of `atlasSize` (the sun cascades' shadow atlas) is bound. Hooks
 // DrawPrimitive / DrawIndexedPrimitive / Clear on the device only when enabled.
 void EnableAtlasCounting();
+// Draw filter for fixes (one; set before the device exists): `before` runs ahead of every DrawPrimitive /
+// DrawIndexedPrimitive on the render thread and returns true when it changed device state, then `after` runs once the
+// draw is made to put it back. Setting it also keeps the textures bound per stage and the pixel shader constants.
+void SetDrawFilter(bool (*before)(IDirect3DDevice9* device), void (*after)(IDirect3DDevice9* device));
+// The texture bound on a stage / a pixel shader constant (4 floats) as last set; render thread, with a draw filter set.
+IDirect3DBaseTexture9* BoundTexture(unsigned stage);
+const float* PsConstant(unsigned reg);
 void SetAtlasSize(unsigned atlasSize);
 struct AtlasFrame {
     unsigned long long frame;  // Present count the numbers belong to (the frame before it)
