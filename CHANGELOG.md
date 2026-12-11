@@ -35,6 +35,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   action to its new button.
 
 ### Fixes
+- **Death Grip swings hanging at low frame rates** (F2 Dev > Testing "Moves: windows crossed in one frame count"):
+  after grabbing a ceiling hook, Death lets go into the swing only in a short moment of the grab (about 0.43-0.5 s
+  in). One slow frame across that moment (a frame spike of 100 ms or more, or a steady 12 FPS) skipped it: Death hung
+  on the hook for two seconds, turned round and fell backwards. Such a moment stepped over in one frame now still
+  counts, for every move the game times this way.
 - **Quick presses at low frame rates** (F2 Dev > Testing "Input: keep short presses"): the game reads keys, mouse
   buttons and the controller once per frame, so a press let go before the next frame was lost: at 20 FPS about half
   of the quick taps, and in a frame spike even an ordinary press. In a Death Grip swing that meant no grab and a fall.

@@ -152,6 +152,7 @@ add_library(DS2Fix SHARED
     src/fixes/minimap.cpp
     src/fixes/climb.cpp
     src/fixes/polejump.cpp
+    src/fixes/animwindow.cpp
     src/fixes/leveldefer.cpp
     src/fixes/inventory.cpp
     src/fixes/inventorygrid.cpp
@@ -316,6 +317,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_minimap.cpp
         tests/test_climb.cpp
         tests/test_polejump.cpp
+        tests/test_animwindow.cpp
         tests/test_mapicons.cpp
         tests/test_photomode.cpp
         tests/test_accvisual.cpp

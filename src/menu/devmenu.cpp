@@ -20,6 +20,7 @@
 #include "fixes/captions.h"
 #include "fixes/climb.h"
 #include "fixes/polejump.h"
+#include "fixes/animwindow.h"
 #include "fixes/fastunpack.h"
 #include "fixes/loadtimes.h"
 #include "fixes/cutsceneskip.h"
@@ -320,6 +321,11 @@ void Testing() {
     if (ImGui::Checkbox("Shadows: ambient volume around the camera", &envFix)) fixes::envvolume::SetEnabled(envFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: an area's ambient light drawn whole while the camera is inside it (no 1 s darkening); off: the game's");
+    bool animWin = fixes::animwindow::Enabled();
+    if (ImGui::Checkbox("Moves: windows crossed in one frame count", &animWin)) fixes::animwindow::SetEnabled(animWin);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a move's transition timed to a few frames of its animation is still taken when one long "
+                        "frame steps over it (Death Grip hook swings at low FPS); off: the game's once-per-frame check");
     bool poleBlock = fixes::polejump::BlockEnabled();
     if (ImGui::Checkbox("Pole jump: stick away + Jump jumps", &poleBlock)) fixes::polejump::SetBlockEnabled(poleBlock);
     ImGui::SameLine();

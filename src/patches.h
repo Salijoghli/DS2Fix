@@ -2097,6 +2097,17 @@ inline constexpr PatchSpec kPoleInputBuilt{
 inline constexpr PatchSpec kPoleStick{
     "polejump.poleStick", "F3 44 0F 10 9B 04 0A 00 00 F3 0F 10 8B 00 0A 00 00 83 CF FF 0F 2F 0D", 0x11, 0x653317, 0};
 
+// Move windows at low frame rates (src/fixes/animwindow.cpp), two mid hooks in the conditional update (0x14035F864;
+// rbx = one conditional, r8 = its transition's input window or null: transition frame +0x20, start +0x24, end +0x2C,
+// fire +0x30 in 30 fps frames; xmm6 = the state animation's time in seconds, xmm7 = dt):
+// - kAnimWindowSample: the window check of a conditional not seen yet, `cmp [rbx+0x10], r13b` (0x14035F97C, r13 = 1);
+// - kAnimWindowFire: the fire check of a seen one (+0x11 = 1, window set), `movd xmm0, [r8+0x30]` (0x14035F946),
+//   before `comiss fire, time` keeps it true while the time is at most the fire frame.
+inline constexpr PatchSpec kAnimWindowSample{
+    "animwindow.windowCheck", "44 38 6B 10 75 49 4D 85 C0 74 44 66 41 0F 6E 40 24 0F 5B C0 F3 0F 10 0D", 0, 0x35F97C, 0};
+inline constexpr PatchSpec kAnimWindowFire{
+    "animwindow.fireCheck", "66 41 0F 6E 40 30 0F 5B C0 F3 0F 5E 05 ?? ?? ?? ?? 0F 2F C6 72 06", 0, 0x35F946, 0};
+
 inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, kWaypointDraw, kMapTileCreate, kWaypointHud, kMinimapDraw, kMinimapIconPos, kDmgAddResult,  kDmgAttachDigit, kDmgParent,
                                  kDmgEvict,       kDmgValue,      kDmgEvictStep,   kDmgAfterEvict, kDmgSpawnCap, kDmgSpawn, kGfxGlobalHeap, kUiArenaCreate, kSysAllocStaticAdd, kDmgIndicatorVtbl,
                                  kGameTick,       kGameTime, kFocusSuspend, kFocusResume, kCursorControllerRef,   kStreamSlice,    kStreamSliceEnd, kBlockingLoad, kIdleHeartbeat, kInflateInit, kInflate, kInflateEnd, kVideoEndCheck, kVideoBeforeDraw,  kStoryboardLoad, kWorldGetFov,
@@ -2126,7 +2137,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,
-                                 kPlayerInputBuilt, kPadStateBuild, kMashUpdate, kPoleInputBuilt, kPoleStick,
+                                 kPlayerInputBuilt, kPadStateBuild, kMashUpdate, kPoleInputBuilt, kPoleStick, kAnimWindowSample, kAnimWindowFire,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
