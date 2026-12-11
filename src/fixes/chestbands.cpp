@@ -8,9 +8,8 @@
 // three.
 // The fix: on the game thread (tick listener, in gameplay) DS2Fix looks the three tables up by ID like the game does,
 // reads their bands, and with chestbandslogic stretches the band ending at 20 to 30 and switches the copied bands off
-// (int fields only, the old values kept). It looks again every few seconds and on the first gameplay frame after every
-// load (each level load loads the tables anew), so a table loaded anew is changed too, and puts the old values back
-// when the F2 switch is turned off. No game file or save is touched; the tables are the game's in-memory copies of
+// (int fields only). It looks again every few seconds and on the first gameplay frame after every load (each level
+// load loads the tables anew), so a table loaded anew is changed too. No game file or save is touched; the tables are the game's in-memory copies of
 // media/scripts.obsp.
 #include "fixes/chestbands.h"
 
@@ -49,10 +48,8 @@ Lookup_t g_lookup = nullptr;
 NameCtor_t g_nameCtor = nullptr;
 NameDtor_t g_nameDtor = nullptr;
 
-std::atomic<bool> g_enabled{true};
 std::atomic<int> g_applied{0};
 double g_next = 0;
-bool g_lastWant = true;
 
 struct RawChild {
     char* addr;
@@ -78,7 +75,6 @@ struct Table {
     std::vector<std::pair<int*, std::pair<int, int>>> writes;  // address, (old, new)
     std::vector<std::string> vanilla;
     bool loggedChange = false, loggedError = false;
-    bool reloaded = false;  // the last change was lost to a new load of the table (not the switch)
 };
 Table g_tables[3];
 
@@ -224,10 +220,8 @@ void Apply(Table& t) {
                                  t.name, cb::kFirstCopied, plan.top, src.min, src.max,
                                  cb::Describe(bands, cb::kLastKept), was, t.writes.size());
                 } else {
-                    logger::Info("ChestBands: {}: from level 21 the 17-20 band again ({})", t.name,
-                                 t.reloaded ? "the table was loaded anew" : "F2 Testing switch on");
+                    logger::Info("ChestBands: {}: from level 21 the 17-20 band again (the table was loaded anew)", t.name);
                 }
-                t.reloaded = false;
             }
         }
     }
@@ -235,14 +229,6 @@ void Apply(Table& t) {
         t.loggedError = true;
         logger::Info("ChestBands: {}: left as it is ({})", t.name, t.error);
     }
-}
-
-void Restore(Table& t, const char* why) {
-    for (auto& [p, v] : t.writes) WriteInt(p, v.first);
-    t.writes.clear();
-    t.applied = false;
-    g_applied.fetch_sub(1);
-    if (why) logger::Info("ChestBands: {}: the shipped bands put back ({})", t.name, why);
 }
 
 // Our values still there? (A table loaded anew at the same address starts with the shipped ones.)
@@ -254,28 +240,24 @@ bool StillApplied(const Table& t) {
     return true;
 }
 
-void Update(Table& t, bool want) {
+void Update(Table& t) {
     void* p = LookupRaw(t.name);
     if (p != t.ptr) {  // first look, or a table loaded anew: the old object's values are not ours to put back
         if (t.applied) g_applied.fetch_sub(1);
         const char* name = t.name;
         bool logged = t.loggedChange;
-        bool was = t.ptr != nullptr;
         t = Table{};
         t.name = name;
         t.loggedChange = logged;
-        t.reloaded = was;
         t.ptr = p;
     }
     if (!p) return;
     if (t.applied && !StillApplied(t)) {
         t.applied = false;
-        t.reloaded = true;
         t.writes.clear();
         g_applied.fetch_sub(1);
     }
-    if (want && !t.applied && t.error.empty()) Apply(t);
-    else if (!want && t.applied) Restore(t, "F2 Testing switch off");
+    if (!t.applied && t.error.empty()) Apply(t);
 }
 
 void OnTick() {
@@ -286,12 +268,10 @@ void OnTick() {
     }
     if (out) g_next = 0;  // every level load loads the tables anew (seen in game): change them before a chest opens
     out = false;
-    bool want = g_enabled.load(std::memory_order_relaxed);
     double now = timing::Seconds();
-    if (now < g_next && want == g_lastWant) return;
+    if (now < g_next) return;
     g_next = now + kPeriod;
-    g_lastWant = want;
-    for (Table& t : g_tables) Update(t, want);
+    for (Table& t : g_tables) Update(t);
 }
 
 uintptr_t CallTarget(uintptr_t site) {
@@ -299,12 +279,6 @@ uintptr_t CallTarget(uintptr_t site) {
 }
 }  // namespace
 
-bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
-void SetEnabled(bool on) {
-    if (g_enabled.exchange(on) != on)
-        logger::Info("ChestBands: {} (F2 Testing)", on ? "on: from level 21 chests roll their 17-20 band"
-                                                       : "off: the shipped chest bands");
-}
 int Applied() { return g_applied.load(); }
 
 std::vector<TableState> Inspect() {

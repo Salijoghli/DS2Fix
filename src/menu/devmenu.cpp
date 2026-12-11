@@ -22,8 +22,6 @@
 #include "fixes/climb.h"
 #include "fixes/polejump.h"
 #include "fixes/animwindow.h"
-#include "fixes/fastunpack.h"
-#include "fixes/loadtimes.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
 #include "fixes/dollrotate.h"
@@ -37,7 +35,6 @@
 #include "input.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
-#include "fixes/chestbands.h"
 #include "fixes/dust.h"
 #include "fixes/envvolume.h"
 #include "fixes/rolleyball.h"
@@ -285,32 +282,14 @@ void Testing() {
     if (ImGui::Checkbox("Pause menu: still picture", &still)) fixes::pausestill::SetEnabled(still);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the world behind the pause menu drawn once and shown as a picture (GPU / CPU near idle); off: drawn every frame");
-    bool hudStart = fixes::hud::StartFix();
-    if (ImGui::Checkbox("HUD: layout from the first frame", &hudStart)) fixes::hud::SetStartFix(hudStart);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the HUD drawn off screen until its layout is known (loads, resolution); off: as in 0.7.0");
     bool sharedBarks = fixes::subtitles::SharedByWorld();
     if (ImGui::Checkbox("Subtitles: shared lines named by area", &sharedBarks)) fixes::subtitles::SetSharedByWorld(sharedBarks);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Absalom's / the Hunter's and Thane's / the Mad Smith's shared lines named by the world; off: no name");
-    bool chestBands = fixes::chestbands::Enabled();
-    if (ImGui::Checkbox("Chests: 17-20 odds from level 21", &chestBands)) fixes::chestbands::SetEnabled(chestBands);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: from level 21 chests roll their 17-20 band's rarities; off: the shipped (early-game) bands");
     bool possFrame = fixes::possessedframe::Enabled();
     if (ImGui::Checkbox("Inventory: possessed frames in red", &possFrame)) fixes::possessedframe::SetEnabled(possFrame);
     ImGui::SameLine();
     ImGui::TextDisabled("on: possessed weapons' tile frames in the names' red (inventory, sacrifice, merchants); off: gold as legendaries");
-    bool fastStart = fixes::loadtimes::StartBoost();
-    if (ImGui::Checkbox("Loads: fast start (240 FPS until unpacking)", &fastStart)) fixes::loadtimes::SetStartBoost(fastStart);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a load's first ~110 loading screen frames (the loader waits for them) at 240 FPS; off: at 60");
-    bool unpack = fixes::fastunpack::Enabled();
-    if (ImGui::Checkbox("Loads: faster unpacking (zlib-ng)", &unpack)) fixes::fastunpack::SetEnabled(unpack);
-    ImGui::SameLine();
-    ImGui::TextDisabled(fixes::fastunpack::Installed()
-                            ? "on: the game's archives unpacked by zlib-ng (same data, ~1.7x as fast); off: the game's zlib"
-                            : "not installed (see FastUnpack in DS2Fix.log)");
     bool dustFix = fixes::dust::Enabled();
     if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
     ImGui::SameLine();
@@ -345,10 +324,6 @@ void Testing() {
     if (ImGui::Checkbox("Move: stuck check per time", &moveFix)) fixes::climb::SetMoveFix(moveFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: walking / falling / ledges / portal flights the same at any FPS; off: the game's per-frame check");
-    bool carry = fixes::sacrifice::AlwaysCarry();
-    if (ImGui::Checkbox("Sacrifice: always carry over", &carry)) fixes::sacrifice::SetAlwaysCarry(carry);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: every sacrificed special ability carries over unless the weapon has 4 attributes; off: 10%% chance");
     bool warn = fixes::sacrifice::WarnLegendary();
     if (ImGui::Checkbox("Sacrifice: ask before a legendary", &warn)) fixes::sacrifice::SetWarnLegendary(warn);
     ImGui::SameLine();
@@ -382,14 +357,6 @@ void Testing() {
     if (ImGui::Checkbox("Splitter: Deathgrip enemy targets win", &enemyWins)) fixes::gearscroll::SetEnemyWins(enemyWins);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Deathgrip under Soul Splitter and an enemy in its reach: middle click Deathgrips");
-    bool padSplit = fixes::gearscroll::PadSplitter();
-    if (ImGui::Checkbox("Controller gear button: Soul Splitter", &padSplit)) fixes::gearscroll::SetPadSplitter(padSplit);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: Soul Splitter selected (D-pad), RT splits / rejoins as middle click does; off: RT goes to the game");
-    bool anyGearKey = fixes::gearscroll::AnyGearKey();
-    if (ImGui::Checkbox("Gear keys follow Key Bindings", &anyGearKey)) fixes::gearscroll::SetAnyGearKey(anyGearKey);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: Soul Splitter splits / rejoins on the Use Gear binding, the wheel steps gear only if no game command is on it; off: middle click / wheel always");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
