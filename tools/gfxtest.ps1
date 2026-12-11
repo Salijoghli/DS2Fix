@@ -58,7 +58,8 @@
   build\shots\gfx-places-<date>)\<renderer>, DS2Fix.ini is backed up and restored byte for byte, and
   tools\gfxsheets.py then makes contact sheets per place and the setting x place matrix (matrix.txt).
 
-  Exit codes: 0 = PASS, 1 = FAIL (or no report), 3 = the game was already running (nothing done).
+  Exit codes: 0 = PASS, 1 = FAIL (or no report), 3 = the game was already running or the gamelock is another
+  owner's (nothing done).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\gfxtest.ps1 -Install
@@ -201,6 +202,17 @@ $placeLines = @(Get-PlaceLines $Places)
 $script:orbitPlace = ''
 
 if (Get-Game) { Write-Host 'The game is running; close it first.'; exit 3 }
+
+# The gamelock for the whole run, every relaunch included (tools\session\lock.py): the caller's DS2_LOCK_TAG, else
+# gfxtest-<PID>, released at the end. play.ps1's launches inherit the tag.
+$lockPy = Join-Path $PSScriptRoot 'session\lock.py'
+$ownLock = $null
+if (-not $env:DS2_LOCK_TAG) { $env:DS2_LOCK_TAG = "gfxtest-$PID"; $ownLock = $env:DS2_LOCK_TAG }
+$lockArgs = @('-I', $lockPy, 'take', $env:DS2_LOCK_TAG, '--launch')
+if ($ownLock) { $lockArgs += @('--pid', "$PID") }
+$lockOut = & python @lockArgs
+if ($LASTEXITCODE -ne 0) { Write-Host "gfxtest refused: $lockOut"; exit 3 }
+Write-Host $lockOut
 
 $installed = $false
 $iniSaved = $false
@@ -369,5 +381,6 @@ try {
         Remove-Item $dllBackup
         Write-Host 'previous dinput8.dll restored'
     }
+    if ($ownLock) { & python -I $lockPy release $ownLock | Out-Host }
 }
 exit $exit
