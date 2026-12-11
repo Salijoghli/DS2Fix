@@ -21,6 +21,7 @@
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diag/perf.h"
+#include "diag/darken.h"
 #include "diag/stall.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
@@ -594,6 +595,7 @@ void InstallEarly() {
     fixes::framelimiter::AddTickListener(OnTick);
     if (HANDLE t = CreateThread(nullptr, 0, Watchdog, nullptr, 0, nullptr)) CloseHandle(t);
     stall::Install();
+    darken::Install();
 }
 
 void Install(const std::wstring&) {

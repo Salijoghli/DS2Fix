@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "buildcheck.h"
+#include "diag/darken.h"
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diag/recent.h"
@@ -354,6 +355,14 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut, const std::str
                          traversal::CostText());
         if (tr.empty()) s += "  none\n";
         for (auto& l : tr) s += "  " + l + "\n";
+    }
+    {
+        // Sudden whole-picture darkening (or brightening) with the camera nearly still: the place, the camera and the
+        // ambient light volumes round it (diag/darken.h).
+        auto dk = darken::RecentEvents();
+        s += "\nScreen darkening events (this run, newest last):\n";
+        if (dk.empty()) s += "  none\n";
+        for (auto& l : dk) s += "  " + l + "\n";
     }
     s += "\nRuns in the included logs (newest first):\n";
     for (auto& r : runs) s += r + "\n";

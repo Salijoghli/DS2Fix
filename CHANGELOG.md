@@ -31,6 +31,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   overlay such as Steam / OBS / Overwolf / RivaTuner, a d3d9 / dxgi proxy, the game's own code, disk reads, a sleep
   or a wait), and the per-minute performance line sums up the stalls ("stalls: 6, mostly in ..."). Always on, costs
   next to nothing.
+- **Problem reports catch sudden screen darkening**: when the whole picture turns much darker (or brighter) from one
+  frame to the next while the camera barely moves, DS2Fix.log notes where (camera, Death's place, the area's ambient
+  light boxes around the camera, the frame rate), and the report's `summary.txt` lists the last few under "Screen
+  darkening events". Always on, costs next to nothing.
 
 ### Changes
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no

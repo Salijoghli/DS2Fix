@@ -16,4 +16,11 @@ void Install();
 bool DoorEnabled();  // F2 Testing switch until the user has confirmed it (on by default; not saved)
 void SetDoorEnabled(bool on);
 unsigned DoorSkipped();  // zones behind a doorway left out so far (checks)
+// The ambient volumes drawn since the last call with the camera inside (centre, full size), with the fix on or off, and
+// how many of their draws the fix changed. Render thread (the darkening detector, at Present).
+constexpr int kMaxFrameBoxes = 6;
+struct Box {
+    float centre[3], size[3];
+};
+int TakeFrameBoxes(Box* out, int max, unsigned& engaged);
 }  // namespace fixes::envvolume
