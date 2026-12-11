@@ -358,9 +358,8 @@ void TagName(const void* item, Value* entry) {
     }
 }
 
-// Possessed names in the possessed red (F2 Dev > Testing): the entry's `color` (the game's "0xRRGGBB" from
+// Possessed names in the possessed red (always on): the entry's `color` (the game's "0xRRGGBB" from
 // ItemNameRarityColors) for rarity 5, whatever the tag settings. The movies colour the header / rows with it.
-std::atomic<bool> g_possessedRed{true};
 bool g_loggedRed = false;
 void ColourName(Value* entry) {
     if ((entry->type & 0x8F) < 8 || !entry->objif) return;
@@ -368,7 +367,7 @@ void ColourName(Value* entry) {
     double rarity = -1;
     if (GetMember(*entry, "rarity", rar)) rar.Num(rarity);
     Release(rar);
-    std::string colour = itemhelplogic::EntryNameColour(static_cast<int>(rarity), g_possessedRed.load());
+    std::string colour = itemhelplogic::EntryNameColour(static_cast<int>(rarity), true);
     if (colour.empty()) return;
     std::string before = MemberString(*entry, "color");
     SetMember(*entry, "color", Value::String(colour.c_str()));
@@ -1273,26 +1272,20 @@ void FitNames(void* root) {
 }
 
 // The sacrifice screen's title (m_PossessedName: the movie sets htmlText = the weapon's name, white from the field's
-// own format) in the possessed red too, with "Possessed names in red". Read every frame: the movie's next htmlText (on
-// every highlight) brings its white back. Off: the game's colour, as first read, back.
+// own format) in the possessed red too. Read every frame: the movie's next htmlText (on every highlight) brings its
+// white back.
 constexpr const char* kTitleColour = "_root.m_PossessedFeedInterface.m_PossessedName.textColor";
-double g_titleBase = -1;
 bool g_titleLogged = false;
 void TitleColour(void* root) {
     double now = 0;
     if (!Num(root, kTitleColour, now)) return;
     double red = static_cast<double>(std::stoul(itemhelplogic::PossessedNameColour(), nullptr, 16));
-    if (g_possessedRed.load()) {
-        if (now == red) return;
-        g_titleBase = now;
-        SetNum(root, kTitleColour, red);
-        if (!g_titleLogged) {
-            g_titleLogged = true;
-            logger::Info("ItemHelp: sacrifice title colour 0x{:06x} -> 0x{:06x}", static_cast<unsigned>(now),
-                         static_cast<unsigned>(red));
-        }
-    } else if (now == red && g_titleBase >= 0) {
-        SetNum(root, kTitleColour, g_titleBase);
+    if (now == red) return;
+    SetNum(root, kTitleColour, red);
+    if (!g_titleLogged) {
+        g_titleLogged = true;
+        logger::Info("ItemHelp: sacrifice title colour 0x{:06x} -> 0x{:06x}", static_cast<unsigned>(now),
+                     static_cast<unsigned>(red));
     }
 }
 
@@ -1641,12 +1634,6 @@ void* InventoryRoot() { return InventoryOpen() ? g_invRoot : nullptr; }
 void* HighlightedItem() { return InventoryOpen() ? g_highlighted : nullptr; }
 
 int WindowSerial() { return g_windowSerial; }
-
-bool PossessedRed() { return g_possessedRed.load(); }
-void SetPossessedRed(bool on) {
-    g_possessedRed = on;
-    logger::Info("ItemHelp: possessed names in red {}", on ? "on" : "off");
-}
 
 void HeaderToGameSize(void* root) {
     NameFit& f = g_fits[0];

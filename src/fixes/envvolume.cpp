@@ -70,7 +70,7 @@ bool Before(IDirect3DDevice9* dev) {
 void After(IDirect3DDevice9* dev) { dev->SetRenderState(D3DRS_STENCILENABLE, TRUE); }
 
 // ---- zones behind a doorway (envvolumelogic.h SkipDoorwayZone)
-std::atomic<bool> g_doorOn{true};
+std::atomic<bool> g_doorOn{false};
 std::atomic<unsigned> g_doorSkipped{0};
 SafetyHookMid g_doorHook;
 int g_doorLogged = 0;  // render thread (the zone update)

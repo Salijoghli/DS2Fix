@@ -14,8 +14,8 @@ void Install();
 void OpenCatalog();
 void OpenCatalogAction();
 bool CatalogAvailable();
-// Direct closing (menu/menuclose.h): F2 Dev > Testing switch "Appearance: no pause menu on the way" (on by default,
-// not saved); off = Esc presses as before. Any thread.
+// Direct closing (menu/menuclose.h): always on; off (Esc presses, the pause menu shows for a moment) only for the
+// probe camedtest, which compares both ways. Any thread.
 bool DirectClose();
 void SetDirectClose(bool on);
 

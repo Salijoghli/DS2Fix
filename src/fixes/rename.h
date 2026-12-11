@@ -9,9 +9,7 @@
 namespace fixes::rename {
 void Install();  // after itemhelp, sacrifice and appearancemenu
 
-// F2 Dev > Testing (on until confirmed): a named weapon at its cap loses the greyed Upgrade row (off: it stays).
-bool HideUpgrade();
-void SetHideUpgrade(bool on);
+// A named weapon at its cap loses the greyed Upgrade row (always on).
 
 // ---- For the in-game check (renametest.cpp). Game thread. ----
 bool Ready();                                 // every game function was found

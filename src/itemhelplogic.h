@@ -683,7 +683,7 @@ inline double FitSize(double base, double textWidth, double room) {
     return size < low ? low : size;
 }
 
-// ---- Possessed names in the possessed red (F2 Dev > Testing "Possessed names in red")
+// ---- Possessed names in the possessed red (always on)
 // The game colours item names from ActorGlobals.ItemNameRarityColors (scripts.obsp): possessed (index 5) is
 // (1.0, 0.89, 0.63), next to legendary's (0.93, 0.89, 0.49), so both read as the same cream gold. The red of a
 // possessed item is its ItemEdgeRarityColors[5] = (1.5, 0.25, 0.25) (the outline of the item on the ground), clamped
@@ -695,7 +695,7 @@ inline std::string NameColour(double r, double g, double b) {
     return buf;
 }
 inline std::string PossessedNameColour() { return NameColour(1.5, 0.25, 0.25); }
-// The colour a list entry's name gets: the possessed red for rarity 5 with the switch on, else "" (the game's).
+// The colour a list entry's name gets: the possessed red for rarity 5 (redOn: always true in the fix), else "" (the game's).
 inline std::string EntryNameColour(int rarity, bool redOn) { return redOn && rarity == 5 ? PossessedNameColour() : ""; }
 
 }  // namespace itemhelplogic
