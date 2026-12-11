@@ -37,8 +37,8 @@
 // popup and no preview step. The catalog ends when the inventory closes (or with "Show my items").
 // Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings, General tab, Appearance
 // section, OpenCatalog): it closes the menus as the camera editor does (menu/menuclose.h: the Mod Settings page and the
-// pause menu get their own Back, called in the movies, and the pause menu coming back is never drawn; F2 Dev > Testing
-// "Appearance: no pause menu on the way", on by default. Fallback and switch off: Esc presses held 0.1 s while the
+// pause menu get their own Back, called in the movies, and the pause menu coming back is never drawn; always on (the probe
+// camedtest switches it off for its reference run). Fallback and switched off: Esc presses held 0.1 s while the
 // game is paused, each once the menu before reacted, esctap.h; a request while one is under way is ignored), opens the
 // game's tabbed menu (map / inventory / skills / ...) with its key and switches it to the Inventory page, where the
 // catalog shows at once. The key is the player's binding of the Chronicle Menu command (GAMEPLAY_CHRONICLEMENU, O by
@@ -1033,7 +1033,7 @@ void OpenCatalog() {
 bool DirectClose() { return g_close.Enabled(); }
 void SetDirectClose(bool on) {
     g_close.SetEnabled(on);
-    logger::Info("AppearanceMenu: Appearance...: {} (F2 Dev > Testing)",
+    logger::Info("AppearanceMenu: Appearance...: {} (probe)",
                  on ? "direct closing: the menus' own Back, the pause menu hidden"
                     : "closing the menus with Esc presses (as before)");
 }

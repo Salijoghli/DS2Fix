@@ -89,9 +89,9 @@ inline bool SkipFirstLightRelease(bool haveLight, int32_t refs) { return haveLig
 // forwards to Death: Death's Inventory, QuestComponent and GiftComponent are deep-copied into the game's player record
 // (~8 ms each time). The game stores the same, unchanged Death again right after the split in the same frame (a third
 // store, through the record's own vtable), and only the save writer and the map-load paths read the copies. So:
-//   deferAll (F2 "stored after the split"): no store inside the split; if no store of the game's came by the frame
+//   deferAll (what fixes/splitstore.cpp uses): no store inside the split; if no store of the game's came by the frame
 //     after the split, one catch-up store runs then.
-//   once (F2 "stored once per split"): the first store inside the split runs, further ones of the same body are skipped.
+//   once (the earlier mode, kept for the tests): the first store inside the split runs, further ones of the same body are skipped.
 // Every skipped store's one side effect that is not a copy, gilt of pickups still flying to Death added to the player's
 // gilt (0x1404A1D95), is replayed when the store is skipped; the catch-up store's own add is held back (it was
 // replayed already), so gilt changes exactly as in the game.

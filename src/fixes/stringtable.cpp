@@ -13,13 +13,12 @@
 // is freed. The nodes, their indices and every string stay where they are; only the bucket array and the count
 // change, and every reader of those (0x1400FA47C / FA510 / FA674 / FA71C / FAC54, the exit teardown 0x1400B4924)
 // takes the same lock or runs at exit. stringtablelogic.h decides and relinks (tests/test_stringtable.cpp).
-// F2 Dev > Testing "Interned-string table: more buckets" (on); off rebuilds the game's 3,001 buckets.
+// Always on (confirmed in play 2026-12-12).
 
 #include "fixes/stringtable.h"
 
 #include <windows.h>
 #include <intrin.h>
-#include <atomic>
 #include <cstdint>
 
 #include "fixes/framelimiter.h"
@@ -39,7 +38,6 @@ using AllocFn = void*(__fastcall*)(int heap, int flags, size_t size, int align, 
                                    int line);
 using FreeFn = void(__fastcall*)(int heap, void* p, const char* file, int line);
 
-std::atomic<bool> g_on{true};
 uintptr_t* g_tablePtr = nullptr;  // the game's global (null until the game builds the table)
 AllocFn g_alloc = nullptr;
 FreeFn g_free = nullptr;
@@ -137,17 +135,10 @@ void OnTick() {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }
-    uint32_t nn = st::NewBuckets(g_on.load(std::memory_order_relaxed), buckets, strings);
+    uint32_t nn = st::NewBuckets(true, buckets, strings);
     if (nn) Rebuild(t, nn);
 }
 }  // namespace
-
-bool Enabled() { return g_on.load(std::memory_order_relaxed); }
-void SetEnabled(bool on) {
-    g_on.store(on, std::memory_order_relaxed);
-    g_lastCheck = 0;
-    logger::Info("StringTable: more buckets {}", on ? "on" : "off (the game's 3,001)");
-}
 
 void Install() {
     uintptr_t ctor = memory::Resolve(patches::kStringTableCtor);

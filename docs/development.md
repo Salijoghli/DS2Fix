@@ -190,34 +190,34 @@ distance to it, every 0.2 s for 4 s after any state / desc change):
 ## How the camera editor works
 
 `src/menu/cameditor.cpp`, drawn by the F2 menu's ImGui overlay. Opening sets a request; the overlay's Present tick then
-closes the F2 menu and gets the game back to gameplay; once it has been there for a quarter of a second the panel
-opens (logged as `CameraEditor: ...`). Direct closing (`src/menu/menuclose.h` / `src/menucloselogic.h`, shared with
-"Appearance...", which has its own switch "Appearance: no pause menu on the way"; F2 Dev > Testing "Camera editor: no
-pause menu on the way", on by default): the menus get the Back their own Esc runs, called in the movies on the game
-thread with no key event (`gfx::SendKeyUp`: `_root.handleInput` with a `keyUp` details object made from an empty movie
-clip; the Mod Settings page (Options movie) gets code 27 `DSConst.KEYBOARD_ESCAPE`, which plays its sound and calls
-`A parent onExit`; the pause list (genericselection) code 8 `DSNavigationCode.CANCEL`, which calls `A parent
-returnCancel`). The pause list that the game brings back after the page is hidden (`_root._visible = false`, from its
-first draw, a young movie told by its `_url`) for the whole closing (set again at every draw: the game shows the control again after setting the list up) and shown
+closes the F2 menu and gets the game back to gameplay; once it has been there for a quarter of a second the panel opens
+(logged as `CameraEditor: ...`). Direct closing (`src/menu/menuclose.h` / `src/menucloselogic.h`, shared with
+"Appearance...", each with its own Closer; always on, an in-game check switches it off for its Esc-way reference): the
+menus get the Back their own Esc runs, called in the movies on the game thread with no key event (`gfx::SendKeyUp`:
+`_root.handleInput` with a `keyUp` details object made from an empty movie clip; the Mod Settings page (Options movie)
+gets code 27 `DSConst.KEYBOARD_ESCAPE`, which plays its sound and calls `A parent onExit`; the pause list
+(genericselection) code 8 `DSNavigationCode.CANCEL`, which calls `A parent returnCancel`). The pause list that the game
+brings back after the page is hidden (`_root._visible = false`, from its first draw, a young movie told by its `_url`)
+for the whole closing (set again at every draw: the game shows the control again after setting the list up) and shown
 again if it outlives it. The list's Back waits for its intro to end (`_root.g_AllowSound`, set by `OnPageLoop`): a
-Cancel during the intro resumed the game but left the list on screen with no gameplay HUD (test run 2026-12-11). The Back calls
-wait until Enter / Space / left mouse / pad A are up (CLIK's `Button.handleInput` clicks on any Enter `keyUp`, so a
-release reaching the pause list would choose its highlighted row), the F2 menu is closed and no DS2Fix input block is
-held (native.cpp drops `returnCancel` then); each is retried after a second if its menu stays. If neither the page nor
-a pause list is seen for 1.5 s (2 s after the request) while the game is still paused, Esc taps take over (the old
-way). With the switch off: Esc taps once a second as a player would (Back on the page, then resume; at most 5 taps in
-12 s), which showed the pause menu (with its intro) for about a second. Each user has a `menuclose::Closer` (Arm at
-the click, Begin when the request is taken, Step every frame, End when back in gameplay or given up); one closes
+Cancel during the intro resumed the game but left the list on screen with no gameplay HUD (test run 2026-12-11). The
+Back calls wait until Enter / Space / left mouse / pad A are up (CLIK's `Button.handleInput` clicks on any Enter
+`keyUp`, so a release reaching the pause list would choose its highlighted row), the F2 menu is closed and no DS2Fix
+input block is held (native.cpp drops `returnCancel` then); each is retried after a second if its menu stays. If neither
+the page nor a pause list is seen for 1.5 s (2 s after the request) while the game is still paused, Esc taps take over
+(the old way). With the switch off: Esc taps once a second as a player would (Back on the page, then resume; at most 5
+taps in 12 s), which showed the pause menu (with its intro) for about a second. Each user has a `menuclose::Closer` (Arm
+at the click, Begin when the request is taken, Step every frame, End when back in gameplay or given up); one closes
 directly at a time (`menuclose::Owner`; a second one meanwhile gets the Esc presses). "Appearance..."
-(fixes/appearancemenu.cpp, game thread) ends it once back in gameplay, before it presses the Chronicle Menu key. Values are applied live without the ini: `fov::SetScaleLive` and
-`camera::SetLive` change what the existing hooks use, so the camera reacts exactly as it does with those settings
-(distance through the camera state, height / side offset through the rendered camera matrix). The orbit preview turns
-only the rendered copy of the camera matrix around the platform camera's focus point (Death), like the height / side
-offset, so the game's camera never moves. The HUD is hidden through the HUD module's hide flag, and the freeze holds
-one pause count of DS2Fix's own (as the pause menu does), given back when the editor closes or a loading screen starts.
-Save writes each value whose text differs from the ini through the settings registry (as the menus do); Cancel puts
-the opened values back exactly. Input to the game stays blocked until Esc / Enter are released, and their release is
-hidden from the game.
+(fixes/appearancemenu.cpp, game thread) ends it once back in gameplay, before it presses the Chronicle Menu key. Values
+are applied live without the ini: `fov::SetScaleLive` and `camera::SetLive` change what the existing hooks use, so the
+camera reacts exactly as it does with those settings (distance through the camera state, height / side offset through
+the rendered camera matrix). The orbit preview turns only the rendered copy of the camera matrix around the platform
+camera's focus point (Death), like the height / side offset, so the game's camera never moves. The HUD is hidden through
+the HUD module's hide flag, and the freeze holds one pause count of DS2Fix's own (as the pause menu does), given back
+when the editor closes or a loading screen starts. Save writes each value whose text differs from the ini through the
+settings registry (as the menus do); Cancel puts the opened values back exactly. Input to the game stays blocked until
+Esc / Enter are released, and their release is hidden from the game.
 
 Screenshots with the panel go to `DS2Fix_camedtest_captures\`, the result to `DS2Fix.log` (`Check: RESULT
 PASS|FAIL|SKIP`). `delay=<s>` waits longer before starting. It needs Death on open ground with no wall right behind the
@@ -3017,7 +3017,7 @@ rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check.
   in other languages the game's names don't start with the English word, so nothing is dropped. RarityName is on by
   default, LevelMarker off. Only the list entry's `name` changes: a renamed possessed weapon's UserCustomName
   (item+0x358, 32 characters) is not touched, and the rename editor starts from UserCustomName, not from the shown name.
-- **Possessed names in red** (F2 Dev > Testing "Items: possessed names in red", on): the game colours names from
+- **Possessed names in red** (always on): the game colours names from
   ActorGlobals (scripts.obsp, package base/actorglobals) `ItemNameRarityColors` = Common (0.8, 0.8, 0.8), Enchanted
   (0.25, 1, 0.25), Rare (0.3, 0.6, 1), Elite (0.6, 0.25, 1), Legendary (0.93, 0.89, 0.49), Possessed (1.0, 0.89, 0.63)
   **[C]**: ActorGlobals+0xC8, read by 0x140717D2C (rarity -> colour), which the list entry builder (written as
@@ -3753,7 +3753,7 @@ the Tree of Life meadow, 10 s windows. % = of one core.
    to back), Death's Inventory cloned onto each soul ~6 + 5.5 ms and added ~4 + 4 ms, the rest of each soul's world
    setup ~2.5 + 2 ms, splitApart's own rest (effects, prompts) ~4 ms.
 
-   *Fix (fixes/splitstore.cpp, F2 Dev > Testing "Soul Splitter: Death's data stored once per split", on):* inline
+   *Fix (fixes/splitstore.cpp; first step, later replaced by the store after the split below):* inline
    hooks on splitApart (`patches::kSplitApart`) and the store (`patches::kStorePlayerData`, 0x1406DA90C): inside one
    splitApart the first store runs, a second store of the same body is skipped (`smallfix::SplitStoreOnce`, unit
    tested); outside a split nothing changes. The record ends with the same content (Death's, copied once, at the same
@@ -3869,8 +3869,8 @@ the Tree of Life meadow, 10 s windows. % = of one core.
    - So the record is only read by saves and map loads, and the game refreshes it right after each split anyway: the
      two stores inside the split only cost time. `smallfix::SplitStoreDefer` (unit tested): no store inside the split
      (each skipped one's gilt add replayed); if no store of the game's came by the frame after the split, one catch-up
-     store runs then (its own gilt add held back, `r15d = 0` at 0x1404A1D95). F2 Testing "Soul Splitter: Death's data
-     stored after the split" (on); off falls back to "stored once per split" (also with the gilt replay).
+     store runs then (its own gilt add held back, `r15d = 0` at 0x1404A1D95). Always on (switch
+     removed 2026-12-12); the "once per split" mode stays in the logic for the unit tests only.
    - Measured (Ivory Citadel hatch, 5 splits): splitApart 24.9-27.0 ms (before: 32.8-33.5 with store-once, ~40
      vanilla), no long frame logged for any split (before: 51-63 ms frames each), no catch-up store needed (the game's
      own came every time), souls, Death's statue, rejoin, the character menu while split and a map load afterwards as
@@ -3909,16 +3909,16 @@ the Tree of Life meadow, 10 s windows. % = of one core.
    (0x1400C2D00, heap 1, as the constructor does; the old one freed with 0x1400C2EFC), every chain is checked (index
    range, no loop) and relinked under the table's lock, count and array swapped. Nodes, indices and strings stay where
    they are. Relink time under the lock: 1.1 ms at startup, 1.8-4.4 ms for 46,580 strings (once; later only if the
-   strings double). Nodes visited per lookup: 8.8 -> 1.2 (5.0 -> 1.2 at startup). F2 Dev > Testing "Interned-string
-   table: more buckets" (on); off rebuilds 3,001 buckets live (used for the A/B). Measured (Ivory Citadel hatch, the
-   player's save, 60 FPS, `SplitStore: split #n took` = splitApart, store-after on; the switch flipped live, 5 splits
-   per round, rounds off / on / off / on / off / on / off): off 20 splits 20.2-25.2 ms, median 22.2; on 15 splits
-   19.2-22.7, median 20.4 (the last two on rounds 19.2-20.5, every off round's median 21.6-22.5). Note: the store-after
-   baseline measured here is 22.2 ms, below the 24.9-27.0 of step 1 (another day, the same place). Checked in the same
-   launch with it on: split, the character menu while split (Character page with stats), both pressure plates (the hatch
-   scene Z3_LD_Rm02_StatueDownGrate_Cine started), rejoin, splits and rejoins after a live rebuild, a travel after
-   splits (Z1_OS_06) with its autosave written (dev saves folder), no exception, clean exit. Not measured: the game-wide
-   effect outside the split (load times, frame times).
+   strings double). Nodes visited per lookup: 8.8 -> 1.2 (5.0 -> 1.2 at startup). Always on (its F2 switch, which
+   rebuilt 3,001 buckets live for the A/B, was removed 2026-12-12). Measured (Ivory Citadel hatch, the player's save, 60
+   FPS, `SplitStore: split #n took` = splitApart, store-after on; the switch flipped live, 5 splits per round, rounds
+   off / on / off / on / off / on / off): off 20 splits 20.2-25.2 ms, median 22.2; on 15 splits 19.2-22.7, median 20.4
+   (the last two on rounds 19.2-20.5, every off round's median 21.6-22.5). Note: the store-after baseline measured here
+   is 22.2 ms, below the 24.9-27.0 of step 1 (another day, the same place). Checked in the same launch with it on:
+   split, the character menu while split (Character page with stats), both pressure plates (the hatch scene
+   Z3_LD_Rm02_StatueDownGrate_Cine started), rejoin, splits and rejoins after a live rebuild, a travel after splits
+   (Z1_OS_06) with its autosave written (dev saves folder), no exception, clean exit. Not measured: the game-wide effect
+   outside the split (load times, frame times).
 
    *Prebuilt inventory clones: can a change check make them safe? (measured 2026-12-11, two launches at the Ivory
    Citadel hatch, a local measurement build; nothing shipped).* The build: inline hooks on the game allocator
@@ -4401,7 +4401,7 @@ MaxFps = 120` (or 60) is the workaround.
 |---|---|---|---|---|---|
 | 36 | The Foundry: Karn won't take the second heartstone | Karn never walks to the pulled-down stone; quest stuck | reported in play, S/3374780959384613509 (similar) | **fixed** (`foundry.cpp`, tested on a stuck save) | |
 | 37 | Karn stuck in chains / missing in the Foundry | Near the first rolling construct he is caught or vanishes; also frozen in a wall on the spiral stairs | several; S/3307213006838054003, S/837249543665899602, S/592902428426277819 | open (logged; no safe automatic rescue) | Place (worlds.bin): the "first rolling construct" is the Foundry's Rm02 (Z1_LD_Rm02: Z1_LD_Rm02_RolleyBall1 into Z1_LD_Rm02_PsyBall_Switch lowers the water, Youngin_Rm02_VS walks Karn with aifollowpath / setBehaviorThrow / setBehaviorCatchDoor). The game already has a catch-up for exactly this (_Karn_CatchUp_VSM): while Karn stands in Karn_CatchUp_Rm02_TrgReg (Rm01, Tn02, Tn03 likewise) it sets Z1_LD_Karn_Is_Trapped_At_Rm02, and when Death enters Karn_CatchUp_Check_Rm02_TrgReg with that flag set, Karn is aligned to Karn_CatchUp_Rm02_Wpt. A Karn caught outside those regions (in the chains' geometry, in the stair wall) gets nothing. Not fixed automatically: Karn also stands still far from Death on purpose (guard and wait regions, holding a maker door, waiting at a heartstone room) and DS2Fix can't read his AI mode (follow vs. wait) yet, so "still and far" is no safe signal to move him. `src/fixes/foundry.cpp` now logs it (`Foundry: Karn hasn't moved for 120 s of play, N from Death (... state, catch-up flags)`, once per level load): a log from a stuck save gives his move state and place, from which a rescue (align him to the nearest Karn_CatchUp_*_Wpt, as the game's own catch-up does) can be made safe. Player workarounds: hit him with the construct chain attack (twice), fast travel out and back (three or four times), enter the Foundry from its entrance. |
-| 38 | Heart of the Mountain: Karn doesn't pick up the soul stone | Stone disappears, Karn stuck behind the double gate | several; S/3374780959384613509 | **partly** (third stone: `src/fixes/foundry.cpp`, F2 Dev > Testing "Foundry: third heartstone"; in-game check an in-game check pending) | The report doesn't say which stone. All three start Karn's walk the same way: the stone's event -> aifollowpath Youngin_RmNN_HeartStone_Move -> set HasHeartStoneRmNN -> executeEvent(Youngin, setBehaviorPickupHeartStone, stone); an interrupted walk leaves the flag unset and nothing retries (#36 was the second stone). Third stone (Rm12, corrupted): fired from onGround; every listener of it (Youngin_Rm12_VS, Z1_LD_Rm12_GHook_Heartstone_VSM, Z1_LD_Rm12_Construct Fight_VSM) only sets states that are already set the second time, so DS2Fix fires onGround again after 30 s of gameplay with Z1_LD_Rm12_HeartstoneOnGround and Z1_LD_Rm12_ENC_Complete True, HasHeartStoneRm12 and Z1_LD_BossConstructed not True, Karn not in an HS_ state, and the stone object itself on Rm12's floor (Rm06 resets HasHeartStoneRm12 to False when it takes the stone, so the position is what tells "never picked up" apart). First stone (Rm08): not fixed: its onGround also starts the room's crumble (ModSysContainerModule Z1_LD_Rm08_RoomCrumble), the lava escape, VO and fast-travel locks, so re-firing it would replay the collapse. Player report: restarting the game made the stone come back and Karn took it the second time. |
+| 38 | Heart of the Mountain: Karn doesn't pick up the soul stone | Stone disappears, Karn stuck behind the double gate | several; S/3374780959384613509 | **partly** (third stone: `src/fixes/foundry.cpp`, always on; in-game check an in-game check pending) | The report doesn't say which stone. All three start Karn's walk the same way: the stone's event -> aifollowpath Youngin_RmNN_HeartStone_Move -> set HasHeartStoneRmNN -> executeEvent(Youngin, setBehaviorPickupHeartStone, stone); an interrupted walk leaves the flag unset and nothing retries (#36 was the second stone). Third stone (Rm12, corrupted): fired from onGround; every listener of it (Youngin_Rm12_VS, Z1_LD_Rm12_GHook_Heartstone_VSM, Z1_LD_Rm12_Construct Fight_VSM) only sets states that are already set the second time, so DS2Fix fires onGround again after 30 s of gameplay with Z1_LD_Rm12_HeartstoneOnGround and Z1_LD_Rm12_ENC_Complete True, HasHeartStoneRm12 and Z1_LD_BossConstructed not True, Karn not in an HS_ state, and the stone object itself on Rm12's floor (Rm06 resets HasHeartStoneRm12 to False when it takes the stone, so the position is what tells "never picked up" apart). First stone (Rm08): not fixed: its onGround also starts the room's crumble (ModSysContainerModule Z1_LD_Rm08_RoomCrumble), the lava escape, VO and fast-travel locks, so re-firing it would replay the collapse. Player report: restarting the game made the stone come back and Karn took it the second time. |
 | 39 | Karn won't talk about the carved stone (Russian thread "Шаманское ремесло") | Step "return to Karn" gives no dialogue | several; S/2915472677711604180, S/1631917609749577442 | open (decoded; needs a broken save) | Quest quest_sq13_shamans_craft (Shaman's Craft): obj1 find Karn, obj2 stalker's bone, obj2b return to Karn (ask dew), obj3 mordant dew, obj3b `Z1SQ13_obj3b_return_to_karn_ask_stone`, obj4 carven stone, obj5 return to the shaman. The talk option is DLG_Z1SQ13_MAKER_YOUNGIN_ASK_STONE in base/z1sq13_dialog (scripts.obsp): NPC `maker_youngin_quest`, OneShot, filters HasQuestFilter (quest not completed) and QuestObjectiveState (obj3b, state 1 = active); its only action besides the VO is dialogcompletequestobjective obj3b. So the option is missing when obj3b isn't active (an objective out of order) or when the Karn the player talks to isn't the `maker_youngin_quest` talker (Karn is a different object in the Foundry, in Tri-Stone and at his other locations, Z1_Karn_Location_Waypoint_VSM). Not fixed: which of the two needs a save in that state (the second thread is a different issue: no stingers left for the dew; they come back in the Crucible's wave 6). Way out meanwhile: the dev toolkit's `objective=quest_sq13_shamans_craft/Z1SQ13_obj3b_return_to_karn_ask_stone=complete` should do what the dialogue does (without its VO; not tried in game). |
 | 40 | Foundry construct wedged in a corner | The construct brought up from the water (after the sphere goes into its socket) sticks in a corner during the fight there | several (2024); S/7222135213514309989 | open (no safe automatic rescue) | Same room as #37: Foundry Rm02 (Z1_LD_Rm02_RolleyBall1 into Z1_LD_Rm02_PsyBall_Switch, Z1_LD_Rm02_LowerWater_VSM, then the fight Z1_LD_RM02_COMBAT_VSM_01). Not fixed: the construct is not a ball with a resting spot, and a construct standing still in a corner can't be told from one parked there by the player (it is rideable) without its AI / ride state; a put-back needs a repro save to see which object it is and what state it is in. Player workaround: slam the ground with heavy attacks (Y on a pad) next to it. Reload an earlier save otherwise. |
 | 41 | Drenchfort entrance ball missing | The blue ball on the Atlas statue at the first puzzle isn't there; the door can't be opened | several (about 5); S/496881136920492710, S/496880503079758418, S/833873371400839357 | **fixed** (v0.5.0, `src/fixes/rolleyball.cpp`; in-game check an in-game check) | The ball is `Z1_MD2_Rm01_PushStatue` (class rolleyball) placed at (-6866, -23684, 15846) on `Z1_Statue_Atlas`. The exe already puts two other balls back by hand (rolleyball update: `Z1_LD_Rm11_RolleyBall` below z 13500 -> setPosition to its placed spot; rolleyball init: `Z1_MD3_Rm15_Rolleyball`'s saved position reset when more than 100 units off), i.e. balls falling out and saving that state was a known problem; the Drenchfort balls got no such fix. DS2Fix applies the same put-back to the four Drenchfort balls (rooms 01, 07, 13). A ball missing from the world entirely would not be covered. |
@@ -4546,9 +4546,8 @@ dead on PC. DS2Fix switches both back on:
   logged `Rename: item popup: greyed Upgrade removed (named weapon, ...; N rows)`). The component hands the array to its
   list only after the movie's handler (`showInventoryPopupCallback`: `dataProvider = m_SelectionPopupDataProvider`, then
   `validateNow`), so the popup is built and sized for the rows left; appearancemenu's rows then have one more slot of
-  the five. F2 Dev > Testing "Rename: no greyed Upgrade on a named maxed weapon" (on) keeps the row for comparison. an
-  in-game check checks the named popup: no Change Name, no greyed Upgrade, one row less than the unnamed popup, Cancel
-  last.
+  the five. Always on. an in-game check checks the named popup: no Change Name, no greyed Upgrade, one row less than the
+  unnamed popup, Cancel last.
 - **nameWeapon**: a click on the row is the movie's own path (`onSelectionPopupClick` -> `showNameWeaponKeyboard` ->
   ExternalInterface `parent.nameWeapon(container, containerIndex)`). DS2Fix's external filter takes that call (the
   script's keyboard stub never runs). It also sees `parent.selectPossessedOption(this, cb, container, index, choice)`

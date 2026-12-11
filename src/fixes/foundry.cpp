@@ -124,7 +124,6 @@ struct StoneState {
     foundrylogic::Rescue rescue;
     double firedAt = 0;  // > 0: watching for the pickup
     bool logged = false;
-    bool on = true;      // F2 Dev > Testing (the third stone until confirmed)
     int fires = 0, pickups = 0, misses = 0;  // this session (the probe reads them)
 };
 StoneState g_stones[kNumStones];
@@ -257,10 +256,6 @@ bool Vec(void* obj, foundrylogic::Vec3* out) {
 void StepStone(int i, void* world, void* karn, double now, double dt) {
     const Stone& st = kStones[i];
     StoneState& ss = g_stones[i];
-    if (!ss.on) {
-        ss.rescue.Step(foundrylogic::State{}, true, dt);  // nothing counts while switched off
-        return;
-    }
     if (ss.rescue.Fired() && ss.firedAt == 0) return;  // done for this level load
     void* stone = Find(world, st.name);
     foundrylogic::State s;
@@ -380,11 +375,6 @@ void OnTick() {
 
 }  // namespace
 
-bool ThirdStoneFix() { return g_stones[1].on; }
-void SetThirdStoneFix(bool on) {
-    g_stones[1].on = on;
-    logger::Info("Foundry: third heartstone fix {} (F2 Dev > Testing, this session)", on ? "on" : "OFF");
-}
 void SetTestGrace(double seconds) { g_testGrace = seconds; }
 
 bool TestStone(const char* name, void** stone, float pos[3]) {
