@@ -26,6 +26,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   with a warning when something sits between the game and Direct3D 9; and the last 30 s before the export: keys and
   buttons pressed with the game action they're bound to (nothing you type is recorded), Death's moves, menus opened
   and closed, loading screens, travels and gear changes. Always on, costs next to nothing.
+- **Problem reports explain stutters**: a frame that runs long now says what the game was waiting in, e.g. `waiting
+  in: nvgpucomp64.dll (shader compile) 80%, d3d9.dll (Direct3D) 20%` (the graphics driver, a shader compile, an
+  overlay such as Steam / OBS / Overwolf / RivaTuner, a d3d9 / dxgi proxy, the game's own code, disk reads, a sleep
+  or a wait), and the per-minute performance line sums up the stalls ("stalls: 6, mostly in ..."). Always on, costs
+  next to nothing.
 
 ### Changes
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no

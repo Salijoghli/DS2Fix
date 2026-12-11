@@ -322,6 +322,8 @@ inline constexpr Known kModules[] = {
     {"dgvoodoo", "dgVoodoo", Kind::Injector},
     {"enbseries", "ENBSeries", Kind::Injector},
     {"nvgpucomp", "NVIDIA driver (shader compiler)", Kind::Driver},
+    {"amdxc", "AMD driver (shader compiler)", Kind::Driver},
+    {"igc64", "Intel driver (shader compiler)", Kind::Driver},
 };
 inline const Known* FindModule(std::string_view fileName) {
     std::string n = LowerStr(fileName);

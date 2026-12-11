@@ -76,8 +76,9 @@ struct WatchdogInfo {
     int healthLines = 0;
 };
 WatchdogInfo GetWatchdogInfo();
-// The game thread sleeps `seconds` at the start of its next frame (a fake freeze for the watchdog check).
-void TestStall(double seconds);
+// The game thread sleeps `seconds` at the start of its next frame (a fake freeze for the watchdog check); with
+// `inPresent` the Present listener sleeps instead (render thread: the game thread waits for it; the stall sampler check).
+void TestStall(double seconds, bool inPresent = false);
 // Marks hangs as the probe's own fake freeze (", test" in the HANG line). The watchdog doesn't need focus anyway.
 void SetTestIgnoreFocus(bool on);
 }  // namespace diag

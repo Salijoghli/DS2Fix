@@ -3933,7 +3933,39 @@ thread CPU` (if much larger than the game tick, the time went to DS2Fix's listen
 started), `game work started by DS2Fix <ms> (<what>)` (only when there was some: game calls such as a Soul Splitter
 split, counted as the game's), `DS2Fix ... (tick,
 HUD, Present, render, saves; slowest listener file:line)`, `page faults` (memory being touched for the first time:
-allocation growth, streaming).
+allocation growth, streaming). `waiting in: ...` (below) names what the game thread sat in.
+
+**Who the game waited on (src/diag/stall.cpp, naming in src/stalllogic.h, test_stall).** A sampler thread (highest
+priority, asleep otherwise) reads the frame's start (set in `perf::EndFrame` at every Game::Tick) and sleeps until
+the frame has run `stalllogic::TriggerMs` (3x the smoothed frame time, clamped to 25-45 ms). If the frame is still
+running then, it samples the main thread with the watchdog's capture (`CopyThread`: suspended only while the context
+and up to 16 KB of stack are copied) every 4 ms (after 32 samples every 20 ms, at most 64 per frame); not on loading
+screens and never once the game window is gone (closing). A sample's frames: rip (with the ntdll / win32u system call stub it is in, by export address, 32 bytes each),
+then the stack values that are in a module, inside a function with `.pdata` (`RtlLookupFunctionEntry`, which also
+gives the function start; guarded with SEH, as a module can unload meanwhile) and right after a call instruction. Naming, innermost first: a graphics driver part
+(nvd3dum*, nvwgf2um*, aticfx*, atiumd*, igd*, ...), a shader compiler (nvgpucomp*, amdxc*, igc*), an overlay or
+injector (the problem report's table `softwarelogic::kModules`, named by product: `gameoverlayrenderer64.dll (Steam
+overlay)`, `ow-graphics-hook64.dll (Overwolf)`, `ReShade64.dll (ReShade)`) or a d3d9 / dxgi proxy in the game folder
+(`<module> (<role or product>[, waiting])`); else d3d9.dll on the stack (`d3d9.dll (Direct3D)`); else the system call (`Sleep`,
+`WaitForSingleObject`, `lock / condition wait`, `disk I/O (ReadFile)`) with the first game / DS2Fix / other caller
+(`exe+<function RVA>`, `DS2Fix+<RVA>`; a DS2Fix caller with the game below it, such as loadtimes' import hooks that
+pass the game's waits through, adds `from exe+<function>`); else busy code (`game code exe+<function>`). A main thread that only waits
+(an event or lock in the game's code: the render thread sync) gets the render thread sampled as well: `render thread:
+<its name>`. The samples of a frame go into the long frame line (`waiting in: A 80%, B 20% (N samples)`); every
+sampled frame of 50 ms or more counts as a stall, named by its top entry, in the Perf line (`stalls: N, mostly in X
+(n), then Y (m)` plus the sampler's own CPU time and how long it held the main thread). Check: `DS2Fix_diagtest` with
+`stalls=1` (a 150 ms sleep in DS2Fix's tick, then one in the Present listener; the lines must name `Sleep in DS2Fix+..`
+or with `render thread: ` where Present runs there).
+First launches (2026-12-11, work/diagperf, 60 FPS cap, test laptop): Present runs on the game thread here (the perf
+line's `render thread CPU ?`), so the main thread's samples name the driver directly. Lines seen: `waiting in: Sleep in
+DS2Fix+0xc3540 from exe+0x9e40cc 88%, nvd3dumx.dll (graphics driver) ...` (the probe's tick sleep), `waiting in: Sleep in
+DS2Fix+0x98b50 from exe+0x74b4f0 100% (32 samples)` (the Present sleep), at a travel's arrival `waiting in:
+d3d9.dll (Direct3D, waiting) 31%, lock / condition wait in exe+0xbfd650 16%, ...`, and in the Perf line `stalls: 8, ...
+(sampler: 106 samples, 13.65 ms, main thread held 9.52 ms)`. Cost: nothing outside long frames (the thread wakes about
+once per frame to read two numbers; `stalls: 0` minutes show no sampler time); in a long frame ~0.09 ms of main thread
+hold per sample (suspend, context, stack copy), at most 64 samples. The first attempt crashed one closing game (an
+access violation in ntdll while DLLs unloaded and the never-ending last frame was being sampled); since then sampling
+stops when the window is gone or diag::OnExit runs and the unwind lookup is guarded (not yet run in game).
 
 ## How the faster loads work (unpacking, fast start; 2026-12-11)
 

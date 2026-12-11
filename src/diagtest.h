@@ -21,6 +21,8 @@
 //            unloads that module before DS2Fix's static teardown. After the result, close the game normally and run
 //            tools\exitcheck.ps1: DS2Fix.log must end with "DS2Fix: closed cleanly" and have no CRASH or exception
 //            after "the game is closing"
+// `stalls=1`: only this instead: a 150 ms sleep in DS2Fix's tick, then one in the Present listener (render thread); the
+// GameTiming long frame line must name each ("Sleep in DS2Fix+..", with "render thread: " when Present runs there).
 // Then "DiagTest: RESULT PASS|FAIL" (the exit itself is checked by tools\exitcheck.ps1). Settings are not changed.
 #include <string>
 

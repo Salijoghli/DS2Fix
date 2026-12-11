@@ -24,10 +24,16 @@ namespace diagtest {
 namespace {
 double g_delay = 0, g_stall = 12;
 bool g_failed = false;
+bool g_stallsOnly = false;  // stalls=1: only the slow frame attribution check
 // exit: 1 = hook the Steam Cloud write on the next frame, 2 = hooking, 3 = hooked, 4 = not hooked.
 std::atomic<int> g_exitArm{0};
+std::atomic<int> g_tickSleepMs{0};  // stalls=1: sleep in this listener (after GameTiming's: the sleep is in its frame)
 
 void OnTick() {
+    if (int ms = g_tickSleepMs.exchange(0); ms > 0) {
+        logger::Info("DiagTest: 150 ms sleep in the tick (stalls)");
+        Sleep(static_cast<DWORD>(ms));
+    }
     int want = 1;
     if (g_exitArm.compare_exchange_strong(want, 2)) g_exitArm = fixes::savebackup::HookSteamWriteForTest() ? 3 : 4;
 }
@@ -80,10 +86,54 @@ std::string EntryData(const std::string& zip, const std::string& name) {
     return {};
 }
 
+// The log's lines written since `from` (bytes) hold `text`.
+bool LogHasSince(size_t from, const std::string& text) {
+    std::string log;
+    return ReadShared(logger::Path(), log) && log.size() > from && log.find(text, from) != std::string::npos;
+}
+size_t LogSize() {
+    std::string log;
+    ReadShared(logger::Path(), log);
+    return log.size();
+}
+
+// stalls=1: a 150 ms sleep on the game thread (DS2Fix's tick), then one in the Present listener (render thread: the
+// game thread waits for it); the long frame line must name each ("Sleep in DS2Fix", "render thread: Sleep in DS2Fix").
+void RunStalls() {
+    WaitFor([] { return !fixes::framelimiter::Loading() && fixes::framelimiter::Frame() > 600; }, 600);
+    struct Case {
+        bool present;
+        const char* want;
+    };
+    // Present runs on the game thread or on a render thread the game thread waits for (then "render thread: ").
+    for (const Case& c : {Case{false, "Sleep in DS2Fix+"}, Case{true, "Sleep in DS2Fix+"}}) {
+        Sleep(3000);  // the long frame line is logged at most every 2 s
+        logger::Commit();
+        size_t from = LogSize();
+        if (c.present)
+            diag::TestStall(0.15, true);
+        else
+            g_tickSleepMs = 150;
+        bool seen = false;
+        for (int i = 0; i < 40 && !seen; ++i) {
+            Sleep(250);
+            logger::Commit();
+            seen = LogHasSince(from, c.want);
+        }
+        Check(seen, std::string("stalls: the long frame line names the ") + (c.present ? "Present" : "tick") +
+                        " sleep (\"" + c.want + "\")");
+    }
+}
+
 DWORD WINAPI Run(LPVOID) {
     Sleep(static_cast<DWORD>(g_delay * 1000));
     WaitFor([] { return fixes::framelimiter::Frame() > 0; }, 600);
     logger::Info("DiagTest: start");
+    if (g_stallsOnly) {
+        RunStalls();
+        logger::Plain("DiagTest: RESULT {} (stalls only)", g_failed ? "FAIL" : "PASS");
+        return 0;
+    }
 
     // ---- header
     for (const char* h : {"DS2Fix    ", "Started   ", "Game      ", "Windows   ", "CPU       ", "RAM       ",
@@ -258,8 +308,13 @@ void Install(const std::wstring& gameDir) {
         double d = std::atof(s + 6);
         if (d >= 11 && d <= 60) g_stall = d;
     }
-    logger::Info("DiagTest: probe on (header, export, a {:.0f} s fake freeze, health line, clean exit){}", g_stall,
-                 g_delay > 0 ? " after the delay" : "");
+    g_stallsOnly = std::strstr(buf, "stalls=1") != nullptr;
+    if (g_stallsOnly)
+        logger::Info("DiagTest: probe on (stalls only: 150 ms sleeps in the tick and in Present, named in the long frame "
+                     "line){}", g_delay > 0 ? " after the delay" : "");
+    else
+        logger::Info("DiagTest: probe on (header, export, a {:.0f} s fake freeze, health line, clean exit){}", g_stall,
+                     g_delay > 0 ? " after the delay" : "");
     fixes::framelimiter::AddTickListener(&OnTick);
     if (HANDLE t = CreateThread(nullptr, 0, Run, nullptr, 0, nullptr)) CloseHandle(t);
 }

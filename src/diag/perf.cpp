@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 
+#include "diag/stall.h"
 #include "fixes/framelimiter.h"
 #include "fixes/shadows.h"
 #include "log.h"
@@ -310,6 +311,7 @@ void EndFrame() {
         g_tsc0 = __rdtsc();
     }
     g_gameTid = GetCurrentThreadId();
+    stall::OnFrameStart(fixes::framelimiter::Loading());
     Frame f;
     f.slowest = g_slowest;
     g_slowest = perflogic::Slowest{};
@@ -411,6 +413,7 @@ void PerfLine() {
         text += gpuOn ? "; GPU: no frames timed" : "; GPU: timing off";
     }
     text += "; report " + recent::PerfText();  // the problem report's last-30-s ring (recent.h)
+    text += "; " + stall::MinuteText();
     logger::Plain("{}", text);
 }
 }  // namespace diag::perf

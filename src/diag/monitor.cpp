@@ -21,6 +21,7 @@
 #include "diag/diag.h"
 #include "diag/internal.h"
 #include "diag/perf.h"
+#include "diag/stall.h"
 #include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/devtools.h"
@@ -63,6 +64,7 @@ std::atomic<HANDLE> g_mainThread{nullptr};
 std::atomic<DWORD> g_mainThreadId{0};
 std::atomic<uint64_t> g_beats{0};  // main thread progress (frames, file reads on it), read by the watchdog
 std::atomic<int> g_testStallMs{0};
+std::atomic<int> g_testPresentStallMs{0};  // the same in the Present listener (render thread), for the stall sampler
 std::atomic<bool> g_testIgnoreFocus{false};
 std::mutex g_infoMutex;
 WatchdogInfo g_info;
@@ -115,6 +117,10 @@ void LogAdapter(IDirect3DDevice9* dev) {
 }
 
 void OnPresent(IDirect3DDevice9* dev) {
+    if (int ms = g_testPresentStallMs.exchange(0); ms > 0) {
+        logger::Info("Diagnostics: test stall in Present for {} ms (DS2Fix_diagtest)", ms);
+        Sleep(static_cast<DWORD>(ms));
+    }
     double now = NowSec();
     if (!g_adapterLogged.exchange(true)) LogAdapter(dev);
     if (g_wantDeviceCheck.exchange(false)) {
@@ -230,6 +236,8 @@ std::string DescribeCached(uintptr_t a) {
     return std::format("{:#x}", a);
 }
 
+}  // namespace
+
 // Whether the bytes before `ret` are a call (E8 rel32, FF /2 forms): a return address, not some pointer.
 bool AfterCall(uintptr_t ret) {
     uint8_t b[7]{};
@@ -241,6 +249,8 @@ bool AfterCall(uintptr_t ret) {
     if (b[0] == 0xFF && (b[1] & 0x38) == 0x10) return true;              // call [reg+sib+disp32]
     return false;
 }
+
+namespace {
 
 void WriteHangDump() {
     wchar_t path[MAX_PATH];
@@ -560,6 +570,16 @@ DWORD WINAPI Watchdog(LPVOID) {
 }
 }  // namespace
 
+HANDLE MainThread() { return g_mainThread.load(); }
+DWORD MainThreadId() { return g_mainThreadId.load(); }
+bool CopyThread(HANDLE th, CONTEXT& ctx, uint64_t* stack, size_t maxWords, size_t& words) {
+    Shot s;
+    bool ok = TakeShot(th, s, stack, maxWords);
+    ctx = s.ctx;
+    words = s.words;
+    return ok;
+}
+
 void MainThreadBeat() {
     if (GetCurrentThreadId() == g_mainThreadId.load(std::memory_order_relaxed))
         g_beats.fetch_add(1, std::memory_order_relaxed);
@@ -573,6 +593,7 @@ void InstallEarly() {
     SetMainThread(GetCurrentThreadId());
     fixes::framelimiter::AddTickListener(OnTick);
     if (HANDLE t = CreateThread(nullptr, 0, Watchdog, nullptr, 0, nullptr)) CloseHandle(t);
+    stall::Install();
 }
 
 void Install(const std::wstring&) {
@@ -598,6 +619,7 @@ void Install(const std::wstring&) {
 }
 
 void OnExit() {
+    stall::Stop();
     logger::Plain("DS2Fix: the game is closing after {}", RunTime());
     for (auto& l : logger::SummaryLines()) logger::Plain("{}", l);
     logger::Commit();
@@ -659,5 +681,7 @@ WatchdogInfo GetWatchdogInfo() {
     return g_info;
 }
 void SetTestIgnoreFocus(bool on) { g_testIgnoreFocus = on; }
-void TestStall(double seconds) { g_testStallMs = static_cast<int>(seconds * 1000); }
+void TestStall(double seconds, bool inPresent) {
+    (inPresent ? g_testPresentStallMs : g_testStallMs) = static_cast<int>(seconds * 1000);
+}
 }  // namespace diag

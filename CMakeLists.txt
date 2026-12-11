@@ -98,6 +98,7 @@ add_library(DS2Fix SHARED
     src/diag/monitor.cpp
     src/diag/report.cpp
     src/diag/perf.cpp
+    src/diag/stall.cpp
     src/diag/traversal.cpp
     src/diag/recent.cpp
     src/diag/software.cpp
@@ -393,6 +394,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_accessinput.cpp
         tests/test_padbinds.cpp
         tests/test_perf.cpp
+        tests/test_stall.cpp
         tests/test_pace.cpp
         tests/test_pausestill.cpp
         tests/test_hookrace.cpp
