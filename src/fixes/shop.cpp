@@ -72,6 +72,7 @@
 #include "fixes/shop.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <string>
@@ -271,6 +272,8 @@ struct DialogWatch {
     double wheelUntil = -1;
     long wheelSeen = 0;
     bool wheelNote = false;
+    uint64_t capFrame = 0;     // the key letters on the caps were last updated then
+    int capShown[4] = {-1, -1, -1, -1};  // per cap: -1 not yet, 0 hidden, 1 letter shown
 };
 DialogWatch g_dw;
 int g_dialogLogs = 0;
@@ -402,6 +405,123 @@ void ReadShown(void* root) {
     g_shown = s;
 }
 
+// ---- The shop keys' letters on the tab / category caps -------------------------------------------------------------
+// Beside the Buy / Sell tabs (m_Merchant.m_LeftCategoryButton / m_RightCategoryButton, a click on them is setMode) and
+// the category bar (m_Inventory.m_LeftCategoryButton / m_RightCategoryButton) sit button pictures the game swaps per
+// platform (SH_CLIK_Library images !button_catleft / catright / subcatleft / subcatright: PlatformButtonReplacement
+// in scripts.obsp, UI_CAT_LEFT / RIGHT and UI_CAT_SUB_LEFT / RIGHT = LB / RB / LT / RT). With keyboard prompts the game
+// draws a key cap with the key bound to that UI action, and on PC none is: the four caps are empty. While the shop
+// keys are on and the keyboard is the device used last, DS2Fix puts the key that really switches there (Q / E / A /
+// D; none for a key the player bound in the menus, which the shop keys leave alone) as a text field on the cap: the
+// movie's small sans font ($MenuFontSmall, as the game's own key caps), centred on the cap's face. The category bar
+// shows only its right box (Inventory hides m_LeftCategoryButton): D gets a letter, A has no box. With pad prompts
+// the field is hidden and the game's LB / RB / LT / RT show as before.
+struct Cap {
+    const char* clip;
+    int vk;
+};
+constexpr Cap kCaps[] = {{"_root.m_PageMC.m_Merchant.m_LeftCategoryButton", 'Q'},
+                         {"_root.m_PageMC.m_Merchant.m_RightCategoryButton", 'E'},
+                         {"_root.m_PageMC.m_Merchant.m_Inventory.m_LeftCategoryButton", 'A'},
+                         {"_root.m_PageMC.m_Merchant.m_Inventory.m_RightCategoryButton", 'D'}};
+constexpr const char* kCapField = "ds2fixKey";
+constexpr double kCapFieldDepth = 16300;
+constexpr const char* kCapFormat = "_root.m_PageMC.m_Merchant.m_BuyHeader.textField";  // a format to start from
+constexpr const char* kCapFont = "$MenuFontSmall";  // the movie's sans font (list levels), as the key caps' text
+constexpr const char* kCapTmp = "_root.ds2fixCapTmp";
+constexpr double kCapTextShare = 0.45;  // font size / cap height
+constexpr double kCapFaceMid = 0.46;    // the cap's face centre (its bevel is at the bottom) / cap height
+constexpr uint32_t kCapColor = 0xE0E0E0;
+constexpr int kCapEvery = 10;           // frames
+
+// The player bound vk to a command of the menus' input context (the shop keys leave such a key alone).
+bool BoundInMenus(int vk) {
+    for (int cmd = 0; cmd < kMenuCommands; ++cmd)
+        if (keybinds::ContextInput(cmd, 1) == vk) return true;
+    return false;
+}
+
+bool CapNum(void* root, const std::string& path, double& out) { return gfx::GetNumber(root, path.c_str(), out); }
+
+// The cap's text field (made once per movie): the movie's small sans font, centred on the cap's face.
+bool MakeCapField(void* root, const Cap& c) {
+    std::string clip = c.clip, f = clip + "." + kCapField;
+    Value self;
+    bool ok = gfx::GetValue(root, c.clip, self) && IsObject(self);
+    Value box;
+    ok = ok && gfx::InvokeResult(root, (clip + ".getBounds").c_str(), &self, 1, box) && IsObject(box) &&
+         gfx::SetValue(root, kCapTmp, box);
+    gfx::ReleaseValue(box);
+    gfx::ReleaseValue(self);
+    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    std::string t = kCapTmp;
+    if (!ok || !CapNum(root, t + ".xMin", x0) || !CapNum(root, t + ".yMin", y0) || !CapNum(root, t + ".xMax", x1) ||
+        !CapNum(root, t + ".yMax", y1) || x1 - x0 < 4 || y1 - y0 < 4)
+        return false;
+    Value a[6] = {Value::String(kCapField), Value::Number(kCapFieldDepth), Value::Number(x0), Value::Number(y0),
+                  Value::Number(x1 - x0), Value::Number(y1 - y0)};
+    double probe = 0;
+    if (!gfx::Invoke(root, (clip + ".createTextField").c_str(), a, 6) || !CapNum(root, f + "._x", probe)) return false;
+    Value fmt;
+    ok = gfx::InvokeResult(root, (std::string(kCapFormat) + ".getTextFormat").c_str(), nullptr, 0, fmt) &&
+         IsObject(fmt) && gfx::SetValue(root, kCapTmp, fmt);
+    gfx::ReleaseValue(fmt);
+    if (!ok) return false;
+    gfx::SetString(root, (t + ".align").c_str(), "center");
+    gfx::SetString(root, (t + ".font").c_str(), kCapFont);
+    gfx::SetNumber(root, (t + ".size").c_str(), std::max(8.0, (y1 - y0) * kCapTextShare));
+    gfx::SetNumber(root, (t + ".color").c_str(), kCapColor);
+    double embed = 1;
+    gfx::GetNumber(root, (std::string(kCapFormat) + ".embedFonts").c_str(), embed);
+    gfx::SetBool(root, (f + ".embedFonts").c_str(), embed != 0);
+    gfx::SetBool(root, (f + ".selectable").c_str(), false);
+    gfx::SetBool(root, (f + ".multiline").c_str(), false);
+    gfx::SetBool(root, (f + ".wordWrap").c_str(), false);
+    gfx::SetBool(root, (f + ".html").c_str(), false);
+    Value fv;
+    if (gfx::GetValue(root, kCapTmp, fv)) gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fv, 1);
+    gfx::ReleaseValue(fv);
+    char letter[2] = {static_cast<char>(c.vk), 0};
+    gfx::SetString(root, (f + ".text").c_str(), letter);
+    double th = 0;  // the line's centre on the cap's face
+    if (CapNum(root, f + ".textHeight", th) && th > 0)
+        gfx::SetNumber(root, (f + "._y").c_str(), y0 + (y1 - y0) * kCapFaceMid - th / 2 - 2);
+    return true;
+}
+
+void UpdateCaps(void* root) {
+    bool keyboard = !input::PadUsedLast();
+    for (int i = 0; i < 4; ++i) {
+        const Cap& c = kCaps[i];
+        std::string clip = c.clip, f = clip + "." + kCapField;
+        double visible = 0;
+        bool there = CapNum(root, clip + "._visible", visible);
+        bool want = there && visible != 0 && g_keysOn && keyboard && !BoundInMenus(c.vk);
+        double probe = 0;
+        bool have = CapNum(root, f + "._x", probe);
+        if (want && !have) {
+            have = MakeCapField(root, c);
+            if (!have && g_dw.capShown[i] != 0) {
+                g_dw.capShown[i] = 0;
+                DialogLog("Shop: key {} could not be put on its cap ({})", static_cast<char>(c.vk), c.clip);
+                continue;
+            }
+        }
+        if (have) gfx::SetBool(root, (f + "._visible").c_str(), want);
+        int shown = want && have ? 1 : 0;
+        if (shown != g_dw.capShown[i]) {
+            g_dw.capShown[i] = shown;
+            DialogLog("Shop: key {} on its cap {} ({})", static_cast<char>(c.vk), shown ? "shown" : "hidden",
+                      !there      ? "no cap"
+                      : !visible  ? "cap hidden"
+                      : !g_keysOn ? "shop keys off"
+                      : !keyboard ? "pad prompts"
+                      : shown     ? "keyboard prompts"
+                                  : "the key is bound in the menus");
+        }
+    }
+}
+
 // A shop key: the pad button's key down and key up, to the two handlers that read it (see the top of the file).
 void PassKey(void* root, sk::Action a) {
     Value evt;
@@ -450,6 +570,10 @@ void DialogDraw(void* root) {
     double now = timing::Seconds();
     int key = g_pendingKey.exchange(0);
     if (key && !g_dw.overlay && g_dw.swf && g_keysOn) PassKey(root, static_cast<sk::Action>(key));
+    if (g_dw.swf && (g_dw.capFrame == 0 || g_frame - g_dw.capFrame >= static_cast<uint64_t>(kCapEvery))) {
+        g_dw.capFrame = g_frame;
+        UpdateCaps(root);
+    }
     if (g_dw.overlay) {
         if (!g_dw.openRead) {  // the first draw with the dialog up
             g_dw.openRead = true;
@@ -608,7 +732,7 @@ void OnKey(RAWKEYBOARD& k) {
     s.textEntry = input::TextEntry();
     s.repeat = !fresh;
     if (!sk::ShouldAct(a, s) || !input::IsGameActive()) return;
-    for (int cmd = 0; cmd < kMenuCommands; ++cmd) {  // the player's own binding in the menus wins
+    for (int cmd = 0; cmd < kMenuCommands; ++cmd) {  // the player's own binding in the menus wins (BoundInMenus)
         if (keybinds::ContextInput(cmd, 1) != vk) continue;
         if (g_boundLogs < 4) {
             ++g_boundLogs;
