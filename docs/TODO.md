@@ -323,6 +323,8 @@ Open decisions:
 - [ ] **Frame capture** (2026-12-11, the user: "frame capture would be cool"; local only, like the game MCP): one
   command writes a whole D3D9 frame to disk (every draw: shaders, constants, states, textures, targets), and a diff
   of two captures (normal vs bad frame) lists what changed. For darkening / flicker bugs in fewer launches.
+- [ ] **Show the DS2Fix version in game** (2026-12-11, the user): today only the log and the report header have it.
+  Ideas: the bottom of the Mod Settings page (e.g. "DS2Fix 0.7.2"), the title menu corner, and the F2 window title.
 - [ ] **Route replay** (2026-12-11): the problem report records the path (position, camera, input); test agents
   replay it frame by frame to reach a spot as the user did (the Despair ride to Vulgrim got stuck by teleports).
 - Not supported: Steam's publicbeta branch (2026-12-11, the user). The game version notice stays; no fixes for it.
