@@ -108,17 +108,24 @@ bool Create(IDirect3DDevice9* dev, D3DFORMAT fmt) {
     return true;
 }
 
-// The average brightness of each of the batch's `n` frames.
-bool Lumas(IDirect3DSurface9* sys, int n, double* out) {
+// The average brightness and the tiles of each of the batch's `n` frames.
+bool Lumas(IDirect3DSurface9* sys, int n, Cell* cells) {
+    static_assert(kW == darkenlogic::kTilesW && kH == darkenlogic::kTilesH);
     D3DLOCKED_RECT r;
     if (FAILED(sys->LockRect(&r, nullptr, D3DLOCK_READONLY))) return false;
     for (int c = 0; c < n; ++c) {
+        auto& smp = cells[c].sample;
         double sum = 0;
         for (UINT y = 0; y < kH; ++y) {
             auto row = static_cast<const uint8_t*>(r.pBits) + y * r.Pitch + c * kW * 4;
-            for (UINT x = 0; x < kW; ++x) sum += 0.0722 * row[x * 4] + 0.7152 * row[x * 4 + 1] + 0.2126 * row[x * 4 + 2];
+            for (UINT x = 0; x < kW; ++x) {
+                double v = 0.0722 * row[x * 4] + 0.7152 * row[x * 4 + 1] + 0.2126 * row[x * 4 + 2];
+                smp.tiles[y * kW + x] = static_cast<float>(v);
+                sum += v;
+            }
         }
-        out[c] = sum / (kW * kH);
+        smp.luma = sum / (kW * kH);
+        smp.hasTiles = true;
     }
     sys->UnlockRect();
     return true;
@@ -151,13 +158,27 @@ void Report(const darkenlogic::Event& e, const Cell& after, const Meta* before) 
     std::string boxes = BoxesText(after.boxes, after.boxN);
     if (before && !SameBoxes(before->boxes, before->boxN, after.boxes, after.boxN))
         boxes += "; the frame before: " + BoxesText(before->boxes, before->boxN);
+    const auto& b = e.before;
+    double frames = a.frame > b.frame ? static_cast<double>(a.frame - b.frame) : 1.0;
+    std::string tiles = e.tiles.ok ? std::format("{:.0f}% of {} tiles {} by 25%+ (old picture shifted {},{})",
+                                                 e.tiles.share * 100, e.tiles.compared,
+                                                 e.dir < 0 ? "darker" : "brighter", e.tiles.dx, e.tiles.dy)
+                                   : std::string("tiles not compared");
+    std::string what;
+    if (e.kind == darkenlogic::kStuck)
+        what = std::format("stayed dark: {:.1f} against the area's running level {:.1f} (x{:.2f}) for {} samples since "
+                           "it went {:.1f} -> {:.1f} in {} frame{}", a.luma, e.level, a.luma / e.level, e.heldSamples,
+                           b.luma, a.luma, a.frame - b.frame, a.frame - b.frame == 1 ? "" : "s");
+    else
+        what = std::format("went {} {:.1f} -> {:.1f} (x{:.2f}) in {} frame{}{} and held {} frames",
+                           e.dir < 0 ? "darker" : "brighter", b.luma, a.luma, a.luma / b.luma, a.frame - b.frame, a.frame - b.frame == 1 ? "" : "s",
+                           e.kind == darkenlogic::kTurning ? " while the camera turned" : "", e.heldSamples);
     std::string line = std::format(
-        "Darkening: the picture went {} {:.1f} -> {:.1f} (x{:.2f}) in {} frame{} and held {} frames, camera moved {:.0f} "
-        "units / turned {:.1f} deg; camera at {:.0f},{:.0f},{:.0f} yaw {:.0f} pitch {:.0f}; Death: {}; camera inside "
-        "ambient volume(s): {}; ambient volume fix {} (changed {} draw(s) in that frame); {:.0f} fps",
-        e.dir < 0 ? "darker" : "brighter", e.before.luma, a.luma, a.luma / e.before.luma, a.frame - e.before.frame,
-        a.frame - e.before.frame == 1 ? "" : "s", e.heldSamples, darkenlogic::Moved(a, e.before),
-        darkenlogic::Turned(a, e.before), a.cam[0], a.cam[1], a.cam[2], a.yaw, a.pitch, death, boxes,
+        "Darkening: the picture {}, camera moved {:.0f} units / turned {:.1f} deg (yaw {:.1f} pitch {:.1f} per frame); "
+        "{}; camera at {:.0f},{:.0f},{:.0f} yaw {:.0f} pitch {:.0f}; Death: {}; camera inside ambient volume(s): {}; "
+        "ambient volume fix {} (changed {} draw(s) in that frame); {:.0f} fps",
+        what, darkenlogic::Moved(a, b), darkenlogic::Turned(a, b), darkenlogic::TurnedYaw(a, b) / frames,
+        darkenlogic::TurnedPitch(a, b) / frames, tiles, a.cam[0], a.cam[1], a.cam[2], a.yaw, a.pitch, death, boxes,
         fixes::envvolume::Enabled() ? "on" : "off", after.engaged, after.fps);
     logger::Info("{}", line);
     std::lock_guard lock(g_mutex);
@@ -181,8 +202,7 @@ void Collect() {
             continue;
         }
         s.pending = false;
-        double l[kBatch];
-        bool ok = SUCCEEDED(hr) && Lumas(s.sys, s.n, l);
+        bool ok = SUCCEEDED(hr) && Lumas(s.sys, s.n, s.cells);
         int n = s.n;
         s.n = 0;
         if (!ok) {
@@ -193,7 +213,6 @@ void Collect() {
         for (int c = 0; c < n; ++c) {
             Cell& cell = s.cells[c];
             ++g_read;
-            cell.sample.luma = l[c];
             darkenlogic::Event ev;
             if (g_det.Add(cell.sample, now, ev)) {
                 const Meta* before = nullptr;

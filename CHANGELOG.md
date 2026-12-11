@@ -32,7 +32,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   or a wait), and the per-minute performance line sums up the stalls ("stalls: 6, mostly in ..."). Always on, costs
   next to nothing.
 - **Problem reports catch sudden screen darkening**: when the whole picture turns much darker (or brighter) from one
-  frame to the next while the camera barely moves, DS2Fix.log notes where (camera, Death's place, the area's ambient
+  frame to the next while the camera stands still or turns slowly (most of the picture changing at once), or stays
+  far darker than the area was for a few seconds, DS2Fix.log notes where (camera, Death's place, the area's ambient
   light boxes around the camera, the frame rate), and the report's `summary.txt` lists the last few under "Screen
   darkening events". Always on, costs next to nothing.
 
