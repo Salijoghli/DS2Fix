@@ -96,4 +96,15 @@ DWORD ReadPad(DWORD user, XINPUT_STATE* state);
 // active, so it drives the game in the background); nullptr takes it away again (slot 0 then answers as before). Any
 // thread.
 void SetFakePad(const XINPUT_GAMEPAD* pad);
+// Short presses at low frame rates (inputlatchlogic.h): a key / mouse button / pad button or trigger pressed and let go
+// between two of the game's once-per-frame input reads is kept for one frame, so the game sees it (at 20 fps it lost
+// about half of the 20-35 ms taps, and ordinary presses inside a frame spike). F2 Dev > Testing "Input: keep short
+// presses", on by default; not saved. Any thread.
+bool ShortPresses();
+void SetShortPresses(bool on);
+// Counts for the log / probes: presses kept that the game would have lost (raw releases held back, pad presses).
+struct ShortPressCounts {
+    unsigned raw = 0, pad = 0;
+};
+ShortPressCounts ShortPressesKept();
 }  // namespace input

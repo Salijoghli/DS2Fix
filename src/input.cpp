@@ -2,7 +2,10 @@
 
 #define DIRECTINPUT_VERSION 0x0800
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
+#include <mutex>
+#include <thread>
 #include <cstdlib>
 #include <format>
 #include <string>
@@ -12,6 +15,9 @@
 #include <xinput.h>
 
 #include "config.h"
+#include "fixes/borderless.h"
+#include "fixes/framelimiter.h"
+#include "inputlatchlogic.h"
 #include "iat.h"
 #include "log.h"
 #include "padcache.h"
@@ -274,18 +280,148 @@ UINT FilterRawInput(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header)
     return r;
 }
 
+// ---- Short presses at low frame rates (inputlatchlogic.h): a release that arrives in the frame of its press is
+// held back and posted to the game window at the start of the next frame, as a WM_INPUT with a made-up handle that
+// GetRawInputData answers from this ring (the event as the game would have got it, filters already applied). The
+// poll thread below posts it once the frame counter has moved on (or after 150 ms if frames stop, e.g. a load).
+using DefWindowProcA_t = LRESULT(WINAPI*)(HWND, UINT, WPARAM, LPARAM);
+DefWindowProcA_t g_DefWindowProcA;
+std::atomic<bool> g_shortOn{true};
+std::atomic<unsigned> g_keptRaw{0}, g_keptPad{0};
+constexpr uint64_t kLatchTag = 0x1A7C000000000000ull, kLatchMask = 0xFFFF000000000000ull;
+bool IsLatch(HRAWINPUT h) { return (reinterpret_cast<uint64_t>(h) & kLatchMask) == kLatchTag; }
+struct Held {
+    RAWINPUT raw;
+    uint64_t frame, ms;
+    uint32_t seq;
+    bool posted;
+};
+std::mutex g_heldMx;
+std::vector<Held> g_held;  // waiting (posted == false) and posted (answered by GetRawInputData until it read them)
+uint32_t g_heldSeq = 0;
+inputlatch::RawKey g_keys[256], g_buttons[5];  // game thread (the window procedure)
+
+UINT LatchRawData(HRAWINPUT h, UINT cmd, void* data, UINT* size, UINT headerSize) {
+    constexpr UINT kFail = static_cast<UINT>(-1);
+    if (headerSize != sizeof(RAWINPUTHEADER) || !size || (cmd != RID_INPUT && cmd != RID_HEADER)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return kFail;
+    }
+    uint32_t seq = static_cast<uint32_t>(reinterpret_cast<uint64_t>(h) & 0xFFFFFFFF);
+    RAWINPUT raw{};
+    {
+        std::lock_guard lock(g_heldMx);
+        auto it = std::find_if(g_held.begin(), g_held.end(), [&](const Held& x) { return x.seq == seq; });
+        if (it == g_held.end()) {
+            SetLastError(ERROR_INVALID_HANDLE);
+            return kFail;
+        }
+        raw = it->raw;
+        if (cmd == RID_INPUT && data) g_held.erase(it);  // read: done
+    }
+    UINT need = cmd == RID_HEADER ? static_cast<UINT>(sizeof(RAWINPUTHEADER)) : raw.header.dwSize;
+    if (!data) {
+        *size = need;
+        return 0;
+    }
+    if (*size < need) {
+        *size = need;
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return kFail;
+    }
+    std::memcpy(data, &raw, need);
+    return need;
+}
+
+void Hold(const RAWINPUT& raw) {
+    std::lock_guard lock(g_heldMx);
+    if (g_held.size() >= 64) return;  // never: a few per frame at most
+    uint32_t seq = ++g_heldSeq;
+    if (seq == 0) seq = ++g_heldSeq;
+    g_held.push_back({raw, fixes::framelimiter::Frame(), GetTickCount64(), seq, false});
+    g_keptRaw.fetch_add(1, std::memory_order_relaxed);
+}
+
+// Poll thread: posts the releases whose frame is over.
+void PostHeld() {
+    HWND w = reinterpret_cast<HWND>(fixes::borderless::Window());
+    uint64_t frame = fixes::framelimiter::Frame(), now = GetTickCount64();
+    std::lock_guard lock(g_heldMx);
+    for (auto it = g_held.begin(); it != g_held.end();) {
+        if (!it->posted && (frame != it->frame || now - it->ms > 150)) {
+            if (w && PostMessageW(w, WM_INPUT, RIM_INPUT, static_cast<LPARAM>(kLatchTag | it->seq))) {
+                it->posted = true, it->ms = now;
+            } else {
+                it = g_held.erase(it);  // no window: the game clears its key state when it gets the focus back
+                continue;
+            }
+        } else if (it->posted && now - it->ms > 2000) {  // posted but never read (the game ignored it)
+            it = g_held.erase(it);
+            continue;
+        }
+        ++it;
+    }
+}
+
+// The event as the game gets it (after the filters): a release in its press's frame is taken out of it and held.
+void LatchRaw(RAWINPUT* in) {
+    uint64_t frame = fixes::framelimiter::Frame();
+    bool on = g_shortOn.load(std::memory_order_relaxed) && !g_blocked && frame > 0 && g_DefWindowProcA;
+    if (in->header.dwType == RIM_TYPEKEYBOARD) {
+        auto& k = in->data.keyboard;
+        bool down = k.Message == WM_KEYDOWN || k.Message == WM_SYSKEYDOWN;
+        bool up = k.Message == WM_KEYUP || k.Message == WM_SYSKEYUP;
+        if (k.VKey == 0 || k.VKey >= 0xFF || (!down && !up)) return;
+        if (inputlatch::OnRaw(g_keys[k.VKey], down, frame) == inputlatch::RawAct::Defer && on) {
+            Hold(*in);
+            k.Message = 0;  // the game's key handler skips it (see below)
+        }
+    } else if (in->header.dwType == RIM_TYPEMOUSE) {
+        auto& m = in->data.mouse;
+        for (int b = 0; b < 5; ++b) {
+            uint16_t upBit = inputlatch::kMouseUps[b], downBit = upBit >> 1;
+            if (m.usButtonFlags & downBit) inputlatch::OnRaw(g_buttons[b], true, frame);
+            if (!(m.usButtonFlags & upBit)) continue;
+            if (inputlatch::OnRaw(g_buttons[b], false, frame) == inputlatch::RawAct::Defer && on) {  // the press stays
+                RAWINPUT rel = *in;
+                rel.data.mouse.usFlags = MOUSE_MOVE_RELATIVE;
+                rel.data.mouse.usButtonFlags = upBit;
+                rel.data.mouse.usButtonData = 0;
+                rel.data.mouse.lLastX = rel.data.mouse.lLastY = 0;
+                Hold(rel);
+                m.usButtonFlags = static_cast<USHORT>(m.usButtonFlags & ~upBit);
+            }
+        }
+    }
+}
+
 // A key hidden by VKey 0xFF must not reach the game at all: its raw input handler (0x140751B38) records a press of
 // whatever VKey the event has, 0xFF included, and the Key Bindings prompt takes the first press it gets, so a hidden
 // key (a modifier held for a combo, any key while the DS2Fix menu is open) bound the action to key 0xFF
 // ("Unknown_Key"). The handler acts only on Message WM_KEYDOWN / WM_KEYUP / WM_SYSKEYDOWN / WM_SYSKEYUP, so a
 // hidden key gets Message 0 and is skipped.
 UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
+    if (IsLatch(h)) {  // a release held back from the last frame: as it was (the filters saw it then)
+        UINT r = LatchRawData(h, cmd, data, size, header);
+        if (cmd == RID_INPUT && data && r != static_cast<UINT>(-1)) {
+            auto* in = static_cast<RAWINPUT*>(data);
+            if (in->header.dwType == RIM_TYPEKEYBOARD) inputlatch::OnRaw(g_keys[in->data.keyboard.VKey & 0xFF], false, 0);
+        }
+        return r;
+    }
     UINT r = FilterRawInput(h, cmd, data, size, header);
     if (cmd == RID_INPUT && data && r != static_cast<UINT>(-1)) {
         auto* in = static_cast<RAWINPUT*>(data);
         if (in->header.dwType == RIM_TYPEKEYBOARD && in->data.keyboard.VKey >= 0xFF) in->data.keyboard.Message = 0;
+        if (testinput::IsFake(h) || Foreground()) LatchRaw(in);
     }
     return r;
+}
+
+// The window procedure hands WM_INPUT to DefWindowProc for Windows' clean-up; a made-up handle must not get there.
+LRESULT WINAPI HookDefWindowProcA(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INPUT && IsLatch(reinterpret_cast<HRAWINPUT>(lp))) return 0;
+    return g_DefWindowProcA(h, msg, wp, lp);
 }
 
 // XInput on an empty slot: XInputGetState / GetCapabilities / SetState look for a device on every call and can take
@@ -389,6 +525,39 @@ DWORD WINAPI HookXInputSetState(DWORD user, XINPUT_VIBRATION* vibration) {
     return Throttled(user, [&] { return g_XInputSetState(user, vibration); });
 }
 
+// Short presses (inputlatchlogic.h PadLatch): the poll thread reads the slots the game reads, every few ms, and the
+// game's next read gets a press made and let go since its last read.
+std::mutex g_padMx;
+inputlatch::PadLatch g_padLatch[4];
+std::atomic<uint64_t> g_padReadMs[4] = {};  // the game's last successful read of the slot (0 = never)
+
+inputlatch::PadState Packed(const XINPUT_GAMEPAD& g) { return {g.wButtons, g.bLeftTrigger, g.bRightTrigger}; }
+
+void LatchPadRead(DWORD user, XINPUT_GAMEPAD& g) {
+    g_padReadMs[user].store(GetTickCount64(), std::memory_order_relaxed);
+    std::lock_guard lock(g_padMx);
+    inputlatch::PadState got = g_padLatch[user].OnGameRead(Packed(g));
+    if (!g_shortOn.load(std::memory_order_relaxed)) return;
+    if (got.buttons != g.wButtons || got.lt != g.bLeftTrigger || got.rt != g.bRightTrigger) {
+        g_keptPad.fetch_add(1, std::memory_order_relaxed);
+        g.wButtons = got.buttons, g.bLeftTrigger = got.lt, g.bRightTrigger = got.rt;
+    }
+}
+
+void PollPads() {
+    uint64_t now = GetTickCount64();
+    for (DWORD u = 0; u < 4; ++u) {
+        uint64_t read = g_padReadMs[u].load(std::memory_order_relaxed);
+        if (!read || now - read > 1000) continue;  // a slot the game doesn't read (empty, or no game frames)
+        XINPUT_STATE st{};
+        bool fake = FakePad(u, &st);
+        if (!fake && (!g_XInputGetState || g_XInputGetState(u, &st) != ERROR_SUCCESS)) continue;
+        if (!fake && !Foreground()) continue;  // the game's reads see an idle pad then
+        std::lock_guard lock(g_padMx);
+        g_padLatch[u].OnPoll(Packed(st.Gamepad));
+    }
+}
+
 DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
     bool fake = FakePad(user, state);  // the virtual pad (test probes) also drives the game in the background
     DWORD r = fake ? ERROR_SUCCESS : Throttled(user, [&] { return g_XInputGetState(user, state); });
@@ -397,6 +566,7 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
         std::memset(&state->Gamepad, 0, sizeof(state->Gamepad));
         return r;
     }
+    if (r == ERROR_SUCCESS && state && user < 4) LatchPadRead(user, state->Gamepad);
     if (r == ERROR_SUCCESS && state) NotePad(state->Gamepad);
     if (!g_blocked && r == ERROR_SUCCESS && state)
         for (auto fn : g_padStateFilters)
@@ -410,6 +580,14 @@ DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
 }  // namespace
 
 bool IsGameActive() { return GameActive(); }
+
+bool ShortPresses() { return g_shortOn.load(); }
+void SetShortPresses(bool on) {
+    if (g_shortOn.exchange(on) != on)
+        logger::Info("Input: short presses at low frame rates {} (F2 Dev > Testing)",
+                     on ? "kept for one frame" : "as the game reads them (vanilla)");
+}
+ShortPressCounts ShortPressesKept() { return {g_keptRaw.load(), g_keptPad.load()}; }
 bool IsForeground() { return Foreground(); }
 
 void SetFakePad(const XINPUT_GAMEPAD* pad) {
@@ -549,6 +727,18 @@ void InstallEarly() {
     logger::Info("Input: empty controller slots answered from a cache (re-checked every {} s, at most one check per "
                  "{} ms); connected controllers read directly",
                  EmptySlotCache::kRetryMs / 1000, EmptySlotCache::kStaggerMs);
+    iat::Hook("USER32.dll", "DefWindowProcA", reinterpret_cast<void*>(&HookDefWindowProcA), g_DefWindowProcA);
+    if (!g_DefWindowProcA) logger::Write("Input: import USER32.dll!DefWindowProcA not found: short key presses not kept");
+    // Short presses: pads the game reads are polled every 4 ms; releases held back are posted once their frame is over.
+    std::thread([] {
+        for (;;) {
+            Sleep(4);
+            PollPads();
+            PostHeld();
+        }
+    }).detach();
+    logger::Info("Input: short presses kept for one frame (a key, mouse button or pad press let go before the game's "
+                 "next input read; F2 Dev > Testing)");
 }
 
 void WrapDirectInput(void* dinput) {

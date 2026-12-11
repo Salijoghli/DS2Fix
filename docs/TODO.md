@@ -14,6 +14,12 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   alone jumps off". Session 2026-12-11 (virtual pad, pillar 1 halfway, 30 and 60 fps): Jump alone jumps off, stick
   away + Jump jumps off where it climbed before, stick alone climbs, switches off = the game's; keyboard not checked
   (test keys didn't reach gameplay with the virtual pad plugged in): the user tries Space alone / W + Space on a pole.
+- [ ] **Quick presses at low frame rates** (2026-12-11, branch work/gripfps; Death Grip swings at 20-40 FPS, seventh
+  pass in docs/development.md): the game drops a press let go before its next once-per-frame input read; DS2Fix keeps
+  it for one frame (keyboard, mouse, controller). Measured: 20 FPS taps 1-5 of 6 -> 6 of 6, RN02a hook chain with
+  quick taps 0 of 3 -> 3 of 3 runs. Check in game at a low cap (`[FrameLimiter] MaxFps` 20-30): quick taps of jump /
+  Death Grip register, a Death Grip chain works with quick presses, nothing feels held longer, menus and typing as
+  before. F2: "Input: keep short presses".
 - [ ] **Faster loading screens** (2026-12-11, branch work/loadfast): zlib-ng unpacks the archives, and a load's
   frame-counted start (~110 frames before the loader unpacks) runs at 240 FPS. Measured in a test session (same
   loads, switches off / on): travel 5.27-5.55 s -> 3.26-3.38 s, other world 4.48 -> 2.65 s, Restart from checkpoint
@@ -431,6 +437,11 @@ Open decisions:
   user's feel check above, a jump to a ledge grab and a long horizontal wall run (no spot reachable by goto yet), and
   the reply to the player (no direction held or the camera along the hooks; don't press Deathgrip between hooks
   without a target).
+  Seventh pass on work/gripfps (2026-12-11, game MCP with frame jitter, per-frame tracks): the only frame-rate effect
+  found is input: a press let go before the game's next once-per-frame read is dropped (taps at 20 FPS, ordinary
+  presses in a frame spike), which in a swing means a fall. Fixed there (In progress: "Quick presses at low frame
+  rates"). Jitter / spikes in the chain, one-frame presses, targeting (600 units, 20 degrees off Death's heading),
+  zip speed and DS2Fix's own dt: ruled out with data.
 - [ ] **Map icon size** (2026-12-09, player comment: "the icons on the map are veeeery tiny"; built on work/uibatch
   2026-12-10): a mid hook in the quad drawer scales IconScreenSizeScale by sqrt(viewport height / 1080, at least 1) on
   the full map, so every icon there (the game's, the collectibles, the waypoint) keeps its 1080p share; the
