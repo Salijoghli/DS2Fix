@@ -15,6 +15,7 @@
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
 #include "fixes/itemhelp.h"
+#include "fixes/keybinds.h"
 #include "fixes/rolleyball.h"
 #include "fixes/splitstore.h"
 #include "input.h"
@@ -227,8 +228,248 @@ void PadTick(double now) {
     }
 }
 
+// `key=1`: the keyboard round (Soul Splitter and a holdable gear owned): "use gear" (GAMEPLAY_POWERATTACK, gameplay
+// context) is bound to G for the round (the game's SetBinding, not saved; middle click again at the end), the wheel
+// steps to Soul Splitter, middle click must not split (it isn't the gear key now), G must split, G must rejoin, with F2
+// Testing "Gear keys follow Key Bindings" off G must do nothing (as before the fix), the game's gear scroll bound to the
+// wheel for a moment leaves the wheel to the game, and back on middle click it splits and rejoins again.
+enum class Key { Off, Solo, Bind, BindCheck, Select, Middle, Split, RejoinWait, Rejoin, OffWait, OffUse, Restore, Wheel,
+                 Split2, Rejoin2Wait, Rejoin2, Done };
+int g_scrollUpKey = 0;  // GAMEPLAY_GEAR_SCROLLUP's keyboard key before the wheel check (Num+ by default)
+Key g_key = Key::Off;
+double g_keyT = 0;
+int g_keyTaps = 0, g_keyOk = 0, g_keyFail = 0, g_keySplits0 = 0;
+unsigned g_keyClicks0 = 0;
+int g_keyHeld = 0;  // VK held, released at g_keyUpT
+double g_keyUpT = -1;
+void* g_keyBody0 = nullptr;
+void* g_keySolo = nullptr;
+void* g_startBody = nullptr;  // the body in control when the probe started (before any split)
+constexpr int kCmdGearUse = 0x1B, kCmdScrollUp = 0x24, kKeyG = 'G';  // GAMEPLAY_POWERATTACK, GEAR_SCROLLUP
+
+bool KeyIsMouse(int vk) { return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON; }
+void KeySend(int vk, bool up) {
+    INPUT in{};
+    if (KeyIsMouse(vk)) {
+        in.type = INPUT_MOUSE;
+        in.mi.dwFlags = vk == VK_MBUTTON ? (up ? MOUSEEVENTF_MIDDLEUP : MOUSEEVENTF_MIDDLEDOWN)
+                        : vk == VK_RBUTTON ? (up ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_RIGHTDOWN)
+                                           : (up ? MOUSEEVENTF_LEFTUP : MOUSEEVENTF_LEFTDOWN);
+    } else {
+        UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+        in.type = INPUT_KEYBOARD;
+        in.ki.wScan = static_cast<WORD>(scan & 0xFF);
+        in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+    }
+    input::Send(in);
+}
+void KeyPress(int vk, double hold, double now) {
+    KeySend(vk, false);
+    g_keyHeld = vk;
+    g_keyUpT = now + hold;
+}
+void KeyWheel(int notches) {
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dwFlags = MOUSEEVENTF_WHEEL;
+    in.mi.mouseData = static_cast<DWORD>(notches * WHEEL_DELTA);
+    input::Send(in);
+}
+void KeyCheck(bool ok, const char* what) {
+    ++(ok ? g_keyOk : g_keyFail);
+    logger::Info("SplitAimTest: key: {} {}", what, ok ? "ok" : "FAILED");
+}
+void KeyNext(Key k, double now) {
+    g_key = k;
+    g_keyT = now;
+    g_keyTaps = 0;
+}
+// Before a press: the counters it is judged against.
+void KeyMark() {
+    g_keySplits0 = fixes::splitstore::Splits();
+    g_keyClicks0 = gs::SplitterClicks();
+    g_keyBody0 = gs::Owner();
+}
+void KeyAfter(const char* what) {
+    logger::Info("SplitAimTest: key: after {}: splits {} -> {}, Soul Splitter uses {} -> {}, body {} -> {}", what,
+                 g_keySplits0, fixes::splitstore::Splits(), g_keyClicks0, gs::SplitterClicks(), g_keyBody0, gs::Owner());
+}
+
+void KeyTick(double now) {
+    if (g_keyUpT >= 0 && now >= g_keyUpT) {
+        KeySend(g_keyHeld, true);
+        g_keyUpT = -1;
+    }
+    if (g_keyUpT >= 0) return;
+    double dt = now - g_keyT;
+    int splits = fixes::splitstore::Splits();
+    unsigned uses = gs::SplitterClicks();
+    void* owner = gs::Owner();
+    switch (g_key) {
+        case Key::Off:
+        case Key::Done:
+            return;
+        case Key::Solo:  // start unsplit: the pad round can end split (its RT may go to a state that keeps it)
+            if (!g_startBody || owner == g_startBody) return KeyNext(Key::Bind, now);
+            if (g_keyTaps >= 4) {
+                KeyCheck(false, "still split before the keyboard round");
+                return KeyNext(Key::Done, now);
+            }
+            if (!gs::InstantSelected()) {
+                if (dt < 0.4) return;
+                KeyWheel(1);
+                g_keyT = now;
+                return;
+            }
+            if (dt < 2.5 || !FreeForRT(dt)) return;
+            ++g_keyTaps;
+            KeyPress(VK_MBUTTON, 0.3, now);
+            logger::Info("SplitAimTest: key: split at the start (body {} not the first one {}): middle click to rejoin",
+                         owner, g_startBody);
+            g_keyT = now;
+            return;
+        case Key::Bind:
+            logger::Info("SplitAimTest: key: start, body {}, use gear bound to {:#x} (gear-use inputs {:#x})", owner,
+                         fixes::keybinds::GameplayInput(kCmdGearUse), gs::GearInputsPacked());
+            KeyCheck(fixes::keybinds::TestSetBinding(kCmdGearUse, 0, 1, kKeyG), "use gear bound to G (gameplay)");
+            return KeyNext(Key::BindCheck, now);
+        case Key::BindCheck:
+            if (dt < 1.2) return;
+            KeyCheck(gs::GearInputsPacked() == static_cast<unsigned>(kKeyG), "gear-use input read as G");
+            return KeyNext(Key::Select, now);
+        case Key::Select:
+            if (gs::InstantSelected() && FreeForRT(dt)) {
+                KeyCheck(true, "wheel stepped to Soul Splitter");
+                g_keySolo = owner;
+                KeyMark();
+                KeyPress(VK_MBUTTON, 0.3, now);
+                logger::Info("SplitAimTest: key: middle click (not the gear key now)");
+                return KeyNext(Key::Middle, now);
+            }
+            if (g_keyTaps >= 8) {
+                KeyCheck(false, "wheel never reached Soul Splitter (8 notches)");
+                return KeyNext(Key::Done, now);
+            }
+            if (dt < 0.4 * g_keyTaps) return;
+            ++g_keyTaps;
+            KeyWheel(1);
+            return;
+        case Key::Middle:
+            if (dt < 2.0) return;
+            if (g_keyTaps == 0) {
+                ++g_keyTaps;
+                KeyAfter("middle click");
+                KeyCheck(splits == g_keySplits0 && uses == g_keyClicks0, "middle click didn't use Soul Splitter");
+            }
+            if (!FreeForRT(dt - 2.0)) return;
+            KeyMark();
+            KeyPress(kKeyG, 0.3, now);
+            logger::Info("SplitAimTest: key: G (split)");
+            return KeyNext(Key::Split, now);
+        case Key::Split:
+            if (dt < 2.5) return;
+            KeyAfter("G");
+            KeyCheck(splits > g_keySplits0 && uses == g_keyClicks0 + 1, "G split");
+            return KeyNext(Key::RejoinWait, now);
+        case Key::RejoinWait:
+            if (!FreeForRT(dt)) return;
+            KeyMark();
+            KeyPress(kKeyG, 0.3, now);
+            logger::Info("SplitAimTest: key: G (rejoin)");
+            return KeyNext(Key::Rejoin, now);
+        case Key::Rejoin:
+            if (dt < 2.5) return;
+            KeyAfter("G");
+            KeyCheck(splits == g_keySplits0 && uses == g_keyClicks0 + 1 && owner == g_keySolo,
+                     "G rejoined (no new split, control back on the first body)");
+            gs::SetAnyGearKey(false);
+            return KeyNext(Key::OffWait, now);
+        case Key::OffWait:
+            if (!gs::InstantSelected() || !FreeForRT(dt)) {
+                if (dt > 5) {
+                    KeyCheck(false, "Soul Splitter not selected / free after the rejoin");
+                    gs::SetAnyGearKey(true);
+                    return KeyNext(Key::Restore, now);
+                }
+                return;
+            }
+            KeyMark();
+            KeyPress(kKeyG, 0.3, now);
+            logger::Info("SplitAimTest: key: G with the F2 switch off (before the fix)");
+            return KeyNext(Key::OffUse, now);
+        case Key::OffUse:
+            if (dt < 2.5) return;
+            KeyAfter("G, switch off");
+            logger::Info("SplitAimTest: key: switch off: G {} (before the fix: nothing)",
+                         splits > g_keySplits0 ? "split" : "did nothing");
+            KeyCheck(splits == g_keySplits0 && uses == g_keyClicks0, "switch off: G left to the game (no split)");
+            gs::SetAnyGearKey(true);
+            return KeyNext(Key::Restore, now);
+        case Key::Restore:
+            if (dt < 0.2) return;
+            if (g_keyTaps == 0) {
+                ++g_keyTaps;
+                KeyCheck(fixes::keybinds::TestSetBinding(kCmdGearUse, 0, 2, 0x16), "use gear bound to middle click again");
+                g_keyT = now;
+                return;
+            }
+            if (dt < 1.2) return;
+            KeyCheck(gs::GearInputsPacked() == static_cast<unsigned>(VK_MBUTTON), "gear-use input read as middle click");
+            KeyCheck(!gs::WheelLeftToGame(), "wheel switches gear (only the lock-on target switch on it)");
+            g_scrollUpKey = fixes::keybinds::ContextInput(kCmdScrollUp, 0);
+            KeyCheck(fixes::keybinds::TestSetBinding(kCmdScrollUp, 0, 2, 0x19), "the game's gear scroll bound to the wheel");
+            return KeyNext(Key::Wheel, now);
+        case Key::Wheel:
+            if (dt < 1.2) return;
+            if (g_keyTaps == 0) {
+                ++g_keyTaps;
+                KeyCheck(gs::WheelLeftToGame(), "wheel left to the game (its gear scroll is on it)");
+                if (g_scrollUpKey > 0 && !KeyIsMouse(g_scrollUpKey))
+                    fixes::keybinds::TestSetBinding(kCmdScrollUp, 0, 1, g_scrollUpKey);
+                else
+                    fixes::keybinds::TestSetBinding(kCmdScrollUp, 0, 1, VK_ADD);
+                g_keyT = now;
+                return;
+            }
+            KeyCheck(!gs::WheelLeftToGame(), "gear scroll back on its key: the wheel switches gear again");
+            if (!gs::InstantSelected()) {
+                KeyCheck(false, "Soul Splitter not selected for the middle-click round");
+                return KeyNext(Key::Done, now);
+            }
+            return KeyNext(Key::Split2, now);
+        case Key::Split2:
+            if (dt < 0.1) return;
+            if (g_keyTaps == 0) {
+                if (!FreeForRT(dt)) return;
+                ++g_keyTaps;
+                g_keySolo = owner;
+                KeyMark();
+                KeyPress(VK_MBUTTON, 0.3, now);
+                logger::Info("SplitAimTest: key: middle click (split)");
+                g_keyT = now;
+                return;
+            }
+            if (dt < 2.5) return;
+            KeyAfter("middle click");
+            KeyCheck(splits > g_keySplits0 && uses == g_keyClicks0 + 1, "middle click split");
+            return KeyNext(Key::Rejoin2Wait, now);
+        case Key::Rejoin2Wait:
+            if (!FreeForRT(dt)) return;
+            KeyMark();
+            KeyPress(VK_MBUTTON, 0.3, now);
+            logger::Info("SplitAimTest: key: middle click (rejoin)");
+            return KeyNext(Key::Rejoin2, now);
+        case Key::Rejoin2:
+            if (dt < 2.5) return;
+            KeyAfter("middle click");
+            KeyCheck(splits == g_keySplits0 && uses == g_keyClicks0 + 1 && owner == g_keySolo, "middle click rejoined");
+            return KeyNext(Key::Done, now);
+    }
+}
+
 std::string Summary() {
     std::string pad = g_pad == Pad::Off ? "" : std::format("; pad round {} ok, {} failed", g_padOk, g_padFail);
+    if (g_key != Key::Off) pad += std::format("; key round {} ok, {} failed", g_keyOk, g_keyFail);
     return std::format("{} check(s): {} ok, {} failed; aim key held back {}x, passed {}x; body switches while aiming {}; "
                        "carrying with the click to the game {}x{}",
                        g_checks, g_ok, g_failed, g_blocked, g_passed, g_bodySwitchesAiming, g_carryOk, pad);
@@ -236,7 +477,13 @@ std::string Summary() {
 
 void Finish() {
     if (g_pad != Pad::Off) PadSet(0, 0);
-    const char* v = g_failed || g_padFail ? "FAIL" : g_checks || g_padOk ? "PASS" : "SKIP";
+    if (g_key != Key::Off && g_key != Key::Done) {  // cut short: the gear key back on middle click, the switch on
+        if (g_keyUpT >= 0) KeySend(g_keyHeld, true);
+        fixes::keybinds::TestSetBinding(kCmdGearUse, 0, 2, 0x16);
+        if (g_key == Key::Wheel) fixes::keybinds::TestSetBinding(kCmdScrollUp, 0, 1, g_scrollUpKey > 0 ? g_scrollUpKey : VK_ADD);
+        gs::SetAnyGearKey(true);
+    }
+    const char* v = g_failed || g_padFail || g_keyFail ? "FAIL" : g_checks || g_padOk || g_keyOk ? "PASS" : "SKIP";
     logger::Info("SplitAimTest: RESULT {} {}", v, Summary());
     g_step = Step::Done;
 }
@@ -245,7 +492,7 @@ void OnTick() {
     double now = timing::Seconds();
     switch (g_step) {
         case Step::WaitGameplay:
-            if (g_pad != Pad::Off) {  // pad round: delay= counts gameplay outside menus and loads (menus don't restart it)
+            if (g_pad != Pad::Off || g_key != Key::Off) {  // pad / key round: delay= counts gameplay outside menus and loads (menus don't restart it)
                 double dt = g_lastT > 0 ? now - g_lastT : 0;
                 g_lastT = now;
                 if (fixes::framelimiter::Loading() || !fixes::gamestate::InGameplay() || dt > 1.0) return;
@@ -256,13 +503,17 @@ void OnTick() {
             }
             g_start = now;
             g_padT = now;
+            g_keyT = now;
             g_step = Step::Run;
             logger::Info("SplitAimTest: running for {:.0f} s: aim with a gear, select Soul Splitter / split, switch "
                          "bodies, use the gear key, press the aim key while the aim camera is up",
                          g_timeout);
             return;
         case Step::Run: {
-            if (now - g_start > g_timeout || g_checks >= kChecks || g_pad == Pad::Done) return Finish();
+            if (now - g_start > g_timeout || g_checks >= kChecks ||
+                ((g_pad != Pad::Off || g_key != Key::Off) && (g_pad == Pad::Off || g_pad == Pad::Done) &&
+                 (g_key == Key::Off || g_key == Key::Done)))
+                return Finish();
             if (!fixes::gamestate::InGameplay()) return;
             if (g_pad != Pad::Off) {
                 if (g_pad == Pad::OtherUse) {  // the move states the holdable gear's RT goes through
@@ -274,7 +525,12 @@ void OnTick() {
                 }
                 PadTick(now);
             }
+            if (g_key != Key::Off && (g_pad == Pad::Off || g_pad == Pad::Done)) {  // after the pad round
+                if (g_key == Key::Solo && g_pad == Pad::Done && g_keyT < g_padT) g_keyT = now;
+                KeyTick(now);
+            }
             void* body = gs::Owner();
+            if (!g_startBody) g_startBody = body;
             bool aiming = gun::AimingNow();
             bool instant = gs::InstantSelected();
             if (body != g_body) {
@@ -386,8 +642,9 @@ void Install(const std::wstring& gameDir) {
         if (std::atoi(s + 4) && plugged) g_pad = Pad::Wake;
         else if (std::atoi(s + 4)) logger::Info("SplitAimTest: pad=1 needs DS2Fix_padtest at launch: no pad round");
     }
+    if (const char* s = std::strstr(buf, "key="); s && std::atoi(s + 4)) g_key = Key::Solo;
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("SplitAimTest: probe on (delay {:.0f} s, timeout {:.0f} s{})", g_delay, g_timeout,
-                 g_pad != Pad::Off ? ", controller round" : "");
+    logger::Info("SplitAimTest: probe on (delay {:.0f} s, timeout {:.0f} s{}{})", g_delay, g_timeout,
+                 g_pad != Pad::Off ? ", controller round" : "", g_key != Key::Off ? ", keyboard round" : "");
 }
 }  // namespace splitaimtest

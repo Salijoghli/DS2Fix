@@ -17,6 +17,15 @@ int GameplayInput(int command);
 // if that is context 0, which applies everywhere). Contexts: 0 gameplay, 1 menus, 2 riding Despair, 3 constructs,
 // 4 swimming, 6 aiming / firing.
 int ContextInput(int command, int context);
+// All of them (up to max, in the map's order), into out; the count.
+int ContextInputs(int command, int context, int* out, int max);
+// The commands with a binding (device 1 keyboard VK / 2 mouse map code, e.g. 0x19 / 0x1A the wheel) in a context, up
+// to max, into out; the count, -1 if the input map isn't readable. Any thread.
+int CommandsOn(int device, int key, int context, int* out, int max);
+// Test probes only, game thread: replace a command's keys in one context as the Key Bindings screen does (the game's
+// SetBinding; device 1 keyboard with a VK code, 2 mouse with the map's code, e.g. 0x16 middle). Not saved to
+// controls.dcon by DS2Fix. False if the input map isn't readable.
+bool TestSetBinding(int command, int context, int device, int key);
 // Bit n set: the command has its own entry for input context n.
 unsigned BoundContexts(int command);
 }

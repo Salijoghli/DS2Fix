@@ -189,6 +189,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gearscroll::Install();
     fixes::menuscroll::Install(g_dir);
     fixes::keybinds::Install();
+    fixes::gearscroll::InstallInputFilters();  // after keybinds (keycombos' filters first)
     fixes::keymove::Install();
     fixes::gun::Install();
     fixes::navbar::Install(g_dir);  // after keybinds: reads its input map

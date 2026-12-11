@@ -28,8 +28,16 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Splitter, RT splits, RT rejoins, B (Switch Forms) between the souls, RT with Redemption / Deathgrip / Voidwalker as
   before; whether B (Switch Forms, Hold) switches souls after a pad split: holding B on the virtual pad didn't
   (2026-12-11). The probe's round was tightened after its only run (waits for a free state before RT; rejoin judged
-  by the body): rerun it once. Open: a keyboard player who bound the gear key to a key (not middle click) has the same gap. F2:
-  "Controller gear button: Soul Splitter".
+  by the body): rerun it once. F2: "Controller gear button: Soul Splitter".
+
+- [ ] **Soul Splitter and the wheel follow Key Bindings** (2026-12-11, 0.7 keyboard report: "this ability ignores the
+  bindings and uses the default scheme"; branch work/kbsplit): DS2Fix's Soul Splitter selection splits / rejoins on
+  whatever key or mouse button is bound to Use Gear (read live from the input map), and middle click no longer splits
+  when it isn't the Use Gear key; DS2Fix's wheel gear stepping leaves the wheel to the game when another game action
+  is bound to it. Soul Splitter prompt (E Switch Forms (Hold)) Auto by default again. Probe splitaimtest `key=1` passed
+  (2026-12-11 session A). Check in game: move Use Gear to a key, wheel to Soul Splitter, the key splits / rejoins,
+  middle click does what it is bound to; radial (Caps Lock) pick of Soul Splitter untested. F2: "Gear keys follow Key
+  Bindings".
 
 - [ ] **Chests from level 21 on** (2026-12-10, the user chose "chest bands" from the loot research; branch
   work/chestbands): Loot_ChestSmall / Medium / Large's 21-25 / 26-28 / 29-30 bands copy 1-9 / 10-16 / 17-20; the

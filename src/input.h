@@ -26,7 +26,7 @@ MouseInput TakeMouse();
 void MouseTotal(long& x, long& y);
 // Total mouse wheel movement since startup (120 per notch, positive = away from the user).
 long WheelTotal();
-// Filters run on every raw keyboard event before the game sees it (game window thread; up to 12, in the order they
+// Filters run on every raw keyboard event before the game sees it (game window thread; up to 16, in the order they
 // were added; releases also while the DS2Fix menu is open). A filter can remap the key, or hide it by setting VKey
 // to 0xFF (the game then doesn't see the event at all). The game reads RAWKEYBOARD.Message (key down / up) and VKey; a filter that turns a release into a press
 // must set Message too.
@@ -38,7 +38,7 @@ void AddPadFilter(void (*fn)(DWORD user, WORD& buttons));
 // were added; not while input is blocked): the whole pad (buttons, triggers, sticks), e.g. remapped buttons. The
 // button filters and the game then see what they leave. ReadPad (DS2Fix's own reads) is not filtered.
 void AddPadStateFilter(void (*fn)(DWORD user, XINPUT_GAMEPAD& pad));
-// Filters run on every raw mouse event before the game sees it (game window thread; up to 6, in the order they
+// Filters run on every raw mouse event before the game sees it (game window thread; up to 8, in the order they
 // were added; not while the DS2Fix menu is open). A filter may clear button flags to hide a press from the game.
 void AddMouseFilter(void (*fn)(RAWMOUSE& m));
 // True while one of the game's windows is the active (foreground) window, or in a test session (testinput.h: probes
