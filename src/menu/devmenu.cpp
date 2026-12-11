@@ -345,6 +345,10 @@ void Testing() {
     if (ImGui::Checkbox("Splitter: Deathgrip enemy targets win", &enemyWins)) fixes::gearscroll::SetEnemyWins(enemyWins);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Deathgrip under Soul Splitter and an enemy in its reach: middle click Deathgrips");
+    bool padSplit = fixes::gearscroll::PadSplitter();
+    if (ImGui::Checkbox("Controller gear button: Soul Splitter", &padSplit)) fixes::gearscroll::SetPadSplitter(padSplit);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: Soul Splitter selected (D-pad), RT splits / rejoins as middle click does; off: RT goes to the game");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();

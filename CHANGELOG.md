@@ -12,6 +12,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### Fixes
+- **Soul Splitter on the controller**: with Soul Splitter selected (D-pad), **RT** now splits, and pressed again
+  rejoins, as middle click does with the mouse. Before, RT did nothing there, so a controller could never split from
+  the gear selection. As with middle click, a carried object, a Deathgrip target in reach or an aim already up still
+  get RT; with any other gear selected RT works as before.
+
 ## v0.7.1 (2026-12-10)
 
 ### New
