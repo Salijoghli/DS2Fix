@@ -18,7 +18,7 @@
 # base with origin/test/v05); unit tests always; docs only = unit only; a shared file (dllmain, limiter, menus, d3d9
 # hook, startup) = the full run. --dry-run prints the plan (probes and why, flag files, timeline) and stops.
 # --dll: the build to test (default: this checkout's build/dinput8.dll). --wait: wait for a running game to close
-# instead of refusing.
+# instead of refusing (also for a gamelock another owner holds; the run takes the lock as DS2_LOCK_TAG or regress-<pid>).
 # Time limit per probe: twice its measured duration (at least 30 s); no new line from it for 3 min = stuck. A stuck
 # probe is a FAIL (STUCK, with its last line) and the run goes on.
 # Prints one table of every check and writes it to <work>/regress.txt. Exit code: 0 all PASS, 1 any FAIL (or a check
@@ -413,6 +413,8 @@ def run(args, timeout=None, env=None):
 
 
 def unit():
+    rc, out = run([PY, '-I', os.path.join(SESSION, 'test_lock.py')], timeout=120)
+    row('Unit tests (gamelock)', 'unit', 'PASS' if rc == 0 else 'FAIL', out.strip().splitlines()[-1][:120] if out.strip() else '')
     exe = os.path.join(REPO, 'build', 'ds2fix_tests.exe')
     if not os.path.exists(exe):
         row('Unit tests (doctest)', 'unit', 'FAIL', 'build/ds2fix_tests.exe missing: run build.bat')
@@ -442,6 +444,28 @@ def game(args, parts):
     sys.path.insert(0, SESSION)
     import drv  # noqa: E402  (reads DS2_WORK at import)
 
+    # The gamelock before anything touches the game folder (the dll install): the caller's (DS2_LOCK_TAG), else
+    # regress-<pid> held by this process for the whole run; start.py inherits the tag.
+    tag = drv.lock_tag() or 'regress-%d' % os.getpid()
+    took = drv.lock_status(tag)[0] == 'free'
+    while True:
+        ok, line = drv.take_lock(tag, pid=None if drv.lock_tag() else os.getpid())
+        if ok:
+            break
+        if '--wait' not in args:
+            print('REFUSED: %s (or --wait)' % line)
+            return 3
+        print('waiting: %s' % line, flush=True)
+        time.sleep(60)
+    os.environ['DS2_LOCK_TAG'] = tag
+    try:
+        return game_locked(args, parts, work, drv)
+    finally:
+        if took:
+            print(drv.release_lock(tag)[1])
+
+
+def game_locked(args, parts, work, drv):
     if drv.running():
         if '--wait' not in args:
             print('Darksiders2.exe is running: close it first (or --wait)')

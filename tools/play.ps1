@@ -27,6 +27,9 @@
   test session only (a probe flag file DS2Fix_<name>test at launch): 'launch' writes a plain DS2Fix_devtest (god=1)
   when there is none and deletes it once the game is up.
 
+  'launch' takes the gamelock (tools\session\lock.py) for DS2_LOCK_TAG, else as play-<PID> until 'close'; it fails
+  while another owner holds the lock or build\session\NO_LAUNCH exists.
+
   Exit codes: 0 ok, 1 a step failed, 3 game already running when 'launch' was requested with -RequireFresh.
 
 .EXAMPLE
@@ -160,6 +163,18 @@ foreach ($raw in $Steps -split ';') {
                     Set-Content -LiteralPath $tempFlag -Value 'god=1' -Encoding ascii
                     Write-Host 'no probe flag file: wrote DS2Fix_devtest (god=1) for the test input layer'
                 }
+                # The gamelock (tools/session/lock.py): the caller's tag (DS2_LOCK_TAG, e.g. gfxtest.ps1's), else
+                # play-<PID>, held until the 'close' step. Refused: another owner holds it, or NO_LAUNCH exists.
+                $lockTag = if ($env:DS2_LOCK_TAG) { $env:DS2_LOCK_TAG } else { "play-$PID" }
+                $lockArgs = @('-I', (Join-Path $PSScriptRoot 'session\lock.py'), 'take', $lockTag, '--launch')
+                if (-not $env:DS2_LOCK_TAG) { $lockArgs += @('--pid', "$PID") }
+                $lockOut = & python @lockArgs
+                if ($LASTEXITCODE -ne 0) {
+                    if ($tempFlag) { Remove-Item -LiteralPath $tempFlag -ErrorAction SilentlyContinue }
+                    throw "launch refused: $lockOut"
+                }
+                Write-Host $lockOut
+                if (-not $env:DS2_LOCK_TAG) { $script:ownLock = $lockTag }
                 $launchTime = Get-Date
                 Start-Process 'steam://rungameid/388410'
                 $deadline = $launchTime.AddSeconds(240)  # Steam can take minutes to start the game (2026-12-10: 3 min)
@@ -251,6 +266,10 @@ foreach ($raw in $Steps -split ';') {
                 if ($p) {
                     [void]$p.CloseMainWindow()
                     if (-not $p.WaitForExit(10000)) { Stop-Process -Id $p.Id -Force; Write-Host 'killed' }
+                }
+                if ($script:ownLock) {
+                    & python -I (Join-Path $PSScriptRoot 'session\lock.py') release $script:ownLock | Out-Host
+                    $script:ownLock = $null
                 }
             }
             default { throw "unknown step '$step'" }

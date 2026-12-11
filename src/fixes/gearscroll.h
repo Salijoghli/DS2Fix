@@ -46,12 +46,15 @@ bool CarryWins();
 void SetCarryWins(bool on);
 // Deathgrip enemy targets win (F2 Dev > Testing, on by default): with Deathgrip the gear under Soul Splitter and a
 // creature in its target record, the middle click / gear key go to the game (Deathgrip) instead of Soul Splitter.
+// Not while split: then the press rejoins (splitterclicklogic.h EnemyTarget).
 bool EnemyWins();
 void SetEnemyWins(bool on);
 // Probe: Death carries something (as of the last frame with Soul Splitter selected), and who gets the middle click
 // (splitterclick::Pass).
 bool Carrying();
 int ClickPass();
+// Probe: Death is split by Soul Splitter (the player data's split flag, as of the last frame with Soul Splitter selected).
+bool SplitNow();
 // Probe: middle clicks that used Soul Splitter so far; the gear owner's current move state and its desc.
 unsigned SplitterClicks();
 bool MoveState(void** state, void** desc);  // DS2Fix has instant gear (Soul Splitter) selected for middle click

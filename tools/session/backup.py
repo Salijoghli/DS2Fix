@@ -8,6 +8,8 @@
 #               %LOCALAPPDATA%\Darksiders2 (options.dopt, controls), Documents\My Games\Darksiders2\DS2Fix backups
 #   manifest.json  SHA-256 of every file above, dinput8.dll and DS2Fix_crash.dmp (checked, not restored), the game
 #               folder's file list, the Desktop's *.zip list
+# The gamelock: with DS2_LOCK_TAG set, takes it for that tag (re-entrant); refuses while another owner holds it (it
+# would back up their session's state). Without a tag a free lock stays free (drv.launch takes it).
 # Refuses while Darksiders2.exe runs, and when the work dir already has a backup (restore.py puts it back after each
 # launch; a second backup would capture the session's own changes).
 import datetime
@@ -73,6 +75,14 @@ def game_files():
 def main():
     if drv.running():
         sys.exit('GAME RUNNING: close it first (never back up or restore while it runs)')
+    tag = drv.lock_tag()
+    state, _, line = drv.lock_status(tag)
+    if state == 'free' and tag:
+        ok, line = drv.take_lock(tag)
+        state = 'mine' if ok else 'held'
+    if state not in ('free', 'mine'):
+        sys.exit('REFUSED: %s. Wait for it (lock.py take <tag> --wait), or set DS2_LOCK_TAG to your tag.' % line)
+    print(line)
     work = os.environ.get('DS2_WORK')
     if not work:
         base = os.path.join(drv.REPO, 'build', 'session', 'session-' + datetime.date.today().isoformat())

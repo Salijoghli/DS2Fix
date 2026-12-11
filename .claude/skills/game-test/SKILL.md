@@ -51,8 +51,8 @@ probe in the regression launch only for what code can't reach, and a row in docs
 ## Before launching
 
 1. **Build**: `cmd //c build.bat > build/tmp/build.log 2>&1` (from the repo root) must end with `PASSED`.
-2. **Is the game running?** `tasklist | grep -i darksiders`. With the gamelock dir present it is another agent's
-   session: wait for the lock. Without it, the user is playing: don't install, don't launch, don't kill it. Ask them
+2. **Is the game running?** `tasklist | grep -i darksiders`. With the gamelock held (`lock.py status`) it is another
+   agent's session: wait for the lock. Without it, the user is playing: don't install, don't launch, don't kill it. Ask them
    to close it.
 3. **Install**: `cp build/dinput8.dll "/d/steam/steamapps/common/Darksiders II Deathinitive Edition/"`.
    Never overwrite the user's `DS2Fix.ini`; add a new section to it only when a new feature needs one.
@@ -61,9 +61,17 @@ probe in the regression launch only for what code can't reach, and a row in docs
 
 ## Rules learned the hard way (2026-11/12)
 
-- **Several agents, one game: the lock.** Before a launch AND before a build: `mkdir <repo>/build/session/gamelock`
-  (fails = another agent holds it: wait with a background wait, retry every 60 s, never a tight loop); `rmdir` it
-  after restore. A running Darksiders2.exe with the lock held is another agent's session, not the user's.
+- **Several agents, one game: the lock, with an owner.** Before a launch AND before a build take the gamelock with
+  your own tag (e.g. `ag-<topic>`), never a raw `mkdir`: `python -I tools/session/lock.py take <tag>` (exit 1 = another
+  owner holds it, printed: wait in the background with `take <tag> --wait 1800`, never a tight loop). Build:
+  `python -I tools/session/lock.py take <tag> && cmd //c "<wt>/build.bat" > build/tmp/build.log 2>&1; python -I
+  tools/session/lock.py release <tag>`. Session: put `DS2_LOCK_TAG=<tag>` before every session command
+  (`DS2_LOCK_TAG=<tag> python -I tools/session/start.py A`; backup.py takes it too); `drv.launch` refuses (exit 6) a
+  lock another owner holds, or one held while no tag is given. Release after restore: `lock.py release <tag>`.
+  `lock.py status` shows the owner (tag, PID, since, worktree); a lock whose owner process is gone for 20+ min shows
+  STALE: break it on purpose with `lock.py break` (logged), never by deleting the folder. A running Darksiders2.exe
+  with the lock held is another agent's session, not the user's. regress.py and gfxtest.ps1 take the lock themselves
+  (or use DS2_LOCK_TAG when you hold it).
 - **The user may play in your game.** They sometimes pick up the game a test session launched (2026-12-09). A report
   they export there stays on the Desktop (restore.py prints `USER EXPORT ... kept`, copies it to the work dir): say
   so in your report, it is a user report to read. Nothing they do there is saved (save guard).

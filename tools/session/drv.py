@@ -448,30 +448,46 @@ def probe_flags():
 
 CANCEL_FLAG = 'DS2Fix_cancelledlaunch'  # DS2Fix quits at startup while this is under 5 minutes old (dllmain.cpp)
 
-# One session dir for every checkout: worktrees (DS2Fix-wt-<name>) share the main checkout's build/session.
-_MAIN = REPO if not os.path.basename(REPO).startswith('DS2Fix-wt-') else os.path.join(os.path.dirname(REPO), 'DS2Fix')
-SESSION_DIR = os.path.join(_MAIN, 'build', 'session')
-GAMELOCK = os.path.join(SESSION_DIR, 'gamelock')  # one game session at a time (agents, regress, MCP)
+# The gamelock (one game session or build at a time; lock.py): every checkout uses the main checkout's
+# build/session/gamelock, with an owner file naming who holds it.
+from lock import GAMELOCK, SESSION_DIR, lock_status, release_lock, take_lock  # noqa: E402,F401
 # The user said "stop testing": while this file exists no launch happens, whoever asks (2026-12-11: messages to agents
 # came too late and two test games still started).
 NO_LAUNCH = os.path.join(SESSION_DIR, 'NO_LAUNCH')
 
 
-def launch(until=r'Menu: ready', timeout=240):
+def lock_tag():
+    """The caller's lock tag: DS2_LOCK_TAG (set it on every session command, e.g. DS2_LOCK_TAG=ag-x start.py A)."""
+    return os.environ.get('DS2_LOCK_TAG') or None
+
+
+def launch(until=r'Menu: ready', timeout=240, tag=None):
     """Starts the game through Steam (in the background: it opens without the focus, behind the other windows) and
-    waits until the fresh log matches `until`. Exit codes as launch.py (5: refused, NO_LAUNCH)."""
+    waits until the fresh log matches `until`. Exit codes as launch.py (5: refused, NO_LAUNCH; 6: refused, the gamelock
+    is another owner's). tag: the caller's lock tag (default DS2_LOCK_TAG). A free lock is taken for it (or for
+    'launch-<work dir>' without a tag: release it with lock.py release after restore); a lock held by anyone else,
+    or held while the caller names no tag, refuses (2026-12-11 03:22: a second agent's launch went ahead while
+    another agent held the lock)."""
     if os.path.exists(NO_LAUNCH):
         note('launch: REFUSED: %s exists (the user stopped game tests)' % NO_LAUNCH)
         return 5
+    tag = tag or lock_tag()
+    state, _, line = lock_status(tag)
+    if state == 'free':
+        tag = tag or 'launch-' + os.path.basename(os.path.normpath(B))
+        ok, line = take_lock(tag)
+        if not ok:
+            note('launch: REFUSED: %s' % line)
+            return 6
+        note('launch: took the gamelock as %r; release it after restore: python -I tools/session/lock.py release %s'
+             % (tag, tag))
+    elif state != 'mine':
+        note('launch: REFUSED: %s%s' % (line, '' if tag else ' (no DS2_LOCK_TAG given: set it to the tag you took '
+                                                               'the lock with)'))
+        return 6
     if running():
         note('launch: the game is already running')
         return 3
-    if not os.path.isdir(GAMELOCK):  # callers take the lock first; a caller that didn't gets it here
-        try:
-            os.mkdir(GAMELOCK)
-            note('launch: took the gamelock (the caller had not); rmdir it after the session')
-        except OSError:
-            pass
     cap_fps()
     temp_flag = None
     if not probe_flags():  # the test input layer needs a test session: a plain dev toolkit file, gone once started

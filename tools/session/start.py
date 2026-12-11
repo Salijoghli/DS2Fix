@@ -3,8 +3,10 @@
 #   plain "god=1" one is written; "listen=1" is added (dev.py's commands mid-session). Then: watcher (watch.py <tag>) in the background, launch through Steam, wait for
 #   "Menu: ready", tap into the world (stop at the title menu with --menu, e.g. for modmenutest -Attach -Title),
 #   screenshot <tag>_inworld, print the key log lines. The game keeps running: drive it, then close.py, restore.py.
+# The gamelock: set DS2_LOCK_TAG to the tag you took it with (lock.py take <tag>); launch refuses (exit 6) a lock held
+# by another owner, or held while no tag is given; a free lock is taken (release it after restore: lock.py release).
 # Exit codes: 0 ok, 1 game already running or launch timeout, 2 no game (Cloud Conflict dialog?), 4 crash, 5 never got
-# into the world.
+# into the world or NO_LAUNCH, 6 the gamelock is another owner's.
 import os
 import re
 import subprocess
