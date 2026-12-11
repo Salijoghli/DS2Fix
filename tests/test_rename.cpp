@@ -100,7 +100,7 @@ TEST_CASE("rename: the greyed Upgrade row on a maxed weapon becomes Change Name,
     CHECK(UpgradeFailRow(true, 30, 30, false) == UpgradeRow::Rename);
     CHECK(UpgradeFailRow(true, 30, 30, true) == UpgradeRow::Remove);
     CHECK(UpgradeFailRow(true, 31, 30, true) == UpgradeRow::Remove);       // past the cap
-    CHECK(UpgradeFailRow(true, 30, 30, true, false) == UpgradeRow::Keep);  // F2 switch off: the game's row
+    CHECK(UpgradeFailRow(true, 30, 30, true, false) == UpgradeRow::Keep);  // hide off: the game's row
     CHECK(UpgradeFailRow(true, 30, 30, false, false) == UpgradeRow::Rename);
     // Not a maxed possessed weapon (or unreadable): the game's row stays.
     CHECK(UpgradeFailRow(true, 29, 30, true) == UpgradeRow::Keep);

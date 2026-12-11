@@ -7,10 +7,6 @@
 namespace fixes::foundry {
 void Install();
 
-// F2 Dev > Testing switch (session only, on by default) for the third stone until it is confirmed in game.
-bool ThirdStoneFix();
-void SetThirdStoneFix(bool on);
-
 // ---- For the in-game check (src/foundrytest.cpp). Game thread.
 // The wait before asking Karn again (seconds; -1 = the fix's own 30 s).
 void SetTestGrace(double seconds);

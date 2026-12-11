@@ -14,10 +14,8 @@
 //
 // Fix: hooks on splitApart (patches::kSplitApart), the store (patches::kStorePlayerData) and a mid hook in the store's
 // body (patches::kStoreGiltAdd). smallfix::SplitStoreDefer (unit tested) decides:
-//   F2 "Soul Splitter: Death's data stored after the split" (on): no store inside the split; if no store came by the
-//     frame after, one catch-up store runs then.
-//   F2 "Soul Splitter: Death's data stored once per split" (on, used when the first is off): the first store of the
-//     split runs, a second store of the same body is skipped.
+//   no store inside the split; if no store came by the frame after, one catch-up store runs then (always on since
+//     2026-12-12, confirmed in play; the logic's "once per split" mode is kept for the unit tests only).
 // The store's one effect that is not a copy: the gilt of pickups still flying to Death (MonsterFlySplineManager list,
 // patches::kStoreFlyList) is added to the player's gilt. A skipped store's add is replayed at once (the same sum, read
 // the same way), and the catch-up store's own add is held back, so gilt changes exactly as with the game's stores.
@@ -49,7 +47,6 @@ constexpr int kGilt = 0x30;         // player data: gilt (cheats::PlayerDataObje
 SafetyHookInline g_splitHook;
 SafetyHookInline g_storeHook;
 SafetyHookMid g_addHook;
-std::atomic<bool> g_once{true}, g_defer{true};
 smallfix::SplitStoreDefer g_state;  // game thread only
 bool g_holdAdd = false;             // the catch-up store's gilt add is held back
 uintptr_t g_flyClass = 0, g_flyLookup = 0;
@@ -133,9 +130,8 @@ uintptr_t __fastcall SplitApartDetour(void* splitter, void* where) {
         ++g_splits;
         if (g_splits <= 5 || g_splits % 50 == 0 || testinput::Active()) {  // every split in a test session
             QueryPerformanceFrequency(&fq);
-            logger::Info("SplitStore: split #{} took {:.1f} ms (Death's data stored {})", g_splits,
-                         1000.0 * (q1.QuadPart - q0.QuadPart) / fq.QuadPart,
-                         g_defer.load() ? "after the split" : g_once.load() ? "once" : "per soul, as the game");
+            logger::Info("SplitStore: split #{} took {:.1f} ms (Death's data stored after the split)", g_splits,
+                         1000.0 * (q1.QuadPart - q0.QuadPart) / fq.QuadPart);
         }
     }
     return r;
@@ -143,8 +139,7 @@ uintptr_t __fastcall SplitApartDetour(void* splitter, void* where) {
 
 uintptr_t __fastcall StoreDetour(void* body) {
     if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return g_storeHook.call<uintptr_t>(body);
-    if (!g_state.Skip(body, g_defer.load(std::memory_order_relaxed), g_once.load(std::memory_order_relaxed)))
-        return g_storeHook.call<uintptr_t>(body);
+    if (!g_state.Skip(body, /*deferAll=*/true, /*once=*/true)) return g_storeHook.call<uintptr_t>(body);
     int pickups = ReplayGilt(body);
     int n = g_skipped.fetch_add(1) + 1;
     if (n <= 3 || n % 100 == 0)
@@ -181,17 +176,6 @@ void OnTick() {
         logger::Info("SplitStore: no store of the game's after the split: Death's data stored a frame later ({}x)", n);
 }
 }  // namespace
-
-bool Enabled() { return g_once.load(std::memory_order_relaxed); }
-void SetEnabled(bool on) {
-    g_once.store(on, std::memory_order_relaxed);
-    logger::Info("SplitStore: Death's data stored once per split {}", on ? "on" : "off (the game's: once per soul)");
-}
-bool DeferEnabled() { return g_defer.load(std::memory_order_relaxed); }
-void SetDeferEnabled(bool on) {
-    g_defer.store(on, std::memory_order_relaxed);
-    logger::Info("SplitStore: Death's data stored after the split {}", on ? "on" : "off");
-}
 
 int Splits() { return g_splits; }
 

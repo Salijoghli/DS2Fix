@@ -75,7 +75,6 @@ constexpr const char* kBlockers[] = {"_root.m_PageMC.m_ItemSelection", "_root.m_
                                      "_root.m_PageMC.m_Stats", "_root.m_PageMC.ds2HeaderBg"};
 
 SafetyHookInline g_updateHook;
-std::atomic<bool> g_enabled{true};
 std::atomic<bool> g_headroom{true};
 bool g_cameraLayout = false;  // the update writes the eye / target where Frame expects them
 std::atomic<DWORD> g_gameThread{0};
@@ -91,7 +90,7 @@ T& Field(void* p, int off) {
     return *reinterpret_cast<T*>(static_cast<char*>(p) + off);
 }
 
-bool Active() { return g_enabled.load(std::memory_order_relaxed) && itemhelp::InventoryOpen() && !input::Blocked(); }
+bool Active() { return itemhelp::InventoryOpen() && !input::Blocked(); }
 
 bool Visible(void* root, const char* clip) {
     double v = 0;
@@ -227,8 +226,6 @@ void __fastcall UpdateDetour(void* doll, float dt) {
 bool BytesAt(uintptr_t at, const char* bytes, size_t n) { return std::memcmp(reinterpret_cast<const void*>(at), bytes, n) == 0; }
 }  // namespace
 
-bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
-void SetEnabled(bool on) { g_enabled.store(on, std::memory_order_relaxed); }
 bool Headroom() { return g_headroom.load(std::memory_order_relaxed); }
 void SetHeadroom(bool on) { g_headroom.store(on, std::memory_order_relaxed); }
 

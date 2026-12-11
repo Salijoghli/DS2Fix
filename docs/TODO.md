@@ -11,18 +11,6 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   (docs/development.md "Cut weapons in chests"). Equipped and swung in hand: done (all five). Open: a fight with an enemy that
   really spawns (boss=gharn/skip didn't start Gharn) and damage numbers landing; then the user opens a few chests at 17-30 with
   the option on. Option `[Loot] CutWeapons` (no F2 switch).
-- [ ] **Camera editor without the pause menu** (2026-12-11, branch work/camedopen): from the Mod Settings page the
-  menus close by their own Back (no Esc presses) and the pause menu that comes back is hidden. Run 3 (camedtest PASS): the
-  Esc way 22 visible pause list frames; direct from the page, F2 over the page and F2 over the pause menu 0 visible
-  (15 / 15 / 6 list draws), 0 Esc, the same end state as the Esc way (window, pause, input block, cursor). Then the user tries
-  it. F2: "Camera editor: no pause menu on the way".
-- [ ] **Appearance... without the pause menu** (2026-12-11, branch work/appearopen; approved by the user): the camera
-  editor's direct closing, now shared (menu/menuclose.h), also for "Appearance...". Run 1 (camedtest with the Appearance
-  hand-offs): the Esc way 23 visible pause list frames; direct from the page, F2 over the pause menu and F2 over the
-  page 0 visible (15 / 6 / 13 list draws), 0 Esc, the page / list closed by their own Back, the inventory with the
-  catalog open by itself, the same state as the Esc way apart from the window name's case (the game's own naming;
-  the test now compares without case, not rerun); camera editor hand-offs unchanged (0 visible). Then the user
-  tries it. F2: "Appearance: no pause menu on the way".
 - [ ] **Easier jump off poles** (2026-12-11, branch work/polejump; approved by the user after the RN02a swing passes):
   on a pole, Jump alone jumps off backwards (fed stick away from the pole), stick away + Jump jumps off instead of
   climbing; other stick + Jump moves and stick-only climbing as in the game. Check in game: RN02a pillars 1 / 2 with
@@ -148,10 +136,6 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Log: `Captions: HUD text in $MenuFontMedium ... arrows drawn / not in the font`, `Captions: action '<id>' (move
   state ..., attack type N) of <creature> -> <caption>` once per distinct action: read it after the fights and fix
   `captionlogic::ClassifyAction` words for actions that got the wrong line or none.
-- [ ] **Possessed names in red** (2026-12-09, user; branch work/itemtags): possessed weapons' names in every item list
-  use the possessed red (0xff3f3f = the game's ItemEdgeRarityColors[5], the outline of the item on the ground) instead
-  of the name table's cream gold (0xffe2a0, legendary 0xede27c). F2: "Items: possessed names in red". Checked by agent
-  in game (inventory header, sacrifice list header); the pickup popup keeps the game's colour. For the user: the look.
 - [ ] **Rarity and level in item names** (2026-12-09, branch work/itemtags; enabled, `[ItemPanel] RarityName` on by
   default, `LevelMarker` off): checked by agent in game (inventory every rarity, all four on/off combinations, level 40
   talismans "level too high", longest names shrunk to fit, 150 % text size, renamed possessed weapon, sacrifice screen).
@@ -163,17 +147,6 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   NG+ save does the rest). F2: "New Game Plus again". Check: finish an NG+ run (or use the recipe in
   docs/test-recipes.md): the pop-up comes, Yes -> title shows Continue Game+, Continue asks the difficulty and starts
   the new run at your level with your gear. One NG+ step only (no higher tier).
-- [ ] **Turn Death in the inventory** (2026-12-08, Reddit wish; branch work/dollrotate): drag with the left button
-  on Death, or right stick left / right (`dollrotate.cpp`). F2: "Inventory: turn Death". Check: open the inventory;
-  log `DollRotate: inventory doll ...` once (note its values for the horns item); press on Death's chest and drag
-  right / left: he turns with the pointer (across the picture = one turn), release stops; a press on an item tile, the
-  scroll bar, the stats panel, a category button or a prompt works as before and never turns him; dragging from a
-  tile across Death does nothing; with the item popup open no drag; right stick left / right turns him, up / down
-  still moves the grid; close and reopen: he faces front. Direction: drag right should turn his front to the right
-  (if it feels reversed, flip the sign in DragYaw / StickYaw). 2026-12-08: first test FAIL (no visible turn: the game's
-  yaw is in degrees, DS2Fix added radians); fixed on work/dollrotate2 and checked by agent in game (drag right / left
-  turns him, release holds, reopen faces front, refusals as before). Open for the user: the feel (speed, direction)
-  and the right stick (the session can't drive a pad).
 - [ ] **No AO stutter every 10 s; listener timing** (2026-12-08, branch work/perf; docs/development.md, Performance):
   the ambient occlusion depth check no longer waits for the GPU; the long frame line names the slowest DS2Fix listener
   and the Perf / long frame lines count DS2Fix's HUD work. Check (objective, in one session): AO 100 %, 3 minutes
@@ -276,8 +249,6 @@ Built for v0.6.1 (CHANGELOG.md):
   height/side offset".
 - [ ] **Abyssal Forge balls** (#42, #43): `DS2Fix_balltest` "stuck=1" passes; does a put-back ball roll again (recipe
   "Abyssal Forge balls"). F2: "Ball: Shadow Helm bridge", "Ball: Abyssal Forge stuck balls".
-- [ ] **Foundry third heartstone** (#38): `DS2Fix_foundrytest` on a Foundry save with Karn (recipe). F2: "Foundry:
-  third heartstone".
 - [ ] **Phasewalker after Lilith** (#48): `DS2Fix_gearswaptest` (recipe); a save before her scene for the real check.
   F2: "Gear refresh after a story swap".
 - [ ] **Scene skips**: Esc / Start that skip a scene don't open the pause menu; no slow scripted walk after a skip
@@ -412,12 +383,6 @@ Open decisions:
   against the table) and one `--changed` run of a single probe (renametest at delay=12 right after the goto). Later,
   if wanted: a start signal the probes read mid-session (C++ in every probe) so each starts on the previous RESULT
   instead of on a computed delay.
-
-- [ ] **Hide Upgrade on a fully upgraded possessed weapon** (2026-12-09, user; built on work/uibatch 2026-12-10): a
-  named weapon at its cap loses the greyed Upgrade row (taken out of the popup array before the list gets it, so the
-  popup is one row shorter; appearancemenu's rows get the slot). renametest checks it (no Change Name, no greyed
-  Upgrade, one row less, Cancel last; SHOT named-popup: the popup drawn with its two rows, regress 2026-12-10). Check in game: the popup of a
-  named maxed weapon. F2: "Rename: no greyed Upgrade on a named maxed weapon".
 
 ### Release 0.7.0 (released 2026-12-08)
 - [x] Weapon renaming merged and checked in game; the captions redesign is merged but stays disabled (in-game test later).
@@ -647,7 +612,7 @@ Open decisions:
 - [x] **Soul Splitter split frame** (closed 2026-12-12, the user: "soul splitter is enough, its fine as it is": 20.2-20.4 ms per split in play, from ~40) (2026-12-08, work/splitread): read in full (docs/development.md Performance, item
   2): each split builds both souls anew; per soul Death's inventory is deep-copied onto it, and binding it to the
   world copied Death's inventory, quests and gifts into the game's player record, twice per split. Done: that record
-  copy once per split (F2 Testing "Soul Splitter: Death's data stored once per split"): 40 -> 35 ms per split. Check
+  copy once per split (once per split, later replaced by the store after the split; switch removed 2026-12-12): 40 -> 35 ms per split. Check
   in game: split, plates, rejoin, a map load / save after splits feel and work as before. Checked and dropped
   (work/soulinv, docs/development.md): a partial inventory copy for the souls (the menu works while split and an equip
   there is passed on to the souls by finding the item in their inventories: they need every item), keeping the souls
@@ -655,8 +620,8 @@ Open decisions:
   Smoother split (2026-12-09, work/splitsmooth; every option measured, table in docs/development.md Performance item 2;
   33 ms of game work per split now: record store 8, inventory clones 10.6, inventory add 7.3, bodies ~6.5):
   - [x] Record store: done (2026-12-09): no store inside the split, a catch-up a frame later only if the game's own
-    store after the split doesn't come, skipped stores' in-flight gilt replayed (F2 "Soul Splitter: Death's data
-    stored after the split"): 32.8-33.5 -> 24.9-27.0 ms per split. Check in game: split / rejoin / plates, the
+    store after the split doesn't come, skipped stores' in-flight gilt replayed (confirmed by the user 2026-12-12,
+    "soul splitter feel smoother now"; switch removed 2026-12-12): 32.8-33.5 -> 24.9-27.0 ms per split. Check in game: split / rejoin / plates, the
     character menu while split, a map load and a save after splits; gilt from pickups in flight at a split.
   - [ ] Prebuilt inventory clones for the souls (-13.4 ms measured): not built (2026-12-09). No change signal covers
     every change to Death's inventory (container add / remove catch pickups, drops, buying, selling, sacrifice and quest
@@ -671,7 +636,7 @@ Open decisions:
     caught every change seen (3 per-frame gear fields masked), but its completeness is not proven. Not built; next
     step only if wanted: an exact read set and a clean two-clone compare first.
   - [x] Interned-string table: done (2026-12-11, work/splitperf): rebuilt with more buckets under its own lock
-    (8.8 -> 1.2 nodes per lookup), F2 Testing "Interned-string table: more buckets": split median 22.2 -> 20.4 ms.
+    (8.8 -> 1.2 nodes per lookup), confirmed by the user 2026-12-12 (switch removed 2026-12-12): split median 22.2 -> 20.4 ms.
     Check in game: split / rejoin / plates, the character menu while split, map loads and saves; any hitch at the
     one-time rebuild (1-4 ms) or after it.
   - Dropped (measured or read): soul 2's copy a frame later (it holds the wrong weapon), lazy copy, shared items,
@@ -759,6 +724,41 @@ Open decisions:
 - [ ] Single reports needing a save or dump (#83, #85-#91, #95): Abyssal Gauntlets lost, Interdiction not on the wheel,
   "Other Campaigns" crash, Redemption with a middle-mouse binding on the horse, wrath potions with Black Death scythes,
   Judicator's Tomb lantern, Ivory Citadel portal device, Russian VO clipped, Steam Controller trackpads.
+
+### F2 switches removed 2026-12-12 (the user's decision; behaviour always on)
+- [x] **Camera editor without the pause menu** (2026-12-11, branch work/camedopen): from the Mod Settings page the
+  menus close by their own Back (no Esc presses) and the pause menu that comes back is hidden. Run 3 (camedtest PASS): the
+  Esc way 22 visible pause list frames; direct from the page, F2 over the page and F2 over the pause menu 0 visible
+  (15 / 15 / 6 list draws), 0 Esc, the same end state as the Esc way (window, pause, input block, cursor). Then the user tries
+  it. Confirmed by the user ("works fine", 2026-12-12); switch removed 2026-12-12.
+- [x] **Appearance... without the pause menu** (2026-12-11, branch work/appearopen; approved by the user): the camera
+  editor's direct closing, now shared (menu/menuclose.h), also for "Appearance...". Run 1 (camedtest with the Appearance
+  hand-offs): the Esc way 23 visible pause list frames; direct from the page, F2 over the pause menu and F2 over the
+  page 0 visible (15 / 6 / 13 list draws), 0 Esc, the page / list closed by their own Back, the inventory with the
+  catalog open by itself, the same state as the Esc way apart from the window name's case (the game's own naming;
+  the test now compares without case, not rerun); camera editor hand-offs unchanged (0 visible). Then the user
+  tries it. Confirmed by the user ("works fine", 2026-12-12); switch removed 2026-12-12.
+- [x] **Possessed names in red** (2026-12-09, user; branch work/itemtags): possessed weapons' names in every item list
+  use the possessed red (0xff3f3f = the game's ItemEdgeRarityColors[5], the outline of the item on the ground) instead
+  of the name table's cream gold (0xffe2a0, legendary 0xede27c). Kept by the user (2026-12-12); switch removed 2026-12-12, always on. Checked by agent
+  in game (inventory header, sacrifice list header); the pickup popup keeps the game's colour. For the user: the look.
+- [x] **Turn Death in the inventory** (2026-12-08, Reddit wish; branch work/dollrotate): drag with the left button
+  on Death, or right stick left / right (`dollrotate.cpp`). Kept by the user (2026-12-12); switch removed 2026-12-12, always on. Check: open the inventory;
+  log `DollRotate: inventory doll ...` once (note its values for the horns item); press on Death's chest and drag
+  right / left: he turns with the pointer (across the picture = one turn), release stops; a press on an item tile, the
+  scroll bar, the stats panel, a category button or a prompt works as before and never turns him; dragging from a
+  tile across Death does nothing; with the item popup open no drag; right stick left / right turns him, up / down
+  still moves the grid; close and reopen: he faces front. Direction: drag right should turn his front to the right
+  (if it feels reversed, flip the sign in DragYaw / StickYaw). 2026-12-08: first test FAIL (no visible turn: the game's
+  yaw is in degrees, DS2Fix added radians); fixed on work/dollrotate2 and checked by agent in game (drag right / left
+  turns him, release holds, reopen faces front, refusals as before). Open for the user: the feel (speed, direction)
+  and the right stick (the session can't drive a pad).
+- [x] **Foundry third heartstone** (#38): `DS2Fix_foundrytest` on a Foundry save with Karn (recipe). Kept by the user (2026-12-12); switch removed 2026-12-12, always on.
+- [x] **Hide Upgrade on a fully upgraded possessed weapon** (2026-12-09, user; built on work/uibatch 2026-12-10): a
+  named weapon at its cap loses the greyed Upgrade row (taken out of the popup array before the list gets it, so the
+  popup is one row shorter; appearancemenu's rows get the slot). renametest checks it (no Change Name, no greyed
+  Upgrade, one row less, Cancel last; SHOT named-popup: the popup drawn with its two rows, regress 2026-12-10). Check in game: the popup of a
+  named maxed weapon. Kept by the user (2026-12-12); switch removed 2026-12-12, always on.
 
 ## Done (released)
 "confirmed" = seen working in game. Details per release in CHANGELOG.md.

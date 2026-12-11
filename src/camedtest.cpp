@@ -386,7 +386,7 @@ int g_handFrames = 0;
 
 // One way from a menu to the open editor (or, `app`, to the inventory opened by "Appearance..."), frame by frame.
 // `where`: "page" (the Mod Settings page, its row), "f2pause" (the F2 menu over the pause menu), "f2page" (the F2
-// menu over the Mod Settings page). `direct`: the Testing switch. Every frame from the row's action until the editor /
+// menu over the Mod Settings page). `direct`: direct closing (off = the Esc way, the reference). Every frame from the row's action until the editor /
 // inventory is open is logged (pause list draws, how many visible) and captured (burst_<tag>_NNN.bmp). For
 // Appearance... the pause list draws are counted until it stops closing the menus (then it opens the game menu with
 // its key). `keepOpen`: the editor stays open for the value checks (else cancelled / the inventory closed, and checked).

@@ -27,24 +27,17 @@
 #include "fixes/devtools.h"
 #include "fixes/dollrotate.h"
 #include "fixes/gearscroll.h"
-#include "fixes/splitstore.h"
-#include "fixes/stringtable.h"
 #include "fixes/gun.h"
 #include "fixes/sacrifice.h"
 #include "fixes/shop.h"
-#include "fixes/foundry.h"
 #include "fixes/framelimiter.h"
 #include "fixes/pausestill.h"
 #include "input.h"
-#include "menu/cameditor.h"
-#include "fixes/appearancemenu.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
 #include "fixes/dust.h"
 #include "fixes/envvolume.h"
-#include "fixes/itemhelp.h"
-#include "fixes/rename.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
 #include "fixes/subtitles.h"
@@ -302,16 +295,6 @@ void Testing() {
     if (ImGui::Checkbox("New Game Plus again", &ngAgain)) fixes::ngplus::SetEnabled(ngAgain);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the end-game pop-up offers New Game Plus after an NG+ run too; off: only after a first run");
-    bool camDirect = menu::cameditor::DirectClose();
-    if (ImGui::Checkbox("Camera editor: no pause menu on the way", &camDirect)) menu::cameditor::SetDirectClose(camDirect);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: from Mod Settings the menus close by their own Back, the pause menu never drawn; off: Esc "
-                        "presses (the pause menu shows for a moment)");
-    bool appDirect = fixes::appearancemenu::DirectClose();
-    if (ImGui::Checkbox("Appearance: no pause menu on the way", &appDirect)) fixes::appearancemenu::SetDirectClose(appDirect);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: \"Appearance...\" from Mod Settings closes the menus by their own Back, the pause menu never "
-                        "drawn; off: Esc presses (the pause menu shows for a moment)");
     bool chestBands = fixes::chestbands::Enabled();
     if (ImGui::Checkbox("Chests: 17-20 odds from level 21", &chestBands)) fixes::chestbands::SetEnabled(chestBands);
     ImGui::SameLine();
@@ -409,20 +392,6 @@ void Testing() {
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
     ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
-    bool splitAfter = fixes::splitstore::DeferEnabled();
-    if (ImGui::Checkbox("Soul Splitter: Death's data stored after the split", &splitAfter))
-        fixes::splitstore::SetDeferEnabled(splitAfter);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: no copy of Death's inventory into the player record inside the split (~8 ms less); off: the switch below");
-    bool splitOnce = fixes::splitstore::Enabled();
-    if (ImGui::Checkbox("Soul Splitter: Death's data stored once per split", &splitOnce))
-        fixes::splitstore::SetEnabled(splitOnce);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a split copies Death's inventory into the player record once (~5 ms less); off: once per soul");
-    bool strings = fixes::stringtable::Enabled();
-    if (ImGui::Checkbox("Interned-string table: more buckets", &strings)) fixes::stringtable::SetEnabled(strings);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the game's name table grows past its fixed 3,001 buckets (shorter lookups); off: rebuilt at 3,001");
     bool focusGear = fixes::gearscroll::FocusWheelGear();
     if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
     ImGui::SameLine();
@@ -451,23 +420,6 @@ void Testing() {
     if (ImGui::Checkbox("Ball: Abyssal Forge stuck balls", &forgeBall)) fixes::rolleyball::SetAbyssalForgeFix(forgeBall);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a DLC ball that won't move while Death tries at it (90 s) or fell out goes back to its spot");
-    bool thirdStone = fixes::foundry::ThirdStoneFix();
-    if (ImGui::Checkbox("Foundry: third heartstone", &thirdStone)) fixes::foundry::SetThirdStoneFix(thirdStone);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: Karn is asked again when the third heartstone lies in Rm12 and he never picked it up");
-    bool hideUpgrade = fixes::rename::HideUpgrade();
-    if (ImGui::Checkbox("Rename: no greyed Upgrade on a named maxed weapon", &hideUpgrade))
-        fixes::rename::SetHideUpgrade(hideUpgrade);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a named possessed weapon at its cap has no greyed Upgrade row in its popup; off: it stays");
-    bool possRed = fixes::itemhelp::PossessedRed();
-    if (ImGui::Checkbox("Items: possessed names in red", &possRed)) fixes::itemhelp::SetPossessedRed(possRed);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: possessed weapons' names in the possessed red (reopen the menu); off: the game's cream gold");
-    bool dollTurn = fixes::dollrotate::Enabled();
-    if (ImGui::Checkbox("Inventory: turn Death", &dollTurn)) fixes::dollrotate::SetEnabled(dollTurn);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: drag Death with the left button, or the right stick left / right, turns him; off: the game's");
     bool dollRoom = fixes::dollrotate::Headroom();
     if (ImGui::Checkbox("Inventory: room above Death's head", &dollRoom)) fixes::dollrotate::SetHeadroom(dollRoom);
     ImGui::SameLine();

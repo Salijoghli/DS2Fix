@@ -734,7 +734,7 @@ Z1_LD_Rm12_ENC_Complete=True, HasHeartStoneRm12=False, Z1_LD_BossConstructed=Fal
 sent; ...)`, then `Foundry: Karn picked up the third heartstone (Karn at ... state HS_...; HasHeartStoneRm12=True)`,
 `FoundryTest: SHOT foundry_karn_pickup` (screenshot: Karn holding the stone) and `FoundryTest: RESULT PASS`. FAIL
 "the fix never asked Karn": read the `Foundry:` line's flag values (a `flag=` that didn't take shows in the devtest
-lines). F2 Dev > Testing "Foundry: third heartstone" off: no `asking him again` line. The real test is a save where
+lines). The real test is a save where
 Karn left the third stone lying (#38): just load it and wait 30 s in Rm12.
 
 Karn watch (#37), same launch or any Foundry save: leave Karn behind (`goto=` another Foundry room, e.g.

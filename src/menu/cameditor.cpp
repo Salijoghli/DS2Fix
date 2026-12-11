@@ -3,7 +3,7 @@
 // Opening: Open() (the rows' action, any thread; the editor has no key, an old [Camera] EditorKey is ignored) sets a
 // request; Update (Present
 // thread, called by the overlay every frame) takes it: it closes the F2 menu, then gets the game back to gameplay.
-// Direct closing (menu/menuclose.h, menucloselogic.h; F2 Dev > Testing switch, on by default): the Mod Settings page and then the pause
+// Direct closing (menu/menuclose.h, menucloselogic.h; always on, camedtest can switch it off): the Mod Settings page and then the pause
 // menu get the Back their own Esc / Cancel release runs, called in the movies on the game thread (menu/modpage.cpp,
 // menu/native.cpp: gfx::SendKeyUp), and the pause menu that comes back after the page is never drawn (hidden while
 // closing). The player saw it for about a second when Esc presses did this (Back on the page, then the pause menu
@@ -115,7 +115,7 @@ std::atomic<bool> g_request{false};
 std::atomic<St> g_pub{St::Idle};  // g_st for other threads
 std::atomic<bool> g_eatEsc{false}, g_eatEnter{false};
 
-// Direct closing (menu/menuclose.h), with its Testing switch.
+// Direct closing (menu/menuclose.h).
 menu::menuclose::Closer g_close(1, "the camera editor");
 
 // ---- keys
@@ -549,7 +549,7 @@ bool Busy() { return g_pub.load() != St::Idle; }
 bool DirectClose() { return g_close.Enabled(); }
 void SetDirectClose(bool on) {
     g_close.SetEnabled(on);
-    logger::Info("CameraEditor: {} (F2 Dev > Testing)", on ? "direct closing: the menus' own Back, the pause menu hidden"
+    logger::Info("CameraEditor: {} (probe)", on ? "direct closing: the menus' own Back, the pause menu hidden"
                                                              : "closing the menus with Esc presses (as before)");
 }
 

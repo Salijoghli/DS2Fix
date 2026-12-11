@@ -42,17 +42,15 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
-- **Faster name lookups (Soul Splitter split ~2 ms shorter)** (F2 Dev > Testing "Interned-string table: more
-  buckets"): the game keeps every name in one table with a fixed 3,001 slots for about 46,600 names, so each lookup
-  searched a chain of about 9 entries. DS2Fix gives the table more slots once it outgrows them (about 1 entry per
-  lookup). Everything that copies names gets quicker; the Soul Splitter split, which copies Death's whole inventory
-  for each soul, went from about 22 to 20 ms in a test.
-- **Camera editor without the pause menu** (F2 Dev > Testing "Camera editor: no pause menu on the way"): choosing
-  Camera editor on the Mod Settings page no longer shows the pause menu for a moment on the way back to the game.
-  The menus now close by their own Back instead of Esc presses, and the pause menu is never drawn in between.
-- **Appearance... without the pause menu** (F2 Dev > Testing "Appearance: no pause menu on the way"): choosing
-  Appearance... on the Mod Settings page no longer shows the pause menu for a moment on the way to the inventory; the
-  menus close the same way as for the camera editor.
+- **Faster name lookups (Soul Splitter split ~2 ms shorter)**: the game keeps every name in one table with a fixed
+  3,001 slots for about 46,600 names, so each lookup searched a chain of about 9 entries. DS2Fix gives the table more
+  slots once it outgrows them (about 1 entry per lookup). Everything that copies names gets quicker; the Soul Splitter
+  split, which copies Death's whole inventory for each soul, went from about 22 to 20 ms in a test.
+- **Camera editor without the pause menu**: choosing Camera editor on the Mod Settings page no longer shows the pause
+  menu for a moment on the way back to the game. The menus now close by their own Back instead of Esc presses, and the
+  pause menu is never drawn in between.
+- **Appearance... without the pause menu**: choosing Appearance... on the Mod Settings page no longer shows the pause
+  menu for a moment on the way to the inventory; the menus close the same way as for the camera editor.
 - **Shop key letters over controller buttons**: with a controller connected, the shop showed Q / E / A / D over the
   game's LB / RB / LT / RT after a keyboard key was pressed. The letters (and the category bar's left box) now
   follow the prompts the game itself shows; the name editor's button bar does the same.
@@ -60,6 +58,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Changes
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.
+- **No more F2 Testing switches** for the camera editor and Appearance... without the pause menu, the shorter Soul
+  Splitter split (Death's data stored after the split, the bigger name table), turning Death in the inventory,
+  possessed names in red, no greyed Upgrade on a named maxed weapon and the Foundry's third heartstone: always on.
 
 ## v0.7.2 (2026-12-11)
 

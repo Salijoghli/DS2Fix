@@ -117,7 +117,6 @@ HandleOut_t g_getInventory = nullptr;
 Localize_t g_localize = nullptr;
 int g_field = 0;  // UserCustomName's offset in the item
 bool g_ready = false;
-std::atomic<bool> g_hideUpgrade{true};  // F2 Testing "Rename: no greyed Upgrade on a maxed weapon"
 std::atomic<DWORD> g_gameThread{0};
 int g_accepted = 0, g_rowsShown = 0;
 double g_lastLimit = 0;
@@ -936,13 +935,13 @@ void OnPopupBuilt(void* root) {
     int level = 0, cap = 0;
     bool possessed = PossessedWeapon(item, level, cap);
     bool named = possessed && !CustomName(item).empty();
-    switch (rl::UpgradeFailRow(possessed, level, cap, named, g_hideUpgrade.load(std::memory_order_relaxed))) {
+    switch (rl::UpgradeFailRow(possessed, level, cap, named, /*hide=*/true)) {
     case rl::UpgradeRow::Keep: {
         static int logs = 0;
         if (logs++ < 5)
             logger::Info("Rename: greyed Upgrade row kept (the popup's item {}, level {} of {})",
                          !item ? "was not found in the inventory"
-                         : named ? "already has its name (F2 switch off)"
+                         : named ? "already has its name"
                                  : "is no maxed possessed weapon",
                          level, cap);
         return;
@@ -1074,12 +1073,6 @@ bool Proc(HMODULE m, const char* name, T& out) {
     return out != nullptr;
 }
 }  // namespace
-
-bool HideUpgrade() { return g_hideUpgrade; }
-void SetHideUpgrade(bool on) {
-    g_hideUpgrade = on;
-    logger::Info("Rename: greyed Upgrade on a named maxed weapon {}", on ? "removed" : "kept (the game's popup)");
-}
 
 bool Ready() { return g_ready; }
 bool Editing() { return g_edit.on; }

@@ -169,7 +169,7 @@ inline bool OfferRename(bool possessed, int level, int cap) { return possessed &
 // The popup's greyed Upgrade row (id "upgradefail", the movie's own row for a possessed weapon at its cap) on a
 // possessed weapon at its level cap: Rename = it becomes "Change Name" (no name yet), Remove = it goes (named: naming
 // is once, and a greyed row that only plays the error sound tells nothing), Keep = not a maxed possessed weapon (left
-// as the game built it). `hide`: the F2 switch "Rename: no greyed Upgrade on a maxed weapon" (off = the row stays).
+// as the game built it). `hide` (always true in the fix; false = the game's popup, kept for the tests).
 enum class UpgradeRow { Keep, Rename, Remove };
 inline UpgradeRow UpgradeFailRow(bool possessed, int level, int cap, bool named, bool hide = true) {
     if (!OfferRename(possessed, level, cap)) return UpgradeRow::Keep;
