@@ -400,6 +400,13 @@ Open decisions:
 - [ ] Full regression run and a clean run from the release zip (`regress.py --dll` with the zip's dll does both in one
   launch): both tries on 2026-12-10 never got a game, Steam stayed on "Launching..." for 240 s. Run it again.
 
+### Release 0.7.2 (prepared 2026-12-11, waiting for the tag)
+- [x] Unreleased -> 0.7.2 in CHANGELOG, with a line for the "Coming in a later update" rows; features.md says the
+  fast loading start is off by default and Controller remapping is available.
+- [x] README: three lines confirmed in play (Weeping Crag darkening, the shop's key letters, the Controller tab's
+  button icons). The other items ship behind their F2 Testing switches (In progress above).
+- [ ] Full regression run and a clean run from the release zip (`regress.py --dll` with the zip's dll).
+
 ### Before 1.0
 - [ ] **Gear icon 2 px (y 57 vs 55) for 8 frames after a pause menu opens** (2026-12-09, regress-2026-12-09-2, after
   pause open 3): reproducible in both runs; compare with the F2 switch of the HUD-start fix off to see whether it's

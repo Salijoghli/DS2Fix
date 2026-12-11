@@ -12,6 +12,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v0.7.2 (2026-12-11)
+
 ### New
 - **Shop key icons**: with keyboard prompts, the empty key boxes beside the Buy / Sell tabs and the item category bar
   in the merchant screens now show the keys that switch them: **Q** / **E** for Buy / Sell, **A** / **D** for the
@@ -78,6 +80,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   off as usual once one is.
 - The **Soul Splitter prompt** ("Switch Forms (Hold)" while split) is shown by default again (`[HUD] SplitterPrompt
   = Auto`), so new players see how to switch souls. An existing `DS2Fix.ini` keeps its value.
+- Settings that are not ready yet (greyed out in Mod Settings: enemy randomizer, enemy level scaling, sound captions,
+  menu narration, mono audio, flash reduction, the Controls tab's accessibility rows) now say **Coming in a later
+  update**.
 
 ## v0.7.1 (2026-12-10)
 

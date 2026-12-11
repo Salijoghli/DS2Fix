@@ -32,7 +32,7 @@
 //     DS2Fix drops that flag for read-only opens; the data and the reads are the same, Windows can keep what was read
 //     in its standby memory (given back to programs when they need it). Set at startup (the archives stay open); the
 //     probe's flag content "unbuffered" keeps the game's flag for a comparison run.
-//   - fast start (F2 Testing switch, on): a travel's or restart's loader waits ~110 frames before it unpacks anything
+//   - fast start (F2 Testing switch, off by default): a travel's or restart's loader waits ~110 frames before it unpacks anything
 //     (frame-counted: 1.7-1.9 s at 60 FPS); from a load's start, while a loading screen is in front and until the first
 //     inflate call off the game thread (at most 4 s), loading frames are paced at 240 FPS (loadtimeslogic::StartBoost,
 //     framelimiter::SetLoadBoost). Travels 5.3-5.6 s -> 3.3-3.4 s together with fastunpack (docs/development.md, How

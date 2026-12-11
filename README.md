@@ -24,6 +24,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort push ball, enemies
   that get stuck in arena fights, scenes that never end, a menu left invisible while holding the controls
 - Minimap markers stay on the minimap on ultrawide screens
+- No sudden darkening of the whole picture for a moment in some areas (riding through the Weeping Crag)
 - A rare crash when closing the game or leaving an area, errors after the end credits
 - Crash and freeze logs, with a one-click problem report
 
@@ -44,6 +45,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Key combos: bind Shift, Ctrl or Alt + a key or mouse button (e.g. Shift + 1, Shift + Mouse 4) on the Key Bindings
   screen; picking a key that is already taken swaps the two actions. Alt-Tab and the Windows key never trigger DS2Fix
   keys
+- Controller tab in Mod Settings: each action's controller button shown as an icon
 - Pickup guns (Salvation on Earth): no recoil, steady aim, every attack works on a Soul Splitter body
 
 **Interface and menus**
@@ -63,6 +65,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Name a fully upgraded possessed weapon (Change Name, as on console)
 - Sacrificed weapons can pass a special ability to a possessed weapon; legendaries can be sacrificed too
 - Shops: the "Random Item" popup only for boxes that roll their item; merchant lists scroll after a Buy / Sell question
+- Shops: the key boxes beside the Buy / Sell tabs and the item categories show their keys (Q / E, A / D)
 
 **Accessibility**
 - Colour-blind filter and a centre dot
