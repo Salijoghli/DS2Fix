@@ -135,8 +135,8 @@ inline std::string Span(double from, double to) {
 // seconds. Then the normal loading cap (60) again.
 inline constexpr double kBoostFps = 240.0;
 inline constexpr double kBoostMax = 4.0;
-inline bool StartBoost(bool on, bool loadOn, bool screen, double firstUnpack, double sinceStart) {
-    return on && loadOn && screen && firstUnpack < 0 && sinceStart < kBoostMax;
+inline bool StartBoost(bool loadOn, bool screen, double firstUnpack, double sinceStart) {
+    return loadOn && screen && firstUnpack < 0 && sinceStart < kBoostMax;
 }
 // The cap for that stretch: kBoostFps; none (0) when the player's MaxFps holds loading screens under 60 (a cap
 // chosen for a weak or hot PC is kept). A MaxFps of 60 or more only paces gameplay, so the stretch still gets the boost.

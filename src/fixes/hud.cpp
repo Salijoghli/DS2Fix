@@ -504,7 +504,6 @@ std::atomic<int> g_presetCorner{-1};                   // and the HUD corner
 
 // ---- the first frames in the world (hudstartlogic.h): the HUD's movies are drawn off screen until the layout is known
 constexpr uint64_t kMaxHoldFrames = 30;
-std::atomic<bool> g_startFix{true};          // F2 Dev > Testing: off = before (no hold, measured once a second)
 std::atomic<bool> g_holdUpdate{false};       // the last HUD update wants the HUD held (hudstart::HoldFor)
 std::atomic<unsigned> g_holdReasons{0};      // what held it in this run (bits: first update, preset, content, screen)
 std::atomic<int> g_layoutW{0}, g_layoutH{0};  // main HUD screen the last HUD update placed the hudcanvas parts on
@@ -792,15 +791,14 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
         }
         // A part's set-up viewport: off screen and not stored, also while the HUD doesn't update (a load, a menu).
         hudstart::OddRun* run = boatman ? &g_boatmanOdd : part ? &g_partOdd[part - g_layout] : nullptr;
-        bool startFix = g_startFix.load(std::memory_order_relaxed);
-        bool odd = startFix && run && run->Step(OddViewport(*vp), framelimiter::Frame(), kMaxHoldFrames);
+        bool odd = run && run->Step(OddViewport(*vp), framelimiter::Frame(), kMaxHoldFrames);
         if (odd && g_oddLogs < 10) {
             ++g_oddLogs;
             logger::Info("HUD: {} movie given its set-up viewport {},{} {}x{} on {}x{}: drawn off screen, not taken as its "
                          "place", boatman ? "gem counter" : Narrow(part->key), vp->left, vp->top, vp->width, vp->height,
                          vp->bufferWidth, vp->bufferHeight);
         }
-        bool hold = (startFix && HoldNow(*vp)) || odd;
+        bool hold = HoldNow(*vp) || odd;
         if (main) {
             StoreBox(g_mainBox, *vp);
             if (movie != g_loggedMainMovie) {
@@ -946,7 +944,7 @@ void UpdateLayoutMovies(void* hud) {
             std::lock_guard lock(g_boxMutex);
             have = e.haveContent;
         }
-        if (movie && !have && g_startFix) {
+        if (movie && !have) {
             hudpresets::Rect c;
             double sw = 0, sh = 0;
             StageSizeOf(e.controlId, sw, sh);
@@ -2289,7 +2287,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     // Every update while the layout is not known: while a draw is held, and in the first second in the world (the HUD
     // may be hidden then: nothing drawn, nothing held). Not after the gate gave up: a part that is never drawn must
     // not make it measure every frame for good.
-    bool fast = gearRoot && g_startFix && ((g_gate.on && !g_gate.gaveUp) ||
+    bool fast = gearRoot && ((g_gate.on && !g_gate.gaveUp) ||
                              (frameNow - enterFrame < 60 && (firstUpdate || g_holdUpdate || pendingNow())));
     st.presetApplied = gearRoot && UpdatePresets(hud, fast);
     st.presetPending = gearRoot && pendingNow();
@@ -2469,12 +2467,6 @@ void RequestMeasure() { g_measureNow = true; }
 void SetDrawTrace(void (*fn)(const DrawTrace&)) { g_drawTrace = fn; }
 
 bool HoldWanted() { return g_holdUpdate; }
-
-void SetStartFix(bool on) {
-    g_startFix = on;
-    logger::Info("HUD: layout from the first frame {} (F2 Dev > Testing)", on ? "on" : "off");
-}
-bool StartFix() { return g_startFix; }
 
 void SetEditorOverride(int mode) {
     int old = g_editorHide.exchange(mode);

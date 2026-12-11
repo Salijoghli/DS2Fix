@@ -92,10 +92,6 @@ constexpr int kTraceMain = 6, kTraceGem = 7;
 void SetDrawTrace(void (*fn)(const DrawTrace&));
 // The last HUD update wants the HUD held off screen (game thread).
 bool HoldWanted();
-// F2 Dev > Testing: the HUD in its layout from the first frame (hudstartlogic.h); off = as before (the game's layout
-// or the parts placed from their whole stage until the next once-a-second measure). On by default. Any thread.
-void SetStartFix(bool on);
-bool StartFix();
 
 // [HUD] AlwaysShow*: parts the game fades out when nothing happens, kept on screen in gameplay.
 enum AlwaysPart { kAlwaysHealth, kAlwaysPotions, kAlwaysGilt, kAlwaysParts };

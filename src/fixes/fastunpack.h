@@ -7,10 +7,6 @@
 
 namespace fixes::fastunpack {
 void Install();
-// F2 Testing switch until the user has confirmed it (on by default; not saved). Takes effect for streams the game
-// opens from then on; a stream keeps the inflate that started it.
-bool Enabled();
-void SetEnabled(bool on);
 bool Installed();
 // Running totals since startup, for loadtimes' per-load line.
 struct Totals {

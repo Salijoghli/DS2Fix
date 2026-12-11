@@ -436,15 +436,14 @@ bool HasKey(const std::vector<Ability>& list, const std::string& key) {
     return false;
 }
 
-std::atomic<bool> g_alwaysCarry{false};  // F2 Dev > Testing "Sacrifice: always carry over" (session only)
-
+// forceWin: the test probe's forced roll (SacrificeAbility); a sacrifice in play always rolls.
 void* Decide(void* possessed, const Ability& ab, bool forceWin, bool ignoreLimit = false) {
     auto have = ReadAbilities(possessed);
     int rows = RowCountRaw(possessed);
     if (rows < 0) rows = sl::kMaxRows;  // unreadable: nothing is added
     if (ignoreLimit) rows = 0;          // test probe only (the fight check needs an ability on the weapon)
     int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
-    // The F2 "always carry over" switch only forces the roll; the limit still applies.
+    // A forced roll still keeps the limit.
     auto v = sl::Decide(ab.transferable, HasKey(have, ab.key), rows, forceWin ? 100 : sl::kChance, roll);
     std::string label = AbilityLabel(ab.key);
     logger::Info("Sacrifice: {} -> {}: {}{}{} (roll {} of chance {}%{}, weapon shows {} attribute row(s), {} special "
@@ -511,7 +510,7 @@ bool __fastcall FeedDetour(void* possessed, void* pending, void* items, void* ou
             for (int i = 0; i < c.n; ++i) {
                 logger::Info("Sacrifice: {} sacrificed to {} (special ability {})", ClassName(c.item[i]),
                              ClassName(possessed), c.ab[i].key);
-                Decide(possessed, MakeAbility(c.ab[i]), g_alwaysCarry.load(std::memory_order_relaxed));
+                Decide(possessed, MakeAbility(c.ab[i]), false);
             }
         } else {
             logger::Write("Sacrifice: the game refused the sacrifice; no roll");
@@ -1030,12 +1029,6 @@ bool WarnLegendary() { return g_warnOn.load(); }
 void SetWarnLegendary(bool on) {
     if (g_warnOn.exchange(on) != on)
         logger::Info("Sacrifice: question before a legendary is sacrificed {} (F2 Dev > Testing)", on ? "on" : "off");
-}
-
-bool AlwaysCarry() { return g_alwaysCarry.load(); }
-void SetAlwaysCarry(bool on) {
-    if (g_alwaysCarry.exchange(on) != on)
-        logger::Info("Sacrifice: special abilities {} (F2 Dev > Testing)", on ? "always carry over" : "carry over at the normal chance");
 }
 
 void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin, bool ignoreLimit) {

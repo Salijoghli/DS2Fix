@@ -10,10 +10,6 @@
 namespace fixes::chestbands {
 void Install();
 
-// F2 Testing toggle until the user has confirmed it (on by default; off = the shipped bands, put back in memory).
-bool Enabled();
-void SetEnabled(bool on);
-
 // For the in-game check (src/chestbandstest.cpp). Game thread only.
 struct TableState {
     std::string name;

@@ -53,7 +53,6 @@
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
 #include "fixes/loadtimes.h"
-#include "fixes/fastunpack.h"
 #include "fixes/polejump.h"
 #include "fixes/animwindow.h"
 #include "fixes/possessedframe.h"
@@ -988,10 +987,6 @@ void Execute(void* movie, const std::string& raw) {
         diag::ExportPrompt();
         return Note(std::string("report: ") + (menu::AskingLine() ? "note prompt open" : "no prompt (export busy?)"));
     }
-    if (cmd == "faststart") {  // the F2 Testing switch "Loads: fast start" (comparisons)
-        loadtimes::SetStartBoost(arg != "0");
-        return Note(std::string("faststart ") + (loadtimes::StartBoost() ? "on" : "off"));
-    }
     if (cmd == "possframe") {  // the F2 Testing switch "Inventory: possessed frames in red"
         possessedframe::SetEnabled(arg != "0");
         return Note(std::string("possframe ") + (possessedframe::Enabled() ? "on" : "off"));
@@ -1006,10 +1001,6 @@ void Execute(void* movie, const std::string& raw) {
             p = e + 1;
         }
         return Note(possessedframe::SetDevFrameCt(v, n));
-    }
-    if (cmd == "fastunpack") {  // the F2 Testing switch "Loads: faster unpacking (zlib-ng)" (comparisons)
-        fastunpack::SetEnabled(arg != "0");
-        return Note(std::string("fastunpack ") + (fastunpack::Enabled() ? "on" : "off"));
     }
     if (cmd == "polejump") {  // polejump=<A><B>: the F2 Testing switches "Pole jump: ..." (e.g. 11, 10, 01, 00)
         if (arg.size() != 2) return Fail("polejump " + arg + ": needs two digits <stick away + Jump><Jump alone>");
@@ -1028,10 +1019,6 @@ void Execute(void* movie, const std::string& raw) {
         envvolume::SetEnabled(arg != "0");
         return Note(std::format("envvolume {} (draws changed so far {})", envvolume::Enabled() ? "on" : "off",
                                 envvolume::Applied()));
-    }
-    if (cmd == "hudstartfix") {  // the F2 Testing switch "HUD: layout from the first frame" (comparisons)
-        hud::SetStartFix(arg != "0");
-        return Note(std::string("hudstartfix ") + (hud::StartFix() ? "on" : "off"));
     }
     if (cmd == "moviecall") {  // moviecall=<swf>|<path>(<arg>, ...): a function of a drawn movie
         size_t bar = arg.find('|');

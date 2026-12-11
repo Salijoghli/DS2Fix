@@ -109,12 +109,11 @@ TEST_CASE("fastunpack: zlib-ng gives the data back however the reader feeds it")
 
 TEST_CASE("loads: fast start until the loader unpacks") {
     using namespace loadtimeslogic;
-    CHECK(StartBoost(true, true, true, -1, 0.5));
-    CHECK_FALSE(StartBoost(false, true, true, -1, 0.5));  // switch off
-    CHECK_FALSE(StartBoost(true, false, true, -1, 0.5));  // no load
-    CHECK_FALSE(StartBoost(true, true, false, -1, 0.5));  // no loading screen in front
-    CHECK_FALSE(StartBoost(true, true, true, 1.6, 1.7));  // the loader unpacks: back to the loading cap
-    CHECK_FALSE(StartBoost(true, true, true, -1, kBoostMax));  // never longer than kBoostMax
+    CHECK(StartBoost(true, true, -1, 0.5));
+    CHECK_FALSE(StartBoost(false, true, -1, 0.5));  // no load
+    CHECK_FALSE(StartBoost(true, false, -1, 0.5));  // no loading screen in front
+    CHECK_FALSE(StartBoost(true, true, 1.6, 1.7));  // the loader unpacks: back to the loading cap
+    CHECK_FALSE(StartBoost(true, true, -1, kBoostMax));  // never longer than kBoostMax
     CHECK(BoostCap(60) == kBoostFps);
     CHECK(BoostCap(0) == kBoostFps);
     CHECK(BoostCap(30) == 0);  // the player holds loading screens at 30: kept

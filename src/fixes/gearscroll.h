@@ -11,27 +11,20 @@ void InstallInputFilters();
 // frames before DS2Fix's middle click uses Soul Splitter; off = it is used at once.
 bool SplitStill();
 void SetSplitStill(bool on);
-// Controller gear button with Soul Splitter selected (F2 Dev > Testing, on by default): the pad's gear button (RT)
-// splits / rejoins as middle click does (hidden from the game then); off = it goes to the game, which can't use Soul
-// Splitter (as before). The gear button is the one Use gear is on (fixes::padbinds: RT unless the controller
-// bindings moved it).
-bool PadSplitter();
 // The controller buttons DS2Fix's gear stepping takes in gameplay ([Gear] ControllerNext / ControllerPrev, XInput
 // button bits; 0 = none). Any thread.
 unsigned short PadStepButtons();
 unsigned short PadNextButton();  // the next-gear one of them
 unsigned short PadPrevButton();  // the previous-gear one
-void SetPadSplitter(bool on);
-// Gear inputs follow Key Bindings (F2 Dev > Testing, on by default): every keyboard key / mouse button bound to the
-// game's "use gear" command (gameplay context) splits / rejoins a selected Soul Splitter as middle click did, and the
-// middle click only when it is that input; DS2Fix's wheel gear stepping only while the wheel carries no game command
-// but the lock-on target switch. Off = the middle click and the wheel always (0.7).
-bool AnyGearKey();
-void SetAnyGearKey(bool on);
+// Controller gear button with Soul Splitter selected: the pad's gear button (the one Use gear is on, fixes::padbinds:
+// RT unless the controller bindings moved it) splits / rejoins as middle click does (hidden from the game then).
+// Gear inputs follow Key Bindings: every keyboard key / mouse button bound to the game's "use gear" command (gameplay
+// context) splits / rejoins a selected Soul Splitter as middle click did, and the middle click only when it is that
+// input; DS2Fix's wheel gear stepping only while the wheel carries no game command but the lock-on target switch.
 // Probe: the gear-use inputs as read from the input map (VK codes, one per byte; 0 = none read).
 unsigned GearInputsPacked();
 // The mouse wheel is bound to a game command other than the lock-on target switch (e.g. the game's own gear scroll):
-// DS2Fix's wheel gear stepping leaves it to the game (with the switch above on).
+// DS2Fix's wheel gear stepping leaves it to the game.
 bool WheelLeftToGame();
 // Probe: controller gear button presses that used Soul Splitter so far.
 unsigned PadSplitterUses();

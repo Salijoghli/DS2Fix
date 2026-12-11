@@ -8,10 +8,8 @@
 #include "loadtimeslogic.h"
 
 namespace fixes::loadtimes {
-// F2 Testing switch "Loads: fast start" (off by default; not saved): a load's frame-paced start (the loader waits
-// about 110 frames before it unpacks) runs at 240 FPS instead of the loading cap. loadtimeslogic::StartBoost.
-bool StartBoost();
-void SetStartBoost(bool on);
+// Fast start (always on): a load's frame-paced start (the loader waits about 110 frames before it unpacks) runs at
+// 240 FPS instead of the loading cap. loadtimeslogic::StartBoost.
 // DllMain, after savebackup::Install: file and Sleep import hooks (the game opens its archives before InitHooks runs).
 // gameDir: the probe's flag file DS2Fix_loadtest may hold "unbuffered" (keep the game's unbuffered reads this run).
 void InstallEarly(const std::wstring& gameDir);

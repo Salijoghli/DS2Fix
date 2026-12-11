@@ -25,8 +25,6 @@ struct Ability {
     const char* why = "";      // why not: "nothing to copy", "scripted modifier class"
     bool script = false;       // a script ability (sacrificescript runs its source class)
 };
-bool AlwaysCarry();                  // F2 Dev > Testing: every special ability carries over (session only)
-void SetAlwaysCarry(bool on);
 bool Ready();                                   // every game function was found
 bool IsPossessed(void* item);                   // has a PossessedItemComponent
 bool CanFeed(void* item);                       // the game's canFeed, through DS2Fix's hook (sacrifice list filter)

@@ -40,7 +40,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   loads, switches off / on): travel 5.27-5.55 s -> 3.26-3.38 s, other world 4.48 -> 2.65 s, Restart from checkpoint
   4.77-4.91 -> 2.88-2.92 s. Check in game: travels and restarts feel quicker; the loading screen looks as before; no
   hang on a loading screen (the 240 FPS start is above the ~120 FPS where players reported loading screen freezes:
-  watch for one). F2: "Loads: faster unpacking (zlib-ng)", "Loads: fast start (240 FPS until unpacking)".
+  watch for one). Both always on (no switch).
   Left: the ~110-frame wait itself (a loader thread request loop, not found yet); after the start, loads are still
   partly frame-paced (uncapped they took 2.5 s against 3.3 s at 60 FPS); libdeflate would unpack about 2x faster
   than zlib-ng but needs whole streams (the reader feeds 2 KB pieces from a shared file stream).
@@ -70,7 +70,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Splitter, RT splits, RT rejoins, B (Switch Forms) between the souls, RT with Redemption / Deathgrip / Voidwalker as
   before; whether B (Switch Forms, Hold) switches souls after a pad split: holding B on the virtual pad didn't
   (2026-12-11). The probe's round was tightened after its only run (waits for a free state before RT; rejoin judged
-  by the body): rerun it once. F2: "Controller gear button: Soul Splitter".
+  by the body): rerun it once. Always on (no switch; the regression run's pad round passes).
 
 - [ ] **Soul Splitter and the wheel follow Key Bindings** (2026-12-11, 0.7 keyboard report: "this ability ignores the
   bindings and uses the default scheme"; branch work/kbsplit): DS2Fix's Soul Splitter selection splits / rejoins on
@@ -78,14 +78,13 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   when it isn't the Use Gear key; DS2Fix's wheel gear stepping leaves the wheel to the game when another game action
   is bound to it. Soul Splitter prompt (E Switch Forms (Hold)) Auto by default again. Probe splitaimtest `key=1` passed
   (2026-12-11 session A). Check in game: move Use Gear to a key, wheel to Soul Splitter, the key splits / rejoins,
-  middle click does what it is bound to; radial (Caps Lock) pick of Soul Splitter untested. F2: "Gear keys follow Key
-  Bindings".
+  middle click does what it is bound to; radial (Caps Lock) pick of Soul Splitter untested. Always on (no switch).
 
 - [ ] **Chests from level 21 on** (2026-12-10, the user chose "chest bands" from the loot research; branch
   work/chestbands): Loot_ChestSmall / Medium / Large's 21-25 / 26-28 / 29-30 bands copy 1-9 / 10-16 / 17-20; the
   loaded tables are changed in memory so 21-30 roll the 17-20 band (src/fixes/chestbands.cpp, chestbandslogic.h,
   test_chestbands; probe chestbandstest in the R launch). Check in game: chests opened at level 21+ give
-  Enchanted / Rare / Elite gear as at 17-20 (feel). F2: "Chests: 17-20 odds from level 21".
+  Enchanted / Rare / Elite gear as at 17-20 (feel). Always on (no switch).
 
 - [ ] **Shop keys: Q / E switch Buy / Sell, A / D the item categories** (2026-12-10, branch work/shopkeys; replaces
   "Q / R switch the shop's Buy / Sell tabs": the user now wants Q / E, plus A / D for the categories). The pad does it
@@ -117,7 +116,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   Continue, a load / travel or a resolution change the HUD appears in the chosen preset / Custom layout at once (no
   game layout for a second, no jump). Regress HudStartTest: 0 wrong frames on Continue, travel and 4 resolution
   changes (1-2 frames off screen each). Check in game: Continue and a death reload with Compact and with Custom.
-  F2: "HUD: layout from the first frame".
+  Always on (no switch).
 
 - [ ] **Deathgrip under Soul Splitter pulls to enemies** (2026-12-09 report, branch work/gripenemy): checked by probe
   2026-12-10 (session s1210 B, griptest `pull=12` at `boss=samael/skip`): with Soul Splitter selected over Deathgrip and

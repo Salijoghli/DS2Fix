@@ -32,7 +32,7 @@
 //     DS2Fix drops that flag for read-only opens; the data and the reads are the same, Windows can keep what was read
 //     in its standby memory (given back to programs when they need it). Set at startup (the archives stay open); the
 //     probe's flag content "unbuffered" keeps the game's flag for a comparison run.
-//   - fast start (F2 Testing switch, off by default): a travel's or restart's loader waits ~110 frames before it unpacks anything
+//   - fast start: a travel's or restart's loader waits ~110 frames before it unpacks anything
 //     (frame-counted: 1.7-1.9 s at 60 FPS); from a load's start, while a loading screen is in front and until the first
 //     inflate call off the game thread (at most 4 s), loading frames are paced at 240 FPS (loadtimeslogic::StartBoost,
 //     framelimiter::SetLoadBoost). Travels 5.3-5.6 s -> 3.3-3.4 s together with fastunpack (docs/development.md, How
@@ -99,7 +99,6 @@ double Sec(int64_t ticks) { return g_freq.QuadPart ? static_cast<double>(ticks) 
 // ---- speed-up switch (probe only; on in normal play)
 std::atomic<bool> g_waitStreaming{true};
 std::atomic<bool> g_testMode{false};
-std::atomic<bool> g_startBoost{false};  // F2 Testing switch "Loads: fast start", off until checked on slow PCs (240 FPS) (loadtimeslogic::StartBoost)
 bool g_boosting = false;               // game thread
 bool g_buffered = true;  // decided in InstallEarly
 
@@ -735,8 +734,7 @@ void OnFrame() {
             g_load.quietSince = now;
             g_load.quietSnap = Snapshot();
         }
-        bool boost = ll::StartBoost(g_startBoost.load(std::memory_order_relaxed), g_load.on, screen,
-                                    g_load.rec.firstUnpack, Sec(now - g_load.start));
+        bool boost = ll::StartBoost(g_load.on, screen, g_load.rec.firstUnpack, Sec(now - g_load.start));
         if (boost && !g_boosting) g_load.rec.boostFps = ll::BoostCap(framelimiter::LoadingCap());
         if (g_load.rec.boostFps <= 0) boost = false;
         if (boost != g_boosting) {
@@ -797,12 +795,6 @@ void SetTestWaitStreaming(bool on) {
 }
 
 bool WaitStreaming() { return g_waitStreaming.load(); }
-bool StartBoost() { return g_startBoost.load(); }
-void SetStartBoost(bool on) {
-    g_startBoost = on;
-    logger::Info("LoadTimes: fast start (loading screens at {:g} FPS until the loader unpacks) {}", ll::kBoostFps,
-                 on ? "on" : "off");
-}
 
 bool BufferedReads() { return g_buffered; }
 

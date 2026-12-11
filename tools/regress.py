@@ -88,11 +88,11 @@ PROBES = [
     Probe('rename', 'DS2Fix_renametest', '', 'first', 32, 'RenameTest',
           'possessed weapon renaming (editor, names in item / grid / header, named once)'),
     Probe('chestbands', 'DS2Fix_chestbandstest', '', 'played', 3, 'ChestBandsTest',
-          'chest tables in memory: 21-30 roll the 17-20 band; switch off puts the shipped bands back'),
+          'chest tables in memory: 21-30 roll the 17-20 band, the rest as shipped'),
     # the virtual pad (DS2Fix_padtest at launch, Soul Splitter and Deathgrip given by the devtest): D-pad to Soul
     # Splitter, RT splits, RT rejoins, RT with another gear is the game's; then the keyboard round: use gear bound to
-    # G for the round, the wheel to Soul Splitter, G splits / rejoins, middle click doesn't, switch off G does nothing,
-    # back on middle click it splits / rejoins; ends rejoined
+    # G for the round, the wheel to Soul Splitter, G splits / rejoins, middle click doesn't; back on
+    # middle click, the wheel left to the game while its gear scroll is on it, middle click splits / rejoins; ends rejoined
     Probe('splitpad', 'DS2Fix_splitaimtest', 'pad=1\nkey=1\ntimeout=180', 'played', 50, 'SplitAimTest',
           'Soul Splitter on the controller and on a rebound gear key: D-pad / wheel select it, RT / the bound key '
           'split / rejoin (hidden from the game), RT with another gear is the game\'s'),

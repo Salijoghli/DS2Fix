@@ -55,12 +55,12 @@ struct PadStepOut {
     bool use = false;   // this frame's press uses Soul Splitter
     bool passed = false;  // this frame's press goes to the game while Soul Splitter is selected (pass != kTake)
 };
-inline PadStepOut PadStep(PadGear& s, bool down, bool on, bool take, int pass) {
+inline PadStepOut PadStep(PadGear& s, bool down, bool take, int pass) {
     PadStepOut out;
     if (down && !s.last) {
-        s.hidden = on && take && pass == kTake;
+        s.hidden = take && pass == kTake;
         out.use = s.hidden;
-        out.passed = on && take && pass != kTake;
+        out.passed = take && pass != kTake;
     }
     if (!down) s.hidden = false;
     s.last = down;
@@ -78,13 +78,13 @@ inline PadStepOut PadStep(PadGear& s, bool down, bool on, bool take, int pass) {
 inline PadStepOut EventStep(PadGear& s, bool press, bool repeats, bool take, int pass) {
     if (press && !repeats) s.last = false;
     bool was = s.hidden;
-    PadStepOut out = PadStep(s, press, true, take, pass);
+    PadStepOut out = PadStep(s, press, take, pass);
     if (!press) out.hide = was;
     return out;
 }
 
 // Up to four gear-use inputs (Windows VK codes: keys, VK_LBUTTON / VK_RBUTTON / VK_MBUTTON), packed one per byte.
-// None known (the input map unreadable, nothing bound) or the F2 switch off: the middle click, as before.
+// None known (the input map unreadable, nothing bound): the middle click, as before.
 constexpr int kMiddle = 0x04;  // VK_MBUTTON
 inline uint32_t PackInputs(const int* vk, int n) {
     uint32_t p = 0;
@@ -93,9 +93,9 @@ inline uint32_t PackInputs(const int* vk, int n) {
         if (vk[i] > 0 && vk[i] < 0xFF) p |= static_cast<uint32_t>(vk[i]) << (8 * k++);
     return p;
 }
-inline bool IsGearInput(uint32_t packed, bool anyBinding, int vk) {
+inline bool IsGearInput(uint32_t packed, int vk) {
     if (vk <= 0) return false;
-    if (!anyBinding || packed == 0) return vk == kMiddle;
+    if (packed == 0) return vk == kMiddle;
     for (int k = 0; k < 4; ++k)
         if (static_cast<int>((packed >> (8 * k)) & 0xFF) == vk) return true;
     return false;
@@ -109,10 +109,10 @@ inline int SidedVk(int vk, int makeCode, bool e0) {
     return vk;
 }
 // A raw key event's key is a gear-use input (never the middle-click fallback: that is a mouse button).
-inline bool IsGearKey(uint32_t packed, bool anyBinding, int vk, int makeCode, bool e0) {
+inline bool IsGearKey(uint32_t packed, int vk, int makeCode, bool e0) {
     if (vk <= 0 || vk >= 0xFF || vk == kMiddle) return false;
     int sided = SidedVk(vk, makeCode, e0);
-    return IsGearInput(packed, anyBinding, vk) || (sided != vk && IsGearInput(packed, anyBinding, sided));
+    return IsGearInput(packed, vk) || (sided != vk && IsGearInput(packed, sided));
 }
 
 // DS2Fix's own mouse-wheel gear stepping (gearscroll.cpp) is free to use the wheel only while the game's gameplay

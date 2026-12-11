@@ -1,4 +1,4 @@
-// Faster unpacking in loads (F2 Testing switch "Loads: faster unpacking (zlib-ng)", on by default).
+// Faster unpacking in loads (always on).
 //
 // The game's archives (media.upak, maps.upak, anim_streams.upak) hold zlib streams, megabytes each, unpacked by the
 // zlib 1.2.5 inflate linked into Darksiders2.exe (patches kInflateInit / kInflate / kInflateEnd). The archive stream
@@ -7,11 +7,11 @@
 // inflate / inflate_fast (sampled 2026-12-11: 1.5-1.8 s of a 5 s travel). The files themselves come from the Windows
 // file cache, so the unpacking is the loader's work.
 //
-// DS2Fix hooks the three entries the game calls. A stream the game opens while the switch is on is set up by zlib-ng
+// DS2Fix hooks the three entries the game calls. Every stream the game opens is set up by zlib-ng
 // (zlib-compatible build: the same z_stream layout, checked by test_fastunpack, and the same zalloc / zfree the
 // game put in the stream); inflate and inflateEnd go to zlib-ng for streams whose state it made (unpacklogic::
 // OwnedByNg: zlib-ng's state points back to its stream, the game's starts with two small ints) and to the game's own
-// code for every other stream. So switching mid-load is safe: open streams finish with the inflate that started them.
+// code for every other stream (one zlib-ng could not open).
 // Offline check (2026-12-11, 246 streams / 838 MB of the game's archives, fed and drained as the reader does): the
 // output is identical byte for byte, 1.7x as fast (MSVC build of zlib 1.2.5: 7.2 s, zlib-ng 2.3.3: 4.2 s).
 // A self-test at install (a known stream through zlib-ng) keeps the game's inflate if zlib-ng doesn't work.
@@ -40,7 +40,6 @@ static_assert(sizeof(z_stream) == ul::kStreamSize);
 static_assert(offsetof(z_stream, state) == ul::kState);
 static_assert(offsetof(z_stream, avail_out) == ul::kAvailOut);
 
-std::atomic<bool> g_on{true};
 bool g_installed = false;
 // Never destroyed: at exit a loader thread may still be inside a zlib-ng stream, which the game's inflate can't read.
 SafetyHookInline& g_initHook = *new SafetyHookInline;
@@ -59,7 +58,7 @@ int64_t Now() {
 }
 
 int InitDetour(z_stream* strm) {
-    if (strm && g_installed && g_on.load(std::memory_order_relaxed)) {
+    if (strm && g_installed) {
         int r = inflateInit(strm);  // zlib-ng; it keeps the zalloc / zfree / opaque the caller set
         if (r == Z_OK) return r;
     }
@@ -102,11 +101,6 @@ bool SelfTest() {
 }
 }  // namespace
 
-bool Enabled() { return g_on.load(); }
-void SetEnabled(bool on) {
-    g_on = on;
-    logger::Info("FastUnpack: {} for streams opened from now on", on ? "zlib-ng" : "the game's inflate");
-}
 bool Installed() { return g_installed; }
 
 Totals Get() {
@@ -145,7 +139,7 @@ void Install() {
         ok = hooks::Inline(g_initHook, reinterpret_cast<void*>(init), reinterpret_cast<void*>(&InitDetour));
         if (!ok) g_installed = false;  // inflate / inflateEnd stay hooked: they pass the game's streams through
     }
-    logger::Info("FastUnpack: {} (zlib-ng {}, {})", ok ? "installed" : "hooks FAILED, the game's inflate stays",
-                 ZLIBNG_VERSION, g_on.load() ? "on" : "off");
+    logger::Info("FastUnpack: {} (zlib-ng {})", ok ? "installed" : "hooks FAILED, the game's inflate stays",
+                 ZLIBNG_VERSION);
 }
 }  // namespace fixes::fastunpack
