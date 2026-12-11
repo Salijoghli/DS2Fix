@@ -19,6 +19,7 @@
 #include "fixes/camera.h"
 #include "fixes/captions.h"
 #include "fixes/climb.h"
+#include "fixes/polejump.h"
 #include "fixes/fastunpack.h"
 #include "fixes/loadtimes.h"
 #include "fixes/cutsceneskip.h"
@@ -313,6 +314,14 @@ void Testing() {
     if (ImGui::Checkbox("Shadows: ambient volume around the camera", &envFix)) fixes::envvolume::SetEnabled(envFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: an area's ambient light drawn whole while the camera is inside it (no 1 s darkening); off: the game's");
+    bool poleBlock = fixes::polejump::BlockEnabled();
+    if (ImGui::Checkbox("Pole jump: stick away + Jump jumps", &poleBlock)) fixes::polejump::SetBlockEnabled(poleBlock);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: on a pole, stick away from it + Jump jumps off anywhere (no climb); off: the game's (climbs)");
+    bool poleFeed = fixes::polejump::FeedEnabled();
+    if (ImGui::Checkbox("Pole jump: Jump alone jumps off", &poleFeed)) fixes::polejump::SetFeedEnabled(poleFeed);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: on a pole, Jump with the stick at rest jumps off backwards; off: the game's (nothing)");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();
