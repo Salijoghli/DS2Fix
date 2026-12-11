@@ -8,7 +8,8 @@
 //            summary.txt, has README.txt, DS2Fix.log (the current run, up to the export), DS2Fix.ini, every CRC is
 //            right, the Windows user name appears in none of the text files, every text file (.txt / .log / .ini)
 //            starts with the UTF-8 byte order mark EF BB BF and has no NUL bytes (Notepad), summary.txt lists the
-//            dump files, and windows_events.txt (when there) has no "Computer: <user>"; summary.txt has the "Where"
+//            dump files, the note line, the "Other software" and "Last 30 s" blocks, and windows_events.txt
+//            (when there) has no "Computer: <user>"; summary.txt has the "Where"
 //            block and the log the report's Where line; with a save loaded the zip's DS2Fix_devtest (no byte order
 //            mark) has the summary's goto line, without one there is no DS2Fix_devtest. The zip is LEFT on the Desktop
 //            for a look; its path is logged.

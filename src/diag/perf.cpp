@@ -1,6 +1,7 @@
 // Frame cost accounting (see perf.h).
 
 #include "diag/perf.h"
+#include "diag/recent.h"
 
 #include <windows.h>
 #include <d3d9.h>
@@ -409,6 +410,7 @@ void PerfLine() {
     } else {
         text += gpuOn ? "; GPU: no frames timed" : "; GPU: timing off";
     }
+    text += "; report " + recent::PerfText();  // the problem report's last-30-s ring (recent.h)
     logger::Plain("{}", text);
 }
 }  // namespace diag::perf

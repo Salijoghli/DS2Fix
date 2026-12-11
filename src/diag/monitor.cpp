@@ -30,6 +30,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "softwarelogic.h"
 
 namespace diag {
 namespace {
@@ -170,45 +171,18 @@ bool StartsWithI(const std::wstring& s, const std::wstring& pre) {
     return !pre.empty() && s.size() >= pre.size() && _wcsnicmp(s.c_str(), pre.c_str(), pre.size()) == 0;
 }
 
-// Overlays, injectors and the like (by file name).
+// Overlays, injectors and the like (by file name; the table is softwarelogic::kModules).
 const char* Notable(const std::wstring& path, bool inGameDir) {
     std::wstring n = path.substr(path.find_last_of(L"\\/") + 1);
-    for (auto& c : n) c = towlower(c);
-    struct K {
-        const wchar_t* part;
-        const char* what;
-    };
-    static const K kKnown[] = {
-        {L"reshade", "ReShade"},
-        {L"rtsshooks", "RivaTuner Statistics Server (MSI Afterburner overlay)"},
-        {L"rtss", "RivaTuner Statistics Server"},
-        {L"specialk", "Special K"},
-        {L"gameoverlayrenderer", "Steam overlay"},
-        {L"discordhook", "Discord overlay"},
-        {L"discord_overlay", "Discord overlay"},
-        {L"nvspcap", "NVIDIA overlay / ShadowPlay"},
-        {L"nvcamera", "NVIDIA Ansel / filters"},
-        {L"nvgpucomp", "NVIDIA app"},
-        {L"overwolf", "Overwolf"},
-        {L"graphics-hook", "OBS game capture"},
-        {L"medal", "Medal"},
-        {L"eosovh", "Epic overlay"},
-        {L"igo64", "EA overlay"},
-        {L"uplay_overlay", "Ubisoft overlay"},
-        {L"msiafterburner", "MSI Afterburner"},
-        {L"fraps", "Fraps"},
-        {L"bdcam", "Bandicam"},
-        {L"action_x64", "Mirillis Action"},
-        {L"xsplit", "XSplit"},
-        {L"amdxcffx", "AMD overlay"},
-        {L"lossless", "Lossless Scaling"},
-        {L"dxvk", "DXVK"},
-    };
-    for (auto& k : kKnown)
-        if (n.find(k.part) != std::wstring::npos) return k.what;
-    if (inGameDir && (n == L"d3d9.dll" || n == L"dxgi.dll" || n == L"d3d11.dll" || n == L"opengl32.dll" ||
-                      n == L"winmm.dll" || n == L"version.dll" || n == L"xinput1_3.dll"))
-        return "proxy DLL in the game folder (another mod, ReShade, DXVK, ...)";
+    std::string narrow;
+    for (wchar_t c : n) narrow += c < 0x80 ? static_cast<char>(towlower(c)) : '?';
+    std::wstring lowerPath = path;
+    for (auto& c : lowerPath) c = towlower(c);
+    if (lowerPath.find(L"\\ds2fix\\dxvk\\") != std::wstring::npos) return "DS2Fix's Vulkan renderer (DXVK)";
+    if (auto* k = softwarelogic::FindModule(narrow)) return k->name;
+    if (inGameDir && softwarelogic::ProxyName(narrow) && narrow != "dinput8.dll" && narrow != "binkw64.dll" &&
+        narrow != "steam_api64.dll")
+        return "proxy DLL in the game folder (another mod; named in the report's \"Other software\" block)";
     return nullptr;
 }
 

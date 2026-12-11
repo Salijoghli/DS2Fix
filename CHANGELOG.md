@@ -12,6 +12,15 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### New
+- **Problem reports say more**: when you export a report from Mod Settings you can type one line about what happened
+  (optional; Enter on an empty line is fine, Esc cancels); it goes to the top of `summary.txt`. The summary now also
+  names other software in the game: mods in the game folder (ReShade, DXVK, CreamAPI, ... by their version info),
+  overlays (Steam, Discord, OBS, RivaTuner, NVIDIA, Overwolf, Wallpaper Engine, ...) and overlay programs running,
+  with a warning when something sits between the game and Direct3D 9; and the last 30 s before the export: keys and
+  buttons pressed with the game action they're bound to (nothing you type is recorded), Death's moves, menus opened
+  and closed, loading screens, travels and gear changes. Always on, costs next to nothing.
+
 ### Changes
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.

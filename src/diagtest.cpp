@@ -133,6 +133,10 @@ DWORD WINAPI Run(LPVOID) {
                   summary.find("Crashes, freezes and errors") != std::string::npos &&
                   summary.find("Dump files (") != std::string::npos,
               "export: summary.txt has the report, patch, crash and dump sections");
+        Check(summary.find("Player's note: ") != std::string::npos &&
+                  summary.find("Other software in the game") != std::string::npos &&
+                  summary.find("Last 30 s before the export") != std::string::npos,
+              "export: summary.txt has the note line, the other software and the last 30 s blocks");
         // Where: the block is always there; with a save loaded (Death seen this run) it names the spot and the zip
         // has a DS2Fix_devtest that goes there (the same goto line), and the log has the report's Where line.
         auto where = fixes::devtools::WhereNow();

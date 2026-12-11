@@ -454,8 +454,9 @@ std::vector<Setting> Build() {
                   "Something went wrong? Writes DS2Fix_report_<date>.zip to your Desktop: DS2Fix's logs of the last 5 "
                   "sessions (this one up to now), crash and freeze dumps, DS2Fix.ini and the game's options file, with "
                   "a summary.txt to read first. Your user name, computer name and Steam id are removed from the text "
-                  "files; save games are not included. Send the zip to whoever helps you with DS2Fix.",
-                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, diag::ExportAction};
+                  "files; save games are not included. You can type one line about what happened first (optional). "
+                  "Send the zip to whoever helps you with DS2Fix.",
+                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, diag::ExportPrompt};
         x.status = diag::ExportStatus;
         x.pageStatus = diag::ExportPageStatus;
         add(std::move(x));

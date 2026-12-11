@@ -291,6 +291,7 @@ std::atomic<unsigned> g_keptRaw{0}, g_keptPad{0};
 // Presses the game got and how many of them the latch kept, per VK (mouse buttons at their VK) and per pad button bit
 // (16 = LT, 17 = RT), for the traversal log (KeyPresses / PadPresses).
 std::atomic<uint32_t> g_keyPress[256], g_keyKept[256], g_padPress[18], g_padKept[18];
+std::atomic<uint32_t> g_pressSerial{0};  // any of the counts above went up (PressSerial)
 constexpr int kMouseVk[5] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
 constexpr uint64_t kLatchTag = 0x1A7C000000000000ull, kLatchMask = 0xFFFF000000000000ull;
 bool IsLatch(HRAWINPUT h) { return (reinterpret_cast<uint64_t>(h) & kLatchMask) == kLatchTag; }
@@ -376,7 +377,10 @@ void LatchRaw(RAWINPUT* in) {
         bool down = k.Message == WM_KEYDOWN || k.Message == WM_SYSKEYDOWN;
         bool up = k.Message == WM_KEYUP || k.Message == WM_SYSKEYUP;
         if (k.VKey == 0 || k.VKey >= 0xFF || (!down && !up)) return;
-        if (down && !g_keys[k.VKey].down) g_keyPress[k.VKey].fetch_add(1, std::memory_order_relaxed);
+        if (down && !g_keys[k.VKey].down) {
+            g_keyPress[k.VKey].fetch_add(1, std::memory_order_relaxed);
+            g_pressSerial.fetch_add(1, std::memory_order_relaxed);
+        }
         if (inputlatch::OnRaw(g_keys[k.VKey], down, frame) == inputlatch::RawAct::Defer && on) {
             g_keyKept[k.VKey].fetch_add(1, std::memory_order_relaxed);
             Hold(*in);
@@ -387,7 +391,10 @@ void LatchRaw(RAWINPUT* in) {
         for (int b = 0; b < 5; ++b) {
             uint16_t upBit = inputlatch::kMouseUps[b], downBit = upBit >> 1;
             if (m.usButtonFlags & downBit) {
-                if (!g_buttons[b].down) g_keyPress[kMouseVk[b]].fetch_add(1, std::memory_order_relaxed);
+                if (!g_buttons[b].down) {
+                    g_keyPress[kMouseVk[b]].fetch_add(1, std::memory_order_relaxed);
+                    g_pressSerial.fetch_add(1, std::memory_order_relaxed);
+                }
                 inputlatch::OnRaw(g_buttons[b], true, frame);
             }
             if (!(m.usButtonFlags & upBit)) continue;
@@ -551,6 +558,7 @@ void CountPad(DWORD user, const inputlatch::PadState& real, const inputlatch::Pa
     for (int i = 0; fresh && i < 16; ++i, fresh >>= 1) {
         if (!(fresh & 1)) continue;
         g_padPress[i].fetch_add(1, std::memory_order_relaxed);
+        g_pressSerial.fetch_add(1, std::memory_order_relaxed);
         if (!(real.buttons & (1u << i))) g_padKept[i].fetch_add(1, std::memory_order_relaxed);
     }
     constexpr uint8_t t = inputlatch::kTrigger;
@@ -558,6 +566,7 @@ void CountPad(DWORD user, const inputlatch::PadState& real, const inputlatch::Pa
     for (int i = 0; i < 2; ++i) {
         if (now[i] <= t || was[i] > t) continue;
         g_padPress[16 + i].fetch_add(1, std::memory_order_relaxed);
+        g_pressSerial.fetch_add(1, std::memory_order_relaxed);
         if (raw[i] <= t) g_padKept[16 + i].fetch_add(1, std::memory_order_relaxed);
     }
     prev = seen;
@@ -621,6 +630,7 @@ void SetShortPresses(bool on) {
                      on ? "kept for one frame" : "as the game reads them (vanilla)");
 }
 ShortPressCounts ShortPressesKept() { return {g_keptRaw.load(), g_keptPad.load()}; }
+uint32_t PressSerial() { return g_pressSerial.load(std::memory_order_relaxed); }
 PressCount KeyPresses(int vk) {
     if (vk <= 0 || vk > 0xFF) return {};
     return {g_keyPress[vk].load(std::memory_order_relaxed), g_keyKept[vk].load(std::memory_order_relaxed)};

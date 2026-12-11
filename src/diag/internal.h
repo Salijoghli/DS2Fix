@@ -17,6 +17,8 @@ std::vector<std::string> LateInfo();
 std::string RunTime();
 // Non-system modules in the process, "name (folder)" with notable ones marked (overlays, injectors).
 std::vector<std::string> ModuleList(bool& anyNotable);
+// The report's "Other software in the game" block (software.cpp; reads files, slow-ish: the export's worker thread).
+std::vector<std::string> OtherSoftwareLines();
 // The game's options file path ("" if none).
 std::wstring OptionsFilePath();
 }  // namespace diag

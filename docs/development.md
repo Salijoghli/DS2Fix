@@ -2309,6 +2309,43 @@ its own. A `Where:` line goes to the log when world / region / map area changed 
 `DS2Fix_devtest` runs `level=`, `gear=` and `goto=<region>/<x>,<y>,<z>` (equipped items, quests and save flags are
 not recreated).
 
+## How the problem report's extra blocks work
+
+`summary.txt` (`src/diag/report.cpp`) starts with the player's note, then two blocks made for remote debugging:
+- **Player's note**: the Mod Settings row's action is `diag::ExportPrompt`, which opens `menu::AskLine`: a small ImGui
+  box over the game (menu.cpp, drawn at Present like the toast). While it is open the game's input is blocked
+  (`input::SetBlocked`) and DS2Fix's hotkeys are off (`input::SetTextEntry`); characters come from the window's
+  WM_CHAR (handled before the rename editor's text listener), Backspace, Enter / pad A answers, Esc / pad B cancels.
+  Keys held when it opened (the Enter or Space that chose the row) are ignored until released, so that press neither
+  types nor answers; the key that closed it keeps the input blocked until it is up and 200 ms after (its raw release
+  must not reach the page). The answer goes through `diaglogic::NoteLine` (control characters out, 240 bytes) and the
+  anonymiser with the rest. F2 Dev has an ImGui field next to its button; `diag::ExportAction()` without a note (the
+  diagnostics probe) exports at once. Dev command `report=prompt` opens the prompt (tests type into it with the test
+  input layer).
+- **Other software in the game** (`src/diag/software.cpp`, decisions in `src/softwarelogic.h`, unit tested in
+  `tests/test_software.cpp`), made on the export's worker thread: every `*.dll` / `*.asi` in the game folder (and
+  `scripts\` / `plugins\` `*.asi`) other than the game's own (bink, steam_api) and DS2Fix itself, named from its
+  RT_VERSION resource read as data (`LoadLibraryEx` with `LOAD_LIBRARY_AS_DATAFILE`, parsed by
+  `softwarelogic::ParseVersion`: no version.dll call, which a proxy in the game folder could replace) and, when that
+  names no known product, from marker strings in its first 48 MB (DXVK has no version resource). `steam_api64.dll`
+  is listed only when it isn't Valve's or `steam_api64_o.dll` is beside it. Loaded modules are matched against
+  `softwarelogic::kModules` (overlays, injectors; the same table names them in the log's `Modules:` list), running
+  processes against `kProcesses` (only names from that list are kept). A d3d9.dll in the game folder or a loaded
+  graphics injector (ReShade, Special K, DXVK, dgVoodoo, ENB, GeDoSaTo) gives the WARNING line; DS2Fix's own DXVK
+  (`DS2Fix\dxvk\d3d9.dll`, the Vulkan renderer) is named without one.
+- **Last 30 s** (`src/diag/recent.cpp`, decisions and format in `src/recentlogic.h`, unit tested in
+  `tests/test_recent.cpp`): a frame-limiter tick listener (game thread) pushes into a 256-event ring, on changes only.
+  Presses: one atomic (`input::PressSerial`) tells whether any of input.cpp's press counts moved; only then the 256 key
+  and 18 pad counts are compared. A key gets the gameplay commands bound to it (`keybinds::CommandsOn`, names in
+  `recentlogic::CommandName`), a pad button its Controller action (`padbinds::Current`); in menus only the key. No key
+  is taken while a DS2Fix text entry, the prompt or the F2 menu is open (`input::TextEntry` / `Blocked`); the wheel
+  as up / down. Death's move state comes from the traversal log's tick (`recent::NoteMove`, its existing
+  `MoveStateNameOf` read), screens from `gamestate::Reason`, loads from `framelimiter::Loading`, the active gear from
+  `gearscroll::ActiveRadialSlot` (4 times a second in gameplay), world / map area and equipped items from the Where
+  snapshot (`devtools::WhereNow`, once a second). Repeats within 1 s merge (`x3`), move states within 1 s of each
+  other join on one line. The ring's own cost is in the block's heading and in every `Perf:` line (`report ring
+  N us`). The window ends when the note prompt opened, so time spent typing doesn't push the moments before out.
+
 ## How the traversal log works
 
 Player builds, always on (`src/diag/traversal.cpp`, decisions in `src/traversallogic.h`, unit tested in

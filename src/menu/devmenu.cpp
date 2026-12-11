@@ -465,8 +465,16 @@ void Diagnostics() {
     }
     ImGui::SameLine();
     ImGui::TextDisabled("[Debug] VerboseLog: chatty lines (every render target the game creates, ...)");
-    // Also on the Mod Settings page (General > Stability); here for when the page isn't available.
-    if (ImGui::Button("Export problem report")) diag::ExportAction();
+    // Also on the Mod Settings page (General > Stability); here for when the page isn't available. The note (optional)
+    // goes to the top of summary.txt.
+    static char note[200] = "";
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 22);
+    ImGui::InputTextWithHint("##reportnote", "what happened (optional, one line)", note, sizeof note);
+    ImGui::SameLine();
+    if (ImGui::Button("Export problem report")) {
+        diag::ExportAction(note);
+        note[0] = 0;
+    }
     ImGui::SameLine();
     ImGui::TextDisabled("%s", diag::ExportStatus());
 }

@@ -1,5 +1,6 @@
 // Traversal log (see traversal.h; decisions in traversallogic.h).
 #include "diag/traversal.h"
+#include "diag/recent.h"
 
 #include <windows.h>
 
@@ -167,6 +168,7 @@ void Tick(double now) {
     }
     char st[96];
     fixes::cutsceneskip::MoveStateNameOf(chr, st, sizeof st);
+    recent::NoteMove(st);  // the report's last-30-s ring (recent.h)
     in.now = now, in.dt = dt, in.state = st;
     in.posOk = Pos(chr, in.pos);
     LiveSampler smp(chr);

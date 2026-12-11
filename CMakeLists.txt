@@ -99,6 +99,8 @@ add_library(DS2Fix SHARED
     src/diag/report.cpp
     src/diag/perf.cpp
     src/diag/traversal.cpp
+    src/diag/recent.cpp
+    src/diag/software.cpp
     src/diagtest.cpp
     src/fixes/worldmap.cpp
     src/fixes/waypoint.cpp
@@ -344,6 +346,8 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_itemhelp.cpp
         tests/test_savebackup.cpp
         tests/test_diag.cpp
+        tests/test_software.cpp
+        tests/test_recent.cpp
         tests/test_loadtimes.cpp
         tests/test_fastunpack.cpp
         tests/test_title.cpp

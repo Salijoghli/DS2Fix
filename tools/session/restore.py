@@ -52,14 +52,14 @@ def kill_watchers():
 
 
 def user_export(path):
-    """A report the user exported (F2 / Mod Settings) while playing in the test's game, not the diagtest probe's
-    (the only probe that exports): its DS2Fix.log has no DiagTest line."""
+    """A report the user exported (F2 / Mod Settings) while playing in the test's game, not a test's: its DS2Fix.log
+    has no DiagTest line (the diagtest probe) and no 'Dev: report:' line (the dev command report=prompt)."""
     try:
         with zipfile.ZipFile(path) as z:
             log = z.read('DS2Fix.log').decode('utf-8', 'replace')
     except Exception:
         return False
-    return 'DiagTest:' not in log
+    return 'DiagTest:' not in log and 'Dev: report:' not in log
 
 
 def main():

@@ -16,12 +16,14 @@
 #include "buildcheck.h"
 #include "diag/diag.h"
 #include "diag/internal.h"
+#include "diag/recent.h"
 #include "diag/traversal.h"
 #include "diaglogic.h"
 #include "fixes/camera.h"
 #include "fixes/devtools.h"
 #include "log.h"
 #include "menu/menu.h"
+#include "timing.h"
 #include "wherelogic.h"
 
 namespace diag {
@@ -34,6 +36,8 @@ std::mutex g_statusMutex;
 std::string g_status, g_pageStatus;
 std::mutex g_exportMutex;  // one export at a time
 std::wstring g_lastPath;    // under g_statusMutex
+std::string g_note;         // the player's note for the next export (ExportAction), under g_statusMutex
+double g_promptAt = -1;     // timing::Seconds() when the note prompt opened (-1 none), under g_statusMutex
 
 bool ReadFileShared(const std::wstring& path, std::string& out, size_t maxBytes = SIZE_MAX) {
     // Share write too: DS2Fix.log is open for writing (by this process) while it is copied.
@@ -240,7 +244,8 @@ const char* kReadme =
     "Send the whole zip to the person who gave you DS2Fix, with a few words about what happened and when.\r\n"
     "\r\n"
     "What is inside:\r\n"
-    "  summary.txt         the short version: where Death was, DS2Fix and game version, your PC, warnings,\r\n"
+    "  summary.txt         the short version: your note, other mods and overlays in the game, where Death was,\r\n"
+    "                      DS2Fix and game version, your PC, the last 30 s before the export, warnings,\r\n"
     "                      crashes and freezes\r\n"
     "  DS2Fix.log          the current (or last) game session; DS2Fix.1.log .. DS2Fix.4.log are the sessions before\r\n"
     "  DS2Fix_crash_*.dmp  memory snapshots written when the game crashed (newest few)\r\n"
@@ -257,8 +262,12 @@ const char* kReadme =
     "memory snapshots of the game only (no other programs); they hold the game's own data and file paths.\r\n";
 }  // namespace
 
-bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
+bool ExportReport(std::wstring& zipPath, std::string& summaryOut, const std::string& noteIn, double until) {
     std::lock_guard exportLock(g_exportMutex);
+    // The last 30 s first (as close to the export as possible), then the rest.
+    const std::vector<std::string> recentLines = recent::ReportLines(until);
+    const std::string recentCost = recent::CostText();
+    const std::string note = diaglogic::NoteLine(noteIn);
     // Where Death is (the game thread's last snapshot): logged first, so the log copy in the zip carries it too.
     wherelogic::Snapshot where = fixes::devtools::WhereNow();
     // The camera too: some problems show only from one direction (shadows gone at some view angles, ...).
@@ -321,11 +330,19 @@ bool ExportReport(std::wstring& zipPath, std::string& summaryOut) {
     std::string s;
     s += std::format("DS2Fix problem report, made {}\n\n", diaglogic::Stamp(now));
     s += buildcheck::ReportText() + "\n" + buildcheck::BranchText() + "\n\n";
+    s += note.empty() ? "Player's note: (none)\n\n" : "Player's note: \"" + note + "\"\n\n";
+    for (auto& l : OtherSoftwareLines()) s += l + "\n";
+    s += "\n";
     s += "Where (Death; DS2Fix_devtest in this zip takes the dev toolkit there):\n";
     for (auto& l : wherelogic::Block(where, spot)) s += l + "\n";
     s += "\n";
     for (auto& l : HeaderLines()) s += l + "\n";
     for (auto& l : LateInfo()) s += "Later     " + l + "\n";
+    s += std::format("\nLast 30 s before the export ({}keys and buttons with the game command bound to them, nothing "
+                     "typed is recorded; move = Death's move states; cost {}):\n",
+                     until >= 0 ? "until the note prompt opened; " : "", recentCost);
+    if (recentLines.empty()) s += "  nothing recorded\n";
+    for (auto& l : recentLines) s += l + "\n";
     s += std::format("\nThis run (up {}):\n", RunTime());
     for (auto& l : logger::SummaryLines()) s += "  " + l + "\n";
     auto wd = GetWatchdogInfo();
@@ -415,8 +432,16 @@ std::atomic<bool> g_busy{false};
 // The export itself, on its own thread: reading the logs and dumps, wevtutil and the zip take up to a few seconds.
 void RunExport() {
     std::wstring path;
-    std::string summary;
-    bool ok = ExportReport(path, summary);
+    std::string summary, note;
+    double until = -1;
+    {
+        std::lock_guard lock(g_statusMutex);
+        note = std::move(g_note);
+        g_note.clear();
+        until = g_promptAt;
+        g_promptAt = -1;
+    }
+    bool ok = ExportReport(path, summary, note, until);
     std::string shown, where, name;
     if (ok) {
         std::wstring desktop = DesktopDir();
@@ -447,13 +472,14 @@ DWORD WINAPI ExportThread(LPVOID) {
 
 // Menu button (game thread): starts the export on a worker thread so the game keeps running. Every line logged up to
 // the click is already handed to Windows, so the worker's copy of DS2Fix.log has it.
-void ExportAction() {
+void ExportAction(const std::string& note) {
     if (g_busy.exchange(true)) {
         menu::Notify("DS2Fix: the problem report is still being written", 4);
         return;
     }
     {
         std::lock_guard lock(g_statusMutex);
+        g_note = note;
         g_status = "Exporting...";
         g_pageStatus = "Exporting...";
     }
@@ -463,6 +489,32 @@ void ExportAction() {
         RunExport();
         g_busy = false;
     }
+}
+
+namespace {
+void OnNote(bool ok, const std::string& text) {
+    if (ok) {
+        ExportAction(text);
+    } else {
+        std::lock_guard lock(g_statusMutex);
+        g_status = g_pageStatus = "Export cancelled";
+        g_promptAt = -1;
+    }
+}
+}  // namespace
+
+// Mod Settings row: a one-line note first ("what happened", optional), then the export.
+void ExportPrompt() {
+    if (g_busy) {
+        menu::Notify("DS2Fix: the problem report is still being written", 4);
+        return;
+    }
+    if (!menu::AskLine("DS2Fix: export a problem report",
+                       "What happened? One line for summary.txt, optional: Enter on an empty line is fine.", OnNote))
+        return;
+    std::lock_guard lock(g_statusMutex);
+    g_pageStatus.clear();  // the row keeps its label while the prompt is open
+    g_promptAt = timing::Seconds();
 }
 
 bool ExportBusy() { return g_busy; }

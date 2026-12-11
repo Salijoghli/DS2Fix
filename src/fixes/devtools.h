@@ -52,6 +52,7 @@
 //   movieget=<swf>|<path>        read a number / string of a drawn movie whose SWF name contains <swf>
 //   movieset=<swf>|<path>=<n>    set a number there (e.g. movieset=npcdialog|_root.m_PageMC._alpha=0). UI only.
 //   saves=allow                  switch the save guard off again (menu only; logged)
+//   report=prompt                Mod Settings' Export problem report: the note prompt, then the export (diag.h)
 //   faststart=<0|1>              the F2 Testing switch "Loads: fast start (240 FPS until unpacking)" (comparisons)
 //   polejump=<AB>                the F2 Testing switches "Pole jump: stick away + Jump jumps" (A) and "Jump alone jumps off" (B), 0/1 each
 //   animwindow=0|1               the F2 Testing switch "Moves: windows crossed in one frame count" (and its counts)
