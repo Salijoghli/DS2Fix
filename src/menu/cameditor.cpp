@@ -2,12 +2,16 @@
 //
 // Opening: Open() (the rows' action, any thread; the editor has no key, an old [Camera] EditorKey is ignored) sets a
 // request; Update (Present
-// thread, called by the overlay every frame) takes it: it closes the F2 menu, then, while the game is paused or a
-// menu window is in front (the Mod Settings page, the pause menu), presses Esc as the player would (Back on the page
-// returns to the pause menu, Esc there resumes; tools/modmenutest.ps1 does the same): each press held 0.1 s (the game
-// reads keys once a frame, a down and up sent together were lost), the next one once the menu reacted (esctap.h), at
-// most 5 in 12 s. Once the game has been in gameplay for 0.25 s the panel opens; otherwise the request is dropped
-// (logged). Requests while one is under way are ignored (repeated clicks on the row restarted it).
+// thread, called by the overlay every frame) takes it: it closes the F2 menu, then gets the game back to gameplay.
+// Direct closing (camedopenlogic.h; F2 Dev > Testing switch, on by default): the Mod Settings page and then the pause
+// menu get the Back their own Esc / Cancel release runs, called in the movies on the game thread (menu/modpage.cpp,
+// menu/native.cpp: gfx::SendKeyUp), and the pause menu that comes back after the page is never drawn (hidden while
+// closing). The player saw it for about a second when Esc presses did this (Back on the page, then the pause menu
+// with its intro, then Esc). No key reaches the game. Fallback, and the switch off: while the game is paused or a menu
+// window is in front, Esc is pressed as the player would (tools/modmenutest.ps1 does the same): each press held 0.1 s
+// (the game reads keys once a frame, a down and up sent together were lost), the next one once the menu reacted
+// (esctap.h), at most 5 in 12 s. Once the game has been in gameplay for 0.25 s the panel opens; otherwise the request
+// is dropped (logged). Requests while one is under way are ignored (repeated clicks on the row restarted it).
 //
 // While open:
 //   - the game gets no input (input::SetBlocked, re-asserted every frame); the editor reads the keys with
@@ -40,6 +44,7 @@
 
 #include <imgui.h>
 
+#include "camedopenlogic.h"
 #include "config.h"
 #include "esctap.h"
 #include "fixes/camera.h"
@@ -109,6 +114,19 @@ double g_padRetry = 0;
 std::atomic<bool> g_request{false};
 std::atomic<St> g_pub{St::Idle};  // g_st for other threads
 std::atomic<bool> g_eatEsc{false}, g_eatEnter{false};
+
+// Direct closing (camedopenlogic.h). g_direct: the Testing switch; the rest is for the opening under way, read by the
+// game thread's menu hooks (MenuCloseNow, NoteMenu).
+std::atomic<bool> g_direct{true};
+bool g_directThis = false;
+std::atomic<bool> g_hide{false}, g_back{false};
+std::atomic<double> g_menuSeenAt{-1};
+std::atomic<int> g_pageBacks{0}, g_listBacks{0};
+
+void EndMenuClose() {
+    g_hide = false;
+    g_back = false;
+}
 
 // ---- keys
 struct Edge {
@@ -224,8 +242,11 @@ void Enter(double now) {
     cam::SetProbe(true);
     cam::SetOrbit(true, 0, 0);
     SetState(St::Active);
-    logger::Info("CameraEditor: opened ({} Esc tap(s) to get back to gameplay): {}; HUD {}, world running", g_escClose.count,
-                 Describe(g_v), g_hideHud ? "hidden" : "shown");
+    EndMenuClose();
+    logger::Info("CameraEditor: opened ({}{} Esc tap(s), {} Mod Settings page Back(s), {} pause list Back(s) to get back to "
+                 "gameplay): {}; HUD {}, world running",
+                 g_directThis ? "direct closing, " : "Esc presses, ", g_escClose.count, g_pageBacks.load(),
+                 g_listBacks.load(), Describe(g_v), g_hideHud ? "hidden" : "shown");
 }
 
 // Save: each value whose text differs from the ini's goes through settings::Write (ini + the module's Reload), as the
@@ -336,6 +357,15 @@ void HandleInput(double now) {
     }
 }
 
+// Pad A down (closing: its release would reach the pause list). An empty slot is asked once a second (XInput is slow).
+bool PadA(double now) {
+    XINPUT_STATE p{};
+    if (!g_padConnected && now < g_padRetry) return false;
+    g_padConnected = input::ReadPad(0, &p) == ERROR_SUCCESS;
+    if (!g_padConnected) g_padRetry = now + 1.0;
+    return g_padConnected && (p.Gamepad.wButtons & XINPUT_GAMEPAD_A);
+}
+
 bool PadAorB() {
     XINPUT_STATE p{};
     return g_padConnected && input::ReadPad(0, &p) == ERROR_SUCCESS &&
@@ -367,6 +397,7 @@ void UpdateLocked(double now) {
         case St::Idle: {
             if (!g_request.exchange(false)) return;
             if (!Available()) {
+                EndMenuClose();
                 logger::Write("CameraEditor: not opened (no game loaded, or a cutscene / loading screen)");
                 return;
             }
@@ -376,9 +407,16 @@ void UpdateLocked(double now) {
             g_escClose.Reset(now, 0.3);  // first press 0.3 s after the request (the F2 menu's own close first)
             g_lastSig = MenuSig();
             g_settle.Reset();
+            g_directThis = g_direct.load();
+            g_menuSeenAt = -1;
+            g_pageBacks = 0;
+            g_listBacks = 0;
+            g_back = false;
+            g_hide = g_directThis;  // from now on: the pause list that comes back is never drawn
             SetState(St::Closing);
-            logger::Info("CameraEditor: requested ({}{}), returning to gameplay", wasMenu ? "F2 menu closed, " : "",
-                         fixes::gamestate::InGameplay() ? "in gameplay" : "game paused or a menu in front");
+            logger::Info("CameraEditor: requested ({}{}), returning to gameplay ({})", wasMenu ? "F2 menu closed, " : "",
+                         fixes::gamestate::InGameplay() ? "in gameplay" : "game paused or a menu in front",
+                         g_directThis ? "direct: the menus' own Back, the pause menu hidden" : "Esc presses");
             return;
         }
         case St::Closing: {
@@ -389,6 +427,7 @@ void UpdateLocked(double now) {
             }
             if (now - g_t0 > kOpenTimeout) {
                 g_escClose.Release();
+                EndMenuClose();
                 SetState(St::Idle);
                 logger::Info("CameraEditor: NOT opened, the game did not get back to gameplay within {:.0f} s ({} Esc "
                              "taps; paused {}, loading {})",
@@ -398,13 +437,23 @@ void UpdateLocked(double now) {
             // Esc only while the game is paused (pause menu, Mod Settings page) or a menu window is in front: in
             // gameplay it would open the pause menu.
             bool paused = !gameplay && fixes::framelimiter::Paused() && !fixes::framelimiter::Loading() && !menu::IsOpen();
+            camedopen::In in;
+            in.direct = g_directThis;
+            in.sinceRequest = now - g_t0;
+            in.acceptHeld = input::KeyDown(VK_RETURN) || input::KeyDown(VK_SPACE) || input::KeyDown(VK_LBUTTON) || PadA(now);
+            in.f2Open = menu::IsOpen();
+            in.blocked = input::Blocked();
+            double seen = g_menuSeenAt.load();
+            in.sinceMenuSeen = seen < 0 ? 1e9 : now - seen;
+            const camedopen::Out plan = camedopen::Decide(in);
+            g_back = plan.back && !gameplay;
             unsigned sig = MenuSig();
             if (sig != g_lastSig) {
                 g_lastSig = sig;
                 logger::Info("CameraEditor: now Mod Settings page {}, paused {}, gameplay {} ({:.1f} s)", sig & 1,
                              (sig >> 1) & 1, (sig >> 2) & 1, now - g_t0);
             }
-            switch (g_escClose.Update(now, sig, paused && input::IsGameActive() && !input::Blocked(), kMaxEsc)) {
+            switch (g_escClose.Update(now, sig, plan.esc && paused && input::IsGameActive() && !input::Blocked(), kMaxEsc)) {
                 case esctap::Closer::Step::Pressed:
                     logger::Info("CameraEditor: Esc {} down to close the menus (Mod Settings page {}, paused {}, "
                                  "gameplay {})",
@@ -517,6 +566,10 @@ void DrawLocked() {
 void InstallEarly() { input::AddKeyFilter(&KeyFilter); }
 
 void Open() {
+    // Direct closing hides the pause list from this frame on (the F2 menu's row over the pause menu: taken at the next
+    // Present, the list was drawn once more after the F2 menu closed; run 2 on 2026-12-11). Update undoes it if the
+    // request is ignored or dropped.
+    if (g_direct.load() && g_pub.load() == St::Idle && Available()) g_hide = true;
     g_request = true;
 }
 
@@ -525,6 +578,23 @@ bool Available() { return cam::GameplayCameraActive() && !fixes::framelimiter::L
 bool Active() { return g_pub.load() == St::Active; }
 
 bool Busy() { return g_pub.load() != St::Idle; }
+
+bool DirectClose() { return g_direct.load(); }
+void SetDirectClose(bool on) {
+    g_direct = on;
+    logger::Info("CameraEditor: {} (F2 Dev > Testing)", on ? "direct closing: the menus' own Back, the pause menu hidden"
+                                                             : "closing the menus with Esc presses (as before)");
+}
+
+MenuClose MenuCloseNow() {
+    if (!g_hide.load()) return MenuClose::None;
+    return g_back.load() ? MenuClose::HideAndBack : MenuClose::Hide;
+}
+
+void NoteMenu(int kind, bool backSent) {
+    g_menuSeenAt = timing::Seconds();
+    if (backSent) ++(kind == 0 ? g_pageBacks : g_listBacks);
+}
 
 bool Update() {
     std::lock_guard lock(g_mx);
@@ -548,6 +618,9 @@ Status GetStatus() {
     s.drawn = g_drawn;
     s.orbitYaw = g_yaw;
     s.orbitPitch = g_pitch;
+    s.escTaps = g_escClose.count;
+    s.pageBacks = g_pageBacks.load();
+    s.listBacks = g_listBacks.load();
     return s;
 }
 

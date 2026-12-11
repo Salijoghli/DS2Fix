@@ -2,6 +2,7 @@
 // "Mod Settings" and "Restart from checkpoint" entries in the game's own pause menu, "Mod Settings" in the title menu
 // (see docs/development.md, The game's menus behind the Mod Settings page).
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,14 @@ void ArmTestRestart();
 bool PhotoRowShown();
 // Test probe (phototest): the shown pause menu's "Photo mode" row is chosen at its next draw (as a click). Any thread.
 void TestChoosePhotoRow();
+// Test probe (camedtest): the shown pause menu's "Mod Settings" row is chosen at its next draw (as a click). Any thread.
+void TestChooseModRow();
+// Test probe (camedtest): draws of genericselection lists (the pause menu) since startup, and how many of them had the
+// list visible (its root not hidden by the camera editor's closing). Counted just before each draw. Any thread.
+struct SelectionDraws {
+    uint32_t drawn = 0, shown = 0;
+};
+SelectionDraws GetSelectionDraws();
 
 // Test probe (pausetest): the next pause menu leaves out Photo mode (drop 1) or Restart and Photo mode (2), as when
 // photo mode isn't available or in a state without Restart. Any thread.

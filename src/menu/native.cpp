@@ -77,6 +77,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -100,11 +101,14 @@
 #include "input.h"
 #include "log.h"
 #include "memory.h"
+#include "camedopenlogic.h"
+#include "menu/cameditor.h"
 #include "menu/menu.h"
 #include "menu/modpage.h"
 #include "menu/photomode.h"
 #include "patches.h"
 #include "pauserowslogic.h"
+#include "timing.h"
 
 namespace menu::native {
 namespace {
@@ -149,6 +153,8 @@ void* g_popupRoot = nullptr;  // that confirmation's movie (genericpopup), once 
 bool g_backFromConfirm = false;  // No / Back in it: highlight the Restart row when the pause menu comes back
 bool g_testRestart = false;   // test mode "restart": Restart row and Yes are preselected
 std::atomic<bool> g_choosePhoto{false};  // test probe (phototest): choose the Photo mode row at the next draw
+std::atomic<bool> g_chooseMod{false};    // test probe (camedtest): choose the Mod Settings row at the next draw
+std::atomic<uint32_t> g_selDrawn{0}, g_selShown{0};  // test probe (camedtest): list draws, those with the list visible
 std::atomic<bool> g_armRestart{false};  // test probes (ArmTestRestart): "restart" for the next pause menu
 bool g_testModSettings = false;  // test mode "modsettings": Mod Settings row preselected (pause and title menu)
 bool g_testQuit = false;         // test mode "quit": Quit Game preselected, No preselected in the game's popups
@@ -1410,24 +1416,83 @@ int MovieKind(void* root) {
     return k;
 }
 
-// The probe's choice of the Photo mode row: the movie's own click handler (OnListClick sends returnSelection with the
-// list's selected row), so it reaches the game exactly as a click or Enter on the row does.
-void ChoosePhotoRow(void* root) {
-    int row = MovieRow(kRowPhoto);
+// The probe's choice of one of our rows (Photo mode, Mod Settings): the movie's own click handler (OnListClick sends
+// returnSelection with the list's selected row), so it reaches the game exactly as a click or Enter on the row does.
+void ChooseRow(void* root, int code, const char* label) {
+    int row = MovieRow(code);
     if (row < 0) {
-        logger::Info("Native menu TEST: '{}' is not in the pause menu, not chosen", kPhotoLabel);
+        logger::Info("Native menu TEST: '{}' is not in the pause menu, not chosen", label);
         return;
     }
     gfx::SetNumber(root, "_root.m_PageMC.m_List.selectedIndex", row);
-    logger::Info("Native menu TEST: choosing '{}' (row {})", kPhotoLabel, row + 1);
+    logger::Info("Native menu TEST: choosing '{}' (row {})", label, row + 1);
     Call(root, "_root.OnListClick", {});
+}
+
+// A genericselection movie by its file name, for a movie too young for MovieKind (its first draws).
+bool SelectionUrl(void* root) {
+    std::string url;
+    if (!gfx::GetString(root, "_root._url", url)) return false;
+    for (auto& c : url) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return url.find("genericselection") != std::string::npos;
+}
+
+// The camera editor closing the menus directly (camedopenlogic.h, menu/cameditor.cpp): a list drawn meanwhile (the
+// pause menu coming back after the Mod Settings page, or the one under the F2 menu) is not drawn (its root hidden)
+// and, once set up (rows shown), gets the release of Cancel its own handleInput takes ("A parent returnCancel", what
+// the player's Esc runs; no key event), again after a second if it stays. Shown again if it outlives the closing.
+double g_edBackAt = -1;
+void CamEdDraw(void* root, int kind) {
+    using MC = menu::cameditor::MenuClose;
+    const MC mc = menu::cameditor::MenuCloseNow();
+    double hidden = 0;
+    gfx::GetNumber(root, "_root.ds2fixEdHidden", hidden);
+    if (mc == MC::None) {
+        g_edBackAt = -1;
+        if (hidden != 0) {
+            gfx::SetBool(root, "_root._visible", true);
+            gfx::SetNumber(root, "_root.ds2fixEdHidden", 0);
+            logger::Write("Native menu: list shown again (the camera editor's closing is over)");
+        }
+        return;
+    }
+    // Every draw: the game shows the control again after it set the list up (run 1 on 2026-12-11: hidden once at the
+    // first draw, visible again from the next).
+    gfx::SetBool(root, "_root._visible", false);
+    if (hidden == 0) {
+        gfx::SetNumber(root, "_root.ds2fixEdHidden", 1);
+        logger::Write("Native menu: list hidden while the camera editor closes the menus");
+    }
+    // Back only once the list takes input: set up (rows shown) and its intro over (OnPageLoop sets g_AllowSound at
+    // the end of m_PageMC's intro). A Cancel during the intro resumed the game but left the list on screen for good,
+    // with no gameplay HUD (run 1 on 2026-12-11); the player's Esc can't reach it that early.
+    double shown = 0, allow = 0;
+    bool ready = kind == 1 && gfx::GetNumber(root, "_root.ds2fixListShown", shown) && shown != 0 &&
+                 gfx::GetNumber(root, "_root.g_AllowSound", allow) && allow != 0;
+    bool sent = false;
+    if (mc == MC::HideAndBack && ready && camedopen::BackDue(timing::Seconds(), g_edBackAt)) {
+        g_edBackAt = timing::Seconds();
+        logger::Write("Native menu: the camera editor closes the menus: the list's own Back (its Cancel release, no key)");
+        sent = gfx::SendKeyUp(root, 8);  // DSNavigationCode.CANCEL
+        if (!sent) logger::Write("Native menu: the list's Back could not be called");
+    }
+    menu::cameditor::NoteMenu(1, sent);
 }
 
 void DrawBody(void* root) {
     int kind = MovieKind(root);
     if (kind == 1) SelectionDraw(root);
     else if (kind == 2) TitleDraw(root);
-    if (kind == 1 && root == g_pauseRoot && !g_rows.empty() && g_choosePhoto.exchange(false)) ChoosePhotoRow(root);
+    if (kind == 1 && root == g_pauseRoot && !g_rows.empty() && g_choosePhoto.exchange(false))
+        ChooseRow(root, kRowPhoto, kPhotoLabel);
+    if (kind == 1 && root == g_pauseRoot && !g_rows.empty() && g_chooseMod.exchange(false)) ChooseRow(root, kRowMod, kLabel);
+    bool selection = kind == 1 || (kind < 0 && SelectionUrl(root));
+    if (!selection) return;
+    CamEdDraw(root, kind);
+    double visible = 1;
+    gfx::GetNumber(root, "_root._visible", visible);
+    ++g_selDrawn;
+    if (visible != 0) ++g_selShown;
 }
 
 bool SafeDraw(void* root) {
@@ -1454,6 +1519,8 @@ void OnDraw(void* root) {
 void SetPauseShownListener(void (*fn)(void* root, int rows)) { g_shownListener = fn; }
 bool PhotoRowShown() { return g_photoShown.load(); }
 void TestChoosePhotoRow() { g_choosePhoto = true; }
+void TestChooseModRow() { g_chooseMod = true; }
+SelectionDraws GetSelectionDraws() { return {g_selDrawn.load(), g_selShown.load()}; }
 
 void SetTestDrop(int drop) { g_testDrop = drop; }
 

@@ -7,6 +7,12 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Camera editor without the pause menu** (2026-12-11, branch work/camedopen): from the Mod Settings page the
+  menus close by their own Back (no Esc presses) and the pause menu that comes back is hidden. Run 3 (camedtest PASS): the
+  Esc way 22 visible pause list frames; direct from the page, F2 over the page and F2 over the pause menu 0 visible
+  (15 / 15 / 6 list draws), 0 Esc, the same end state as the Esc way (window, pause, input block, cursor). Then the user tries
+  it. F2: "Camera editor: no pause menu on the way". "Appearance..." still closes the menus with Esc presses
+  (esctap.h); same idea could replace them.
 - [ ] **Easier jump off poles** (2026-12-11, branch work/polejump; approved by the user after the RN02a swing passes):
   on a pole, Jump alone jumps off backwards (fed stick away from the pole), stick away + Jump jumps off instead of
   climbing; other stick + Jump moves and stick-only climbing as in the game. Check in game: RN02a pillars 1 / 2 with
