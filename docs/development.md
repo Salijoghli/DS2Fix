@@ -4071,24 +4071,46 @@ while settling); at most one per 10 s, 30 per run. Only in gameplay (gamestate::
 camera editor freeze / F2 / photo mode, the rendered camera known). fixes/envvolume notes every ambient volume draw with
 the camera inside its box (with the fix on or off) and the draws it changed; the line lists the boxes of the step's
 frame (and the frame before when they differ). The last 5 go to summary.txt ("Screen darkening events"); the Perf line
-has the check's CPU per frame and the GPU line `brightness check`. Checked (2026-12-11, two launches, 60 FPS cap, the
-crag walked with `walk=` from 14839,-1374 via 15400,-600 to 16145,198 and back; `envvolume=0|1` is the dev toolkit's
-switch): fix off, `Darkening: the picture went darker 45.5 -> 18.4 (x0.40) in 1 frame and held 8 frames ... camera at
-15400,-606,13020 yaw 93 pitch -0; Death: world Z1_OS_06 ... at 15314,-722,12954 ...; camera inside ambient volume(s):
-16733,-771,13645 (size 3500x5000x2500); ambient volume fix off (changed 0 draw(s) in that frame); 61 fps` (launch A),
-and in launch B the way out of it, `brighter 24.8 -> 53.9 (x2.17)`, same box. Fix on, two walks each way: nothing,
-except once right after switching it on (`brighter 15.7 -> 25.2 (x1.61) in 2 frames`, fix changed 1 draw: probably the
-held dark state lifting; not seen on the repeat). Normal play (walking, turning, jumps, attacks), the O menu, the pause
-menu, two travels: no event after the settle time was added (before it: one at a travel's arrival). Cost per frame: CPU
-0.013-0.015 ms; GPU 0.14 ms with a copy every frame (launch A), shrink only 0.00 ms; batched (4 frames per copy, launch
-C): GPU 0.04 ms, CPU 0.010 ms per frame (3600 frames read, 0 dropped, 0 skipped). Launch C (batched build): fix off,
-`darker 35.5 -> 19.9 (x0.56) ... camera at 15019,-1130,13090 yaw -69 pitch -8 ... camera inside ambient volume(s):
-16733,-771,13645 (size 3500x5000x2500); ambient volume fix off` and `brighter 20.3 -> 41.8` on another walk (the start
-spot was already dark after the arrival, so only the way out was seen). Switching the fix on while the frame is dark
-logs one `brighter` step when it first engages (seen twice: an artefact of toggling). Fix on, five walks: once `darker
-42.5 -> 22.1 (x0.52) ... camera at 15307,-705,13030 yaw -19 pitch 17 ... box B ... fix on (changed 1 draw(s) in that
-frame)`, not seen again on the repeat with screenshots. Open: whether the fix leaves a darkening on foot at some camera
-angles (the rides showed none); the next one the detector logs says where.
+has the check's CPU per frame and the GPU line `brightness check`. **Steps while turning and dark states (2026-12-11,
+work/darken2).** Game MCP launch 40 went dark (12.2) at Vulgrim during a pad sweep and only the way out was logged, so
+the detector also reads the 32x18 tiles (Sample::tiles, filled from the same read-back) and: (1) a step whose camera
+turned over 4 but at most 15 degrees per frame (moved at most 60 units) counts when, at the shift of the old picture
+that matches the new one best (least spread of the tiles' log ratios; searched up to 0.6 tiles per degree turned + 1, at
+most 12 x 9 tiles), at least 80 % of the compared tiles (old tile >= 4, at least 120 compared) went darker than 0.75x
+(brighter than 1.33x): a turn slides the picture (the matching shift shows no change), a lighting switch changes every
+tile; the hold then allows turns up to 15 degrees per frame. (2) A dark state: a running level (moving average over ~480
+samples, from the end of the settle time, frozen while dark) and a sample under 0.4x of it starts one; logged ("stayed
+dark") when it lasts 180 samples with the camera within 400 units of where it started; over at 0.55x or when the camera
+leaves (then the level restarts there); not when a darker step already logged it. Replayed on the 56 game MCP luma
+tracks of launches 2026-12-10..11 (crag rides, Tree and Vulgrim sweeps): no dark state (the crag's dark states are
+0.42-0.6x, caught as steps); the tracks have no tiles, so the turning check is covered by the unit tests only (a sweep
+past a bright doorway halving the average in a frame: nothing; the same sweep with the light at 0.4x: logged as
+turning). Every line now has the turn per frame (yaw / pitch) and the tile share with its shift. Checked (game MCP
+launch 41, local/framecap on this, both fixes on, auto capture armed both ways, 60 FPS cap): goto
+Z1_OS_06/18665,844,13114, 360-degree pad sweeps in 20-degree looks at pitch -8 / -28 / -35, the step to 18634,884 with
+six 15-degree looks, the walk to 18436,795 (the launch-40 brightening spot) with six -20-degree looks, a luma track
+every 2 frames (6005 rows, 210 s): no darkening line, no trigger, 15 normal captures; luma 29.5..62.2 (lowest on the
+walk to 18436), no change over 20 % within 2 frames, zone mask 0x2 throughout; the check 0.011 ms CPU per frame. The
+dark state of launch 40 did not come back. The pad looks turn at most 1.55 degrees per frame (p99 0.5), under the old
+4-degree gate, so launch 40's missed drop was probably not a turn: a fall spread over more than two frames, or one
+inside a settle / ineligible stretch; the dark state check now catches either if it stays 3 s. Checked (2026-12-11, two
+launches, 60 FPS cap, the crag walked with `walk=` from 14839,-1374 via 15400,-600 to 16145,198 and back;
+`envvolume=0|1` is the dev toolkit's switch): fix off, `Darkening: the picture went darker 45.5 -> 18.4 (x0.40) in 1
+frame and held 8 frames ... camera at 15400,-606,13020 yaw 93 pitch -0; Death: world Z1_OS_06 ... at 15314,-722,12954
+...; camera inside ambient volume(s): 16733,-771,13645 (size 3500x5000x2500); ambient volume fix off (changed 0 draw(s)
+in that frame); 61 fps` (launch A), and in launch B the way out of it, `brighter 24.8 -> 53.9 (x2.17)`, same box. Fix
+on, two walks each way: nothing, except once right after switching it on (`brighter 15.7 -> 25.2 (x1.61) in 2 frames`,
+fix changed 1 draw: probably the held dark state lifting; not seen on the repeat). Normal play (walking, turning, jumps,
+attacks), the O menu, the pause menu, two travels: no event after the settle time was added (before it: one at a
+travel's arrival). Cost per frame: CPU 0.013-0.015 ms; GPU 0.14 ms with a copy every frame (launch A), shrink only 0.00
+ms; batched (4 frames per copy, launch C): GPU 0.04 ms, CPU 0.010 ms per frame (3600 frames read, 0 dropped, 0 skipped).
+Launch C (batched build): fix off, `darker 35.5 -> 19.9 (x0.56) ... camera at 15019,-1130,13090 yaw -69 pitch -8 ...
+camera inside ambient volume(s): 16733,-771,13645 (size 3500x5000x2500); ambient volume fix off` and `brighter 20.3 ->
+41.8` on another walk (the start spot was already dark after the arrival, so only the way out was seen). Switching the
+fix on while the frame is dark logs one `brighter` step when it first engages (seen twice: an artefact of toggling). Fix
+on, five walks: once `darker 42.5 -> 22.1 (x0.52) ... camera at 15307,-705,13030 yaw -19 pitch 17 ... box B ... fix on
+(changed 1 draw(s) in that frame)`, not seen again on the repeat with screenshots. Open: whether the fix leaves a
+darkening on foot at some camera angles (the rides showed none); the next one the detector logs says where.
 
 ### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
 
