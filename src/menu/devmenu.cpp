@@ -28,6 +28,7 @@
 #include "fixes/dollrotate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/splitstore.h"
+#include "fixes/stringtable.h"
 #include "fixes/gun.h"
 #include "fixes/sacrifice.h"
 #include "fixes/shop.h"
@@ -406,6 +407,10 @@ void Testing() {
         fixes::splitstore::SetEnabled(splitOnce);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a split copies Death's inventory into the player record once (~5 ms less); off: once per soul");
+    bool strings = fixes::stringtable::Enabled();
+    if (ImGui::Checkbox("Interned-string table: more buckets", &strings)) fixes::stringtable::SetEnabled(strings);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the game's name table grows past its fixed 3,001 buckets (shorter lookups); off: rebuilt at 3,001");
     bool focusGear = fixes::gearscroll::FocusWheelGear();
     if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
     ImGui::SameLine();

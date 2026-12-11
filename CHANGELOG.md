@@ -38,6 +38,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   darkening events". Always on, costs next to nothing.
 
 ### Fixes
+- **Faster name lookups (Soul Splitter split ~2 ms shorter)** (F2 Dev > Testing "Interned-string table: more
+  buckets"): the game keeps every name in one table with a fixed 3,001 slots for about 46,600 names, so each lookup
+  searched a chain of about 9 entries. DS2Fix gives the table more slots once it outgrows them (about 1 entry per
+  lookup). Everything that copies names gets quicker; the Soul Splitter split, which copies Death's whole inventory
+  for each soul, went from about 22 to 20 ms in a test.
 - **Sun shadow and lighting flicker at doorways** (F2 Dev > Testing "Shadows: zones seen through a doorway"): at the
   Tree of Death entrance (Z2_OS_Tree) the whole picture switched between shaded and flat, several times a second,
   while the camera turned. Turning brought the Tree's doorway in and out of view, and the game then mixed the

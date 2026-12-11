@@ -136,6 +136,7 @@
 #include "fixes/lightfade.h"
 #include "fixes/actorlight.h"
 #include "fixes/splitstore.h"
+#include "fixes/stringtable.h"
 #include "fixes/blackbars.h"
 #include "fixes/audio.h"
 #include "fixes/captions.h"
@@ -204,6 +205,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::lightfade::Install();
     fixes::actorlight::Install();  // an actor's omni light released twice (exit crash)
     fixes::splitstore::Install();  // Soul Splitter: Death's data copied once per split
+    fixes::stringtable::Install();  // the interned-string table with more buckets
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
     fixes::envvolume::Install();  // zones seen through a doorway
     menu::native::Install(g_dir);

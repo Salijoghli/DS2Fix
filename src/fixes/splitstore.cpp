@@ -39,6 +39,7 @@
 #include "memory.h"
 #include "patches.h"
 #include "smallfixlogic.h"
+#include "testinput.h"
 
 namespace fixes::splitstore {
 namespace {
@@ -130,7 +131,7 @@ uintptr_t __fastcall SplitApartDetour(void* splitter, void* where) {
     g_state.Leave(framelimiter::Frame());
     if (g_state.depth == 0) {
         ++g_splits;
-        if (g_splits <= 5 || g_splits % 50 == 0) {
+        if (g_splits <= 5 || g_splits % 50 == 0 || testinput::Active()) {  // every split in a test session
             QueryPerformanceFrequency(&fq);
             logger::Info("SplitStore: split #{} took {:.1f} ms (Death's data stored {})", g_splits,
                          1000.0 * (q1.QuadPart - q0.QuadPart) / fq.QuadPart,

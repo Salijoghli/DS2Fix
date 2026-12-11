@@ -147,6 +147,7 @@ add_library(DS2Fix SHARED
     src/fixes/lightfade.cpp
     src/fixes/actorlight.cpp
     src/fixes/splitstore.cpp
+    src/fixes/stringtable.cpp
     src/fixes/postfx.cpp
     src/fixes/pausestill.cpp
     src/fixes/cheats.cpp
@@ -340,6 +341,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_dollrotate.cpp
         tests/test_scaling.cpp
         tests/test_smallfixes.cpp
+        tests/test_stringtable.cpp
         tests/test_appearance.cpp
         tests/test_presets.cpp
         tests/test_hudpresets.cpp

@@ -642,9 +642,13 @@ Open decisions:
     items; equips, upgrades, item level scaling and property edits by script don't go through it), and a complete
     fingerprint needs a walk over every reflected property (the clone's own walk, 0x1400FEE44 / 0x1400FF0A8, boxed
     values per type), cost unmeasured. Next step if wanted: a read-only property walk hashing what the clone copies,
-    timed at the split; worth it only if it stays well under the 5.3 ms a clone costs.
-  - [ ] Interned-string table: 3,001 buckets for 46,570 strings (8.8 probes per lookup); a rehash to a larger table
-    is estimated at ~2 ms per split and helps the whole game. Prototype and measure.
+    timed at the split; worth it only if it stays well under the 5.3 ms a clone costs. Still not built (2026-12-11,
+    work/splitperf): the clone copies through each class's own copy function (vtable +0x50), not only the reflected
+    properties, so a property-walk hash can't be shown complete without reading every such function; no data yet.
+  - [x] Interned-string table: done (2026-12-11, work/splitperf): rebuilt with more buckets under its own lock
+    (8.8 -> 1.2 nodes per lookup), F2 Testing "Interned-string table: more buckets": split median 22.2 -> 20.4 ms.
+    Check in game: split / rejoin / plates, the character menu while split, map loads and saves; any hitch at the
+    one-time rebuild (1-4 ms) or after it.
   - Dropped (measured or read): soul 2's copy a frame later (it holds the wrong weapon), lazy copy, shared items,
     copying on another thread, keeping the souls, a faster allocator, pre-touching pages (0.35 ms).
 - [ ] **GearScroll: exceptions during a travel right after a rejoin** (2026-12-09): fixed on work/splitsmooth (gear

@@ -3872,7 +3872,7 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
    | Lazy copy | unproven | 154 call sites read a body's Inventory (26 via 0x1401B3E84, 128 via 0x1405471E8), 17 generic getComponent; the add equips items at once | high | don't |
    | Share Death's items | unproven | onAttach binds each item to its body; equip state lives on the item (+0x3D0) | high | don't |
    | Keep the souls between splits | up to ~30 ms, unproven | rejoin's teardown hands the soul to the world's +0x150 list (0x14090CC68); souls still have 22-26 references then and memory comes back later | stale inventories, hidden bodies in the world, lifetime change / very high | don't |
-   | Bigger interned-string table | ~2 ms estimated (8.6 % of samples) | fixed 3,001 buckets, never rehashed | global, all threads, under its spinlock / medium | prototype and measure; it would speed the whole game |
+   | Bigger interned-string table (done, see step 3 below) | 1.8 ms (median 20.4 vs 22.2) | fixed 3,001 buckets, never rehashed; rebuilt under its own spinlock | global, all threads, under its spinlock / medium | done (F2 switch) |
    | Faster allocator | up to ~8.6 ms, unproven | alloc + free 26 % of samples | every thread's memory / high | don't |
    | Pre-touch pages | 0.35 ms | 0.43 us per fault | - | don't |
    | Start earlier (animation) | - | the split happens in the frame of the input, no animation first | - | only as the prebuild trigger |
@@ -3932,6 +3932,31 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
    property with boxed values per type: 2-6 values, 9-10 collections, 11 / 15 objects), so its cost at the split is of
    the same kind as the clone's own walk (5.3 ms per soul, a quarter of it allocation): unmeasured, and only worth
    building if far below that.
+
+   *Step 3 done (2026-12-11, work/splitperf; game MCP launch 44): the interned-string table gets more buckets.*
+   The table (one global, pointer 0x141FF4838, built by 0x1400FA3D4): +0x00 bucket count (3,001), +0x08 buckets
+   (int32 node index, -1 empty), +0x10 node array (32-byte nodes: +0x00 next index, +0x08 uint64 key, +0x10 string,
+   +0x18 reference count with bit 31 = owned), +0x18 its size, +0x20 free list, +0x24 string count, +0x28 spinlock
+   (0x1400C3A74 takes it, `xchg` releases). Bucket = (uint32)key % count (`div dword [table]`). Every reader of the
+   count / buckets takes the lock: find 0x1400FA47C, intern 0x1400FA510 (insert 0x1400FAC54 inside it), AddRef
+   0x1400FA674, release 0x1400FA71C; the only other reader is the exit teardown 0x1400B4924 (walks the buckets, frees
+   the array with the game's free). All rip-relative references to the global were checked: they only lazily build
+   it and pass it to those functions. Fix (`fixes/stringtable.cpp`, logic `src/stringtablelogic.h`, test_stringtable):
+   on a game-thread tick (every 60 frames), when the strings outnumber the buckets, a prime-sized array (at most one
+   string per two buckets: 49,157 at startup with 24,143 strings, 98,317 for the ~46,600 in play) is allocated with the
+   game allocator (0x1400C2D00, heap 1, as the constructor does; the old one freed with 0x1400C2EFC), every chain is
+   checked (index range, no loop) and relinked under the table's lock, count and array swapped. Nodes, indices and
+   strings stay where they are. Relink time under the lock: 1.1 ms at startup, 1.8-4.4 ms for 46,580 strings (once;
+   later only if the strings double). Nodes visited per lookup: 8.8 -> 1.2 (5.0 -> 1.2 at startup).
+   F2 Dev > Testing "Interned-string table: more buckets" (on); off rebuilds 3,001 buckets live (used for the A/B).
+   Measured (Ivory Citadel hatch, the user's save, 60 FPS, `SplitStore: split #n took` = splitApart, store-after on;
+   the switch flipped live, 5 splits per round, rounds off / on / off / on / off / on / off): off 20 splits 20.2-25.2 ms,
+   median 22.2; on 15 splits 19.2-22.7, median 20.4 (the last two on rounds 19.2-20.5, every off round's median
+   21.6-22.5). Note: the store-after baseline measured here is 22.2 ms, below the 24.9-27.0 of step 1 (another day,
+   the same place). Checked in the same launch with it on: split, the character menu while split (Character page
+   with stats), both pressure plates (the hatch scene Z3_LD_Rm02_StatueDownGrate_Cine started), rejoin, splits and
+   rejoins after a live rebuild, a travel after splits (Z1_OS_06) with its autosave written (dev saves folder), no
+   exception, clean exit. Not measured: the game-wide effect outside the split (load times, frame times).
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 
