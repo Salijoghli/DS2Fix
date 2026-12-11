@@ -33,6 +33,7 @@
 #include "fixes/foundry.h"
 #include "fixes/framelimiter.h"
 #include "fixes/pausestill.h"
+#include "input.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
@@ -272,6 +273,11 @@ void Testing() {
     ImGui::TextDisabled(fixes::framelimiter::TimerAvailable()
                             ? "on: waits for the next frame on a high-resolution timer; off: Sleep(1) steps and a 2 ms busy spin"
                             : "no high-resolution timer on this Windows (before 10 1803): always Sleep(1) + spin");
+    bool shortPresses = input::ShortPresses();
+    if (ImGui::Checkbox("Input: keep short presses", &shortPresses)) input::SetShortPresses(shortPresses);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a key / button / trigger let go before the game's next frame still counts (low FPS taps, "
+                        "Deathgrip in a swing); off: the game's once-per-frame read");
     bool pauseCap = fixes::framelimiter::PauseMenuCap();
     if (ImGui::Checkbox("Frame limiter: pause menu at 30 FPS", &pauseCap)) fixes::framelimiter::SetPauseMenuCap(pauseCap);
     ImGui::SameLine();

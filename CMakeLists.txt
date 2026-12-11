@@ -344,6 +344,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_fastunpack.cpp
         tests/test_title.cpp
         tests/test_padcache.cpp
+        tests/test_inputlatch.cpp
         tests/test_gnomad.cpp
         tests/test_ngplus.cpp
         tests/test_chestbands.cpp
