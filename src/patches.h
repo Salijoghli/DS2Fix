@@ -712,6 +712,11 @@ inline constexpr PatchSpec kZoneCombine{
 // The combined type given to the view: `mov [r14+0x14], eax` (r14 = view).
 inline constexpr PatchSpec kZoneToView{
     "shadows.zoneToView", "8B 47 18 48 8D 55 D0 4D 8B CE 41 89 46 14 4C 8B 47 28", 10, 0x9BBE25, 0};
+// The zone combine following a doorway in view into the zone behind it (fixes/envvolume.cpp): rbx = zone manager
+// ([rbx+0x18] = the zone type combined so far), r8 = the zone behind the doorway, skipped when 0: `test r8, r8; je`
+// right before the combine is called for it (0x1409BC0ED).
+inline constexpr PatchSpec kZoneDoorway{
+    "envvolume.zoneDoorway", "41 80 78 6C 00 75 2A 4D 85 C0 74 25 8B 43 10 4C 8B 8C 24 98 00 00 00", 7, 0x9BC0CF, 0};
 // Sun cascade fit (0x140821400): `movss [rdi+0xDC], xmm0`, the store of the cascade's near plane (xmm0 = the nearest
 // slice corner's depth - 18, clamped at 0; rdi = cascade light), right before 0x140821244 builds the projection.
 inline constexpr PatchSpec kSunCascadeNear{
@@ -2141,7 +2146,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
