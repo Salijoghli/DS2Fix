@@ -30,6 +30,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   action to its new button.
 
 ### Fixes
+- **Quick presses at low frame rates** (F2 Dev > Testing "Input: keep short presses"): the game reads keys, mouse
+  buttons and the controller once per frame, so a press let go before the next frame was lost: at 20 FPS about half
+  of the quick taps, and in a frame spike even an ordinary press. In a Death Grip swing that meant no grab and a fall.
+  Such a press now counts for one frame; held buttons and releases are unchanged.
 - **Whole picture darkening for a moment** (F2 Dev > Testing "Shadows: ambient volume around
   the camera"): riding through the Weeping Crag (Z1_OS_06) the whole picture went about four times darker in one frame
   and came back about a second later, every ride. Each area has an ambient light box; with the camera inside one, the
