@@ -254,6 +254,22 @@ bool Call(void* root, const std::string& path, std::initializer_list<Value> args
     return Invoke(root, path.c_str(), args.size() ? args.begin() : nullptr, static_cast<unsigned>(args.size()));
 }
 
+bool SendKeyUp(void* root, double code) {
+    Value fn;
+    bool has = GetValue(root, "_root.handleInput", fn) && (fn.type & 0x8F) != 0;
+    ReleaseValue(fn);
+    if (!has) return false;
+    constexpr const char* kName = "ds2fixKeyEvent";
+    Call(root, "_root.createEmptyMovieClip", {Value::String(kName), Value::Number(16300)});
+    Value ev;
+    bool ok = GetValue(root, "_root.ds2fixKeyEvent", ev) && (ev.type & 0x8F) == 10 &&
+              SetString(root, "_root.ds2fixKeyEvent.value", "keyUp") && SetNumber(root, "_root.ds2fixKeyEvent.code", code);
+    if (ok) ok = Invoke(root, "_root.handleInput", &ev, 1);
+    ReleaseValue(ev);
+    Call(root, "_root.ds2fixKeyEvent.removeMovieClip");
+    return ok;
+}
+
 int EnsureListRows(void* root, const std::string& parent, const char* prefix, const std::string& list, int want,
                    int max) {
     if (want > max) want = max;

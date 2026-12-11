@@ -23,6 +23,7 @@
 
 #include "config.h"
 #include "fixes/camera.h"
+#include "fixes/cursor.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -32,6 +33,8 @@
 #include "log.h"
 #include "menu/cameditor.h"
 #include "menu/menu.h"
+#include "menu/modpage.h"
+#include "menu/native.h"
 #include "projmath.h"
 #include "settings.h"
 #include "timing.h"
@@ -44,6 +47,8 @@ using gfxmetrics::Image;
 
 constexpr double kPoll = -1;
 constexpr int kThumbWidth = 960;
+constexpr int kBurstWidth = 480;     // every frame of a hand-off
+constexpr int kBurstMax = 150;       // frames kept per hand-off
 constexpr double kSettle = 1.2, kDistanceSettle = 2.0;
 
 std::wstring g_dir, g_outDir;
@@ -55,11 +60,16 @@ std::mutex g_capMx;
 std::atomic<bool> g_capWant{false}, g_capDone{false};
 std::string g_capName, g_capError;
 Image g_capImage;
+// Burst: every frame of a hand-off (menu row chosen -> editor open) as burst_<tag>_NNN.bmp.
+std::atomic<bool> g_burst{false};
+std::string g_burstTag;
+int g_burstNo = 0;
 
 struct CapCtx {
     IDirect3DDevice9* dev;
     Image* out;
     std::string* error;
+    int width;
 };
 
 void DoCapture(void* p) {
@@ -99,7 +109,7 @@ void DoCapture(void* p) {
         return release();
     }
     *c.out = gfxmetrics::DownscaleBgra(static_cast<const uint8_t*>(r.pBits), r.Pitch, static_cast<int>(d.Width),
-                                       static_cast<int>(d.Height), kThumbWidth);
+                                       static_cast<int>(d.Height), c.width);
     sys->UnlockRect();
     release();
 }
@@ -114,11 +124,28 @@ bool Guard(void (*fn)(void*), void* p) {
 }
 
 void AfterDraw(IDirect3DDevice9* dev) {
+    if (g_burst.load()) {
+        std::lock_guard lock(g_capMx);
+        if (g_burstNo < kBurstMax) {
+            Image img;
+            std::string err;
+            CapCtx ctx{dev, &img, &err, kBurstWidth};
+            if (Guard(DoCapture, &ctx) && err.empty()) {
+                auto bytes = gfxmetrics::EncodeBmp(img);
+                char n[64];
+                std::snprintf(n, sizeof n, "_%03d.bmp", g_burstNo);
+                std::string name = "burst_" + g_burstTag + n;
+                std::ofstream f(g_outDir + std::wstring(name.begin(), name.end()), std::ios::binary);
+                f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            }
+            ++g_burstNo;
+        }
+    }
     if (!g_capWant.load()) return;
     std::lock_guard lock(g_capMx);
     g_capImage = Image{};
     g_capError.clear();
-    CapCtx ctx{dev, &g_capImage, &g_capError};
+    CapCtx ctx{dev, &g_capImage, &g_capError, kThumbWidth};
     if (!Guard(DoCapture, &ctx)) g_capError = "exception during capture";
     if (g_capError.empty()) {
         auto bytes = gfxmetrics::EncodeBmp(g_capImage);
@@ -286,6 +313,209 @@ void CheckRow(int row, float value, float opened, bool atMin) {
     (void)opened;
 }
 
+void SendEsc() {
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(VK_ESCAPE, MAPVK_VK_TO_VSC));
+    in.ki.dwFlags = KEYEVENTF_SCANCODE;
+    input::Send(in);
+    in.ki.dwFlags |= KEYEVENTF_KEYUP;
+    input::Send(in);
+}
+
+const settings::Setting* EditorRow() {
+    for (auto& s : settings::All())
+        if (std::wcscmp(s.section, L"Camera") == 0 && std::wcscmp(s.key, L"Editor") == 0) return &s;
+    return nullptr;
+}
+
+// What a player's way back to gameplay leaves behind, compared between the Esc presses and direct closing.
+struct Snap {
+    std::string window;
+    bool overlay = false, paused = false, gameplay = false, blocked = false, menu = false, page = false;
+    int cursorCount = 0, cursorWants = 0;
+    bool cursorShowing = false;
+};
+Snap TakeSnap() {
+    Snap s;
+    const char* w = fixes::gamestate::ActiveWindowName();
+    s.window = w ? w : "";
+    s.overlay = fixes::gamestate::OverlayWindowNow() != nullptr;
+    s.paused = fixes::framelimiter::Paused();
+    s.gameplay = fixes::gamestate::InGameplay();
+    s.blocked = input::Blocked();
+    s.menu = menu::IsOpen();
+    s.page = menu::modpage::Shown();
+    auto c = fixes::cursor::Read();
+    s.cursorCount = c.count;
+    s.cursorWants = c.gameWants;
+    s.cursorShowing = c.showing;
+    return s;
+}
+std::string Describe(const Snap& s) {
+    char b[256];
+    std::snprintf(b, sizeof b,
+                  "window '%s', overlay %d, paused %d, gameplay %d, input blocked %d, F2 menu %d, page %d, cursor count %d "
+                  "wants %d showing %d",
+                  s.window.c_str(), s.overlay, s.paused, s.gameplay, s.blocked, s.menu, s.page, s.cursorCount,
+                  s.cursorWants, s.cursorShowing);
+    return b;
+}
+bool Same(const Snap& a, const Snap& b) {
+    return a.window == b.window && a.overlay == b.overlay && a.paused == b.paused && a.gameplay == b.gameplay &&
+           a.blocked == b.blocked && a.menu == b.menu && a.page == b.page && a.cursorCount == b.cursorCount &&
+           a.cursorWants == b.cursorWants && a.cursorShowing == b.cursorShowing;
+}
+
+Snap g_snapOld;  // the editor just opened by Esc presses (switch off), the reference
+bool g_haveSnapOld = false;
+Snap g_snapIdleOld;  // after its cancel
+menu::native::SelectionDraws g_draws0;
+double g_handT0 = 0;
+uint64_t g_handF0 = 0;
+int g_handFrames = 0;
+
+// One way from a menu to the open editor, frame by frame. `where`: "page" (the Mod Settings page, its row), "f2pause"
+// (the F2 menu over the pause menu), "f2page" (the F2 menu over the Mod Settings page). `direct`: the Testing switch.
+// Every frame from the row's action until the editor is open is logged (pause list draws, how many visible) and
+// captured (burst_<tag>_NNN.bmp). `keepOpen`: the editor stays open for the value checks (else cancelled and checked).
+void AddHandoff(const std::string& tag, const std::string& where, bool direct, bool keepOpen) {
+    g_steps.push_back([tag, where, direct] {
+        ed::SetDirectClose(direct);
+        logger::Info("CamEdTest: hand-off '{}': from {} with {}", tag, where,
+                     direct ? "direct closing (switch on)" : "Esc presses (switch off)");
+        SendEsc();
+        return 0.0;
+    });
+    g_steps.push_back([] {
+        if (fixes::framelimiter::Paused()) return 1.0;
+        if (timing::Seconds() - g_stepStart < 5.0) return kPoll;
+        Fail("hand-off: the pause menu did not open");
+        return 1e9;
+    });
+    if (where == "page" || where == "f2page") {
+        g_steps.push_back([] {
+            menu::native::TestChooseModRow();
+            return 0.0;
+        });
+        g_steps.push_back([] {
+            if (menu::modpage::Shown()) return 1.5;  // the page builds its rows
+            if (timing::Seconds() - g_stepStart < 10.0) return kPoll;
+            Fail("hand-off: the Mod Settings page did not open");
+            return 1e9;
+        });
+    }
+    if (where == "f2pause" || where == "f2page") {
+        g_steps.push_back([] {
+            menu::Open();
+            return 1.0;
+        });
+        g_steps.push_back([] {
+            Check(menu::IsOpen(), "hand-off: the F2 menu is open over the game's menu");
+            return 0.0;
+        });
+    }
+    g_steps.push_back([tag] {
+        auto* row = EditorRow();
+        if (!row || !row->apply) {
+            Fail("the Camera editor row is not in the settings");
+            return 1e9;
+        }
+        Check(!row->enabled || row->enabled(), "the Camera editor row is enabled (a game is loaded)");
+        {
+            std::lock_guard lock(g_capMx);
+            g_burstTag = tag;
+            g_burstNo = 0;
+        }
+        g_burst = true;
+        g_draws0 = menu::native::GetSelectionDraws();
+        g_handT0 = timing::Seconds();
+        g_handF0 = fixes::framelimiter::Frame();
+        g_handFrames = 0;
+        logger::Info("CamEdTest: Camera editor row chosen ({}; page {}, F2 menu {}, paused {})", tag,
+                     menu::modpage::Shown() ? 1 : 0, menu::IsOpen() ? 1 : 0, fixes::framelimiter::Paused() ? 1 : 0);
+        row->apply();
+        return 0.0;
+    });
+    g_steps.push_back([tag] {
+        auto d = menu::native::GetSelectionDraws();
+        const char* w = fixes::gamestate::ActiveWindowName();
+        ++g_handFrames;
+        logger::Info("CamEdTest:   {} frame {:3d} +{:.3f} s: pause list draws {} (visible {}), page {}, F2 {}, paused {}, "
+                     "gameplay {}, window '{}', editor {}",
+                     tag, static_cast<int>(fixes::framelimiter::Frame() - g_handF0), timing::Seconds() - g_handT0,
+                     d.drawn - g_draws0.drawn, d.shown - g_draws0.shown, menu::modpage::Shown() ? 1 : 0,
+                     menu::IsOpen() ? 1 : 0, fixes::framelimiter::Paused() ? 1 : 0,
+                     fixes::gamestate::InGameplay() ? 1 : 0, w ? w : "", ed::GetStatus().active ? "open" : "closing");
+        if (ed::GetStatus().active) return 0.0;
+        if (timing::Seconds() - g_handT0 < 20.0) return kPoll;
+        g_burst = false;
+        Fail("hand-off " + tag + ": the editor did not open within 20 s");
+        return 1e9;
+    });
+    g_steps.push_back([tag, where, direct] {
+        g_burst = false;
+        auto d = menu::native::GetSelectionDraws();
+        auto st = ed::GetStatus();
+        uint32_t drawn = d.drawn - g_draws0.drawn, shown = d.shown - g_draws0.shown;
+        int burst;
+        {
+            std::lock_guard lock(g_capMx);
+            burst = g_burstNo;
+        }
+        logger::Info("CamEdTest: hand-off '{}' done in {:.2f} s, {} game frames, {} captured (burst_{}_NNN.bmp): pause list "
+                     "drawn {} times, {} of them visible; {} Esc tap(s), {} page Back(s), {} list Back(s)",
+                     tag, timing::Seconds() - g_handT0, static_cast<int>(fixes::framelimiter::Frame() - g_handF0), burst,
+                     tag, drawn, shown, st.escTaps, st.pageBacks, st.listBacks);
+        Snap now = TakeSnap();
+        logger::Info("CamEdTest:   state with the editor open: {}", Describe(now));
+        if (direct) {
+            Check(shown == 0, tag + F(": no pause menu frame drawn between the row and the editor (%.0f list draws, "
+                                      "%.0f visible)", drawn, shown));
+            if (where != "f2pause")
+                Check(drawn > 0, tag + ": the pause menu came back on the way and was hidden (not skipped unseen)");
+            Check(st.escTaps == 0, tag + F(": no Esc key sent (%.0f)", st.escTaps));
+            if (where == "page" || where == "f2page") Check(st.pageBacks >= 1, tag + ": the page closed by its own Back");
+            Check(st.listBacks >= 1, tag + ": the pause menu closed by its own Back");
+            if (g_haveSnapOld)
+                Check(Same(now, g_snapOld), tag + ": same state as after the Esc presses (" + Describe(g_snapOld) + ")");
+        } else {
+            if (shown > 0)
+                logger::Info("CamEdTest:   ok   {}: the Esc presses show the pause menu ({} frames): the detector sees it",
+                             tag, shown);
+            else
+                Note(tag + ": the Esc presses showed no pause menu frame (the detector may miss it)");
+            g_snapOld = now;
+            g_haveSnapOld = true;
+        }
+        Check(fixes::gamestate::InGameplay() && !fixes::framelimiter::Paused(), tag + ": in gameplay, not paused");
+        Check(input::Blocked(), tag + ": game input blocked while the editor is open");
+        Check(!menu::modpage::Shown() && !menu::IsOpen(), tag + ": no Mod Settings page, no F2 menu");
+        return 1.0;
+    });
+    if (keepOpen) return;
+    g_steps.push_back([] {
+        ed::TestClose(false);
+        return 0.0;
+    });
+    g_steps.push_back([tag] {
+        if (ed::Busy() && timing::Seconds() - g_stepStart < 5.0) return kPoll;
+        if (ed::Busy()) {
+            Fail(tag + ": the editor did not close");
+            return 1e9;
+        }
+        return 1.0;
+    });
+    g_steps.push_back([tag, direct] {
+        Snap now = TakeSnap();
+        logger::Info("CamEdTest:   {} after cancel: {}", tag, Describe(now));
+        Check(now.gameplay && !now.paused && !now.blocked, tag + ": after cancel the game has its input, in gameplay");
+        if (!direct) g_snapIdleOld = now;
+        else if (g_haveSnapOld) Check(Same(now, g_snapIdleOld), tag + ": after cancel the same state as the Esc way's");
+        return 0.0;
+    });
+}
+
 void BuildSteps() {
     // 1. Open the editor the way the rows do.
     g_steps.push_back([] {
@@ -297,46 +527,30 @@ void BuildSteps() {
                      g_iniBefore.size(), g_live0[0], g_live0[1], g_live0[2], g_live0[3], g_live0[4],
                      g_hud0 ? 1 : 0);
         if (g_iniBefore.empty()) Note("DS2Fix.ini could not be read");
-        if (!g_fromMenu) return 0.0;
-        INPUT in{};
-        in.type = INPUT_KEYBOARD;
-        in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(VK_ESCAPE, MAPVK_VK_TO_VSC));
-        in.ki.dwFlags = KEYEVENTF_SCANCODE;
-        input::Send(in);
-        in.ki.dwFlags |= KEYEVENTF_KEYUP;
-        input::Send(in);
-        logger::Write("CamEdTest: Esc sent (pause menu), the editor has to close it");
         return 0.0;
     });
-    if (g_fromMenu)
+    if (g_fromMenu) {
+        // Esc presses first (the reference: the pause menu shows), then direct closing, which stays open.
+        AddHandoff("esc_page", "page", false, false);
+        AddHandoff("direct_page", "page", true, true);
+    } else {
         g_steps.push_back([] {
-            if (fixes::framelimiter::Paused()) {
-                logger::Write("CamEdTest: pause menu up");
-                return 1.0;
+            auto* row = EditorRow();
+            if (!row || !row->apply) {
+                Fail("the Camera editor row is not in the settings");
+                return 1e9;
             }
-            if (timing::Seconds() - g_stepStart < 5.0) return kPoll;
-            Note("the pause menu did not open; the editor is opened from gameplay");
+            logger::Write("CamEdTest: Camera editor row chosen (from gameplay)");
+            row->apply();
             return 0.0;
         });
-    g_steps.push_back([] {
-        const settings::Setting* row = nullptr;
-        for (auto& s : settings::All())
-            if (std::wcscmp(s.section, L"Camera") == 0 && std::wcscmp(s.key, L"Editor") == 0) row = &s;
-        if (!row || !row->apply) {
-            Fail("the Camera editor row is not in the settings");
-            return 0.0;
-        }
-        Check(!row->enabled || row->enabled(), "the Camera editor row is enabled (a game is loaded)");
-        logger::Write("CamEdTest: Camera editor row chosen");
-        row->apply();
-        return 0.0;
-    });
-    g_steps.push_back([] {
-        if (ed::GetStatus().active) return 1.0;
-        if (timing::Seconds() - g_stepStart < 20.0) return kPoll;
-        Fail("the editor did not open within 20 s");
-        return 1e9;  // Run() sees the failure and finishes
-    });
+        g_steps.push_back([] {
+            if (ed::GetStatus().active) return 1.0;
+            if (timing::Seconds() - g_stepStart < 20.0) return kPoll;
+            Fail("the editor did not open within 20 s");
+            return 1e9;  // Run() sees the failure and finishes
+        });
+    }
     g_steps.push_back([] {
         auto st = ed::GetStatus();
         bool same = true;
@@ -475,6 +689,15 @@ void BuildSteps() {
         return 0.0;
     });
     AddShot("cancelled", false);
+    if (g_fromMenu) {
+        // The F2 menu's row, over the pause menu and over the Mod Settings page.
+        AddHandoff("direct_f2pause", "f2pause", true, false);
+        AddHandoff("direct_f2page", "f2page", true, false);
+    }
+    g_steps.push_back([] {
+        ed::SetDirectClose(true);
+        return 0.0;
+    });
 }
 
 void OnTick() {

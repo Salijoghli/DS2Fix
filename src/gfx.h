@@ -82,6 +82,13 @@ bool SetNull(void* root, const char* path);
 // Calls an ActionScript function with no arguments, or with the given ones.
 bool Call(void* root, const std::string& path, std::initializer_list<Value> args = {});
 
+// Hands a menu movie a key release the way the game's input does: `_root.handleInput(details)` with a details object
+// (an empty movie clip made on _root, removed again) whose value is "keyUp" and code `code` (a DSNavigationCode, e.g.
+// CANCEL 8, or a DSConst key such as KEYBOARD_ESCAPE 27); no pathToFocus, so the focused control doesn't see it. The
+// movie then makes the calls its own Back makes (genericselection: "A parent returnCancel"; the Options movie: its
+// sound and "A parent onExit"); no key event reaches the game. Game thread. False if the movie has no handleInput.
+bool SendKeyUp(void* root, double code);
+
 // Gives a CLIK list at least `want` renderer clips (at most `max`) by duplicating its last renderer one row lower and
 // registering the copy with the list (setUpRenderer + renderers.push), then redraws the list. `parent` is the path
 // of the clip holding the renderers <prefix>1..N, `list` the list's path. Returns how many renderers were added, or
