@@ -3606,6 +3606,39 @@ of the wall) is not settled. Not reproduced, no fix; the near plane stays the ga
 Open: the game's SSAO and exposure (eye adaptation after looking at the sunlit wall) are not measured by the orbit;
 the player's other spots (report exports) are still to come.
 
+### The crag darkening: an ambient light volume around the camera (2026-12-11, work/gamemcp launches 13-17)
+
+The user confirmed the darkening on the crag ride is their bug: riding Despair from Z1_OS_06/14839,-1374,13065 to
+15400,-600 and 16145,198, the frame goes from luma ~47 to ~25 in one frame and recovers in about a second, every ride.
+Found with the game MCP's render-target pass capture and pixel shader watch (work/gamemcp, `passes`, `pswatch`):
+- no exposure jump in any shader input; the G-buffer is unchanged at the step; the first pass into the HDR target
+  (A16B16G16R16F, 8 draws, one pixel shader) is ~4x darker in every channel, alpha too, and later passes carry it on;
+- its 8 draws are 4 environment (ambient) volumes, 2 draws each: an even draw marks the box (12 triangles) in the
+  stencil (no colour, stencil always, z less-equal, no culling), an odd draw adds the volume's ambient (alpha blend,
+  stencil not-equal 0, two cube maps on s3 / s4). Pixel constants: c52 camera position, c103 box centre, c115 size,
+  c107 / c111 colour;
+- at the step volume B (centre 16733,-771,13645, size 3500x5000x2500) goes from lighting the whole view (0.052 after
+  it) to a fraction (0.012) with the same constants, cube maps and render states; only the camera moved. The camera
+  (15461,-288,12871) is inside B (about 476 units from its x-min and z-min faces with half = size / 2).
+Fix (src/fixes/envvolume.cpp, decision in src/envvolumelogic.h, test_envvolume): a draw filter in d3d9hook (draw
+hooks, SetTexture and SetPixelShaderConstantF are kept while a filter is set) finds the ambient draw (cube maps on
+stages 3 and 4, stencil on with not-equal, colour written, alpha blend) and, with c52 inside the box c103 +- c115 / 2,
+draws it with the stencil test off and puts it back after. From inside a box only its back faces are in view, one per
+pixel, so the volume covers the view once.
+First launch with the fix (2026-12-11, work/gamemcp rebased on it, one launch): crag ride, two rides each way:
+fix on, largest one-frame drop 3.8 (50.5 -> 46.7, the same small dip in both rides, no step), the log names B
+(`EnvVolume: camera inside the ambient volume at 16733,-771,13645 (size 3500x5000x2500)`); fix off, 45.9 -> 26.0 and
+47.7 -> 25.4 in one frame at camera ~15460,-280,12867. Standing inside B after the ride: off 33.8 (the darkened state
+held), on 50.8; at angles where the game's marking works, on and off match (44.6 / 44.6, 49.9 / 49.4; shots 49.7 /
+50.0), so no doubled or brighter ambient. Recorded per draw: the marking draw is z-fail (stencil always, z less-equal,
+no culling, two-sided, z-fail INCR, fail / pass KEEP), the ambient draw has z off, no culling, alpha blend
+SRCALPHA / INVSRCALPHA, stencil not-equal 0 and ops ZERO; c115 is the full size (12500x15000x5000 for A,
+3500x5000x2500 for B). With the stencil test off B's ambient draw leaves B's marks in the stencil (its ZERO ops don't
+run); C and D drawn after add nothing either way (0.06126 after B, C and D). Other boxes the camera was inside, all
+unchanged by the fix: the Tri-Stone courtyard (3226,-15444,14599, 4000 cube; shots 49.93 / 49.94, no black-out on a
+46 degree slow turn either way), another Tri-Stone box (2737,-12658,14313), the Tree area (-8874,56828,6328,
+15000x15000x10000), the dungeon room Z1_LD_Rm02 (7992,-43313,13771; shots 30.41 / 30.42).
+
 ### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
 
 The user's videos (Tree of Death entrance Z2_OS_Tree/-8662,53725,6335 and Z1_OS_06): the entire sun shadow switches
