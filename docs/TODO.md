@@ -7,6 +7,13 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Easier jump off poles** (2026-12-11, branch work/polejump; approved by the user after the RN02a swing passes):
+  on a pole, Jump alone jumps off backwards (fed stick away from the pole), stick away + Jump jumps off instead of
+  climbing; other stick + Jump moves and stick-only climbing as in the game. Check in game: RN02a pillars 1 / 2 with
+  pad and keyboard, how it feels (the 0.25 s window). F2: "Pole jump: stick away + Jump jumps", "Pole jump: Jump
+  alone jumps off". Session 2026-12-11 (virtual pad, pillar 1 halfway, 30 and 60 fps): Jump alone jumps off, stick
+  away + Jump jumps off where it climbed before, stick alone climbs, switches off = the game's; keyboard not checked
+  (test keys didn't reach gameplay with the virtual pad plugged in): the user tries Space alone / W + Space on a pole.
 - [ ] **Faster loading screens** (2026-12-11, branch work/loadfast): zlib-ng unpacks the archives, and a load's
   frame-counted start (~110 frames before the loader unpacks) runs at 240 FPS. Measured in a test session (same
   loads, switches off / on): travel 5.27-5.55 s -> 3.26-3.38 s, other world 4.48 -> 2.65 s, Restart from checkpoint

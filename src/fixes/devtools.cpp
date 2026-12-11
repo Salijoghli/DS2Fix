@@ -53,6 +53,7 @@
 #include "fixes/itemhelp.h"
 #include "fixes/loadtimes.h"
 #include "fixes/fastunpack.h"
+#include "fixes/polejump.h"
 #include "fixes/resolution.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -985,6 +986,14 @@ void Execute(void* movie, const std::string& raw) {
     if (cmd == "fastunpack") {  // the F2 Testing switch "Loads: faster unpacking (zlib-ng)" (comparisons)
         fastunpack::SetEnabled(arg != "0");
         return Note(std::string("fastunpack ") + (fastunpack::Enabled() ? "on" : "off"));
+    }
+    if (cmd == "polejump") {  // polejump=<A><B>: the F2 Testing switches "Pole jump: ..." (e.g. 11, 10, 01, 00)
+        if (arg.size() != 2) return Fail("polejump " + arg + ": needs two digits <stick away + Jump><Jump alone>");
+        polejump::SetBlockEnabled(arg[0] != '0');
+        polejump::SetFeedEnabled(arg[1] != '0');
+        return Note(std::format("polejump block {} feed {} (presses {}, feeds {}, blocked frames {})",
+                                polejump::BlockEnabled() ? "on" : "off", polejump::FeedEnabled() ? "on" : "off",
+                                polejump::Presses(), polejump::Feeds(), polejump::Blocks()));
     }
     if (cmd == "hudstartfix") {  // the F2 Testing switch "HUD: layout from the first frame" (comparisons)
         hud::SetStartFix(arg != "0");

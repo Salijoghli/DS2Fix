@@ -13,6 +13,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Easier jump off poles** (F2 Dev > Testing "Pole jump: stick away + Jump jumps" and "Pole jump: Jump alone jumps
+  off", on while tested): on a pole or climbable pillar, Jump with the stick at rest now jumps off backwards, away from
+  the pole (before: nothing happened), and pushing the stick away from the pole with Jump jumps off anywhere on it
+  (before: with the camera along the pole's chain that climbed instead). Stick + Jump toward the sides and climbing
+  with the stick alone work as before. Keyboard and controller.
 - **Faster loading**: the game's archives are unpacked by the faster zlib-ng (the same data, byte for byte), so loads
   take less time (the unpacking part about a third less). A further speed-up of the first stretch of each loading
   screen (F2 Dev > Testing "Loads: fast start", up to about 2 s per travel) is off by default until it has been

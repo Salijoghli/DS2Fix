@@ -53,6 +53,7 @@
 //   movieset=<swf>|<path>=<n>    set a number there (e.g. movieset=npcdialog|_root.m_PageMC._alpha=0). UI only.
 //   saves=allow                  switch the save guard off again (menu only; logged)
 //   faststart=<0|1>              the F2 Testing switch "Loads: fast start (240 FPS until unpacking)" (comparisons)
+//   polejump=<AB>                the F2 Testing switches "Pole jump: stick away + Jump jumps" (A) and "Jump alone jumps off" (B), 0/1 each
 //   fastunpack=<0|1>             the F2 Testing switch "Loads: faster unpacking (zlib-ng)" (load time comparisons)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
 // "DevTest: RESULT PASS|FAIL". `bosscases=1` adds god mode and a few bosses (Archon, Gharn, Wailing Host, Bheithir,
