@@ -44,8 +44,9 @@ inline std::vector<TabItem> TabItems(std::string_view tab, bool hudCustom) {
             TabItem r;
             bool slider = s.kind == settings::Kind::Float || s.kind == settings::Kind::Int ||
                           s.kind == settings::Kind::Choice;
+            slider = slider && s.padAction < 0;  // a controller action row is a checkbox-style row (modpage.cpp)
             r.kind = slider ? Kind::Slider : Kind::Toggle;
-            r.button = s.kind == settings::Kind::Action || s.kind == settings::Kind::Key;
+            r.button = s.kind == settings::Kind::Action || s.kind == settings::Kind::Key || s.padAction >= 0;
             r.hidden = s.visible != nullptr && !hudCustom;
             r.focusable = !r.hidden;
             r.setting = i;

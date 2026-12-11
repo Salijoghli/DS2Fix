@@ -717,7 +717,8 @@ int ObjectiveState(const std::string& s) {
 
 // set=<Section>/<Key>[=<value>]: a DS2Fix setting, through the settings registry like F2 / Mod Settings (its apply runs,
 // so the module reacts at once), in memory only (settings::WriteMemory): DS2Fix.ini is never written, the value is gone
-// at the next start. Not game state, so it doesn't arm the save guard. Without "=value" it reads the setting.
+// at the next start. Not game state, so it doesn't arm the save guard. Without "=value" it reads the setting; an
+// Action setting (a button) is run.
 void SetSetting(const std::string& arg) {
     wherelogic::SetArg a;
     if (!wherelogic::ParseSetArg(arg, a)) return Fail("set " + arg + ": needs <Section>/<Key>[=<value>]");
@@ -726,6 +727,10 @@ void SetSetting(const std::string& arg) {
     std::string name = "[" + a.section + "] " + a.key;
     if (!s) return Fail("set " + name + ": no such setting (see DS2Fix.ini)");
     name = "[" + settings::Narrow(s->section) + "] " + settings::Narrow(s->key);  // the registry's spelling
+    if (s->kind == settings::Kind::Action) {  // a button (Reset controller buttons, ...): set=<Section>/<Key> runs it
+        if (s->apply) s->apply();
+        return Note("set " + name + ": action run");
+    }
     std::string before = settings::Format(*s, settings::Read(*s));
     if (!a.hasValue) return Note("set " + name + " = " + before);
     settings::Value v;
