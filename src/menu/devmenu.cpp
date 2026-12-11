@@ -30,6 +30,7 @@
 #include "fixes/gun.h"
 #include "fixes/sacrifice.h"
 #include "fixes/shop.h"
+#include "fixes/possessedframe.h"
 #include "fixes/framelimiter.h"
 #include "fixes/pausestill.h"
 #include "input.h"
@@ -295,6 +296,10 @@ void Testing() {
     if (ImGui::Checkbox("Chests: 17-20 odds from level 21", &chestBands)) fixes::chestbands::SetEnabled(chestBands);
     ImGui::SameLine();
     ImGui::TextDisabled("on: from level 21 chests roll their 17-20 band's rarities; off: the shipped (early-game) bands");
+    bool possFrame = fixes::possessedframe::Enabled();
+    if (ImGui::Checkbox("Inventory: possessed frames in red", &possFrame)) fixes::possessedframe::SetEnabled(possFrame);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: possessed weapons' tile frames in the names' red (inventory, sacrifice, merchants); off: gold as legendaries");
     bool fastStart = fixes::loadtimes::StartBoost();
     if (ImGui::Checkbox("Loads: fast start (240 FPS until unpacking)", &fastStart)) fixes::loadtimes::SetStartBoost(fastStart);
     ImGui::SameLine();

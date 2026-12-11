@@ -850,6 +850,8 @@ void SetShopKeys(bool on) {
 }
 Shown ShopShown() { return g_shown; }
 
+void* MerchantRoot() { return g_dw.window && g_dw.movie && g_dw.swf ? g_dw.movie : nullptr; }
+
 void Reload() { g_skipFixed = config::GetBool(L"Shop", L"SkipFixedPopup", true); }
 
 LastBuy Last() { return g_last; }
