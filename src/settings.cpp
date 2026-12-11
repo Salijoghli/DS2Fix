@@ -63,7 +63,7 @@ void ApplyHudPreset();
 bool HudPartRowsVisible();
 
 // The hint of the rows of a feature not checked in game yet (its module's Available() is false: disabled for now).
-constexpr const char* kDesigned = "Being designed, disabled for now";
+constexpr const char* kDesigned = "Coming in a later update";
 
 std::vector<Setting> Build() {
     std::vector<Setting> s;
@@ -416,12 +416,12 @@ std::vector<Setting> Build() {
         using fixes::randomizer::Reload;
         constexpr const char* kRnd = "General/Enemy randomizer";
         constexpr const char* kOff =
-            fixes::randomizer::kAvailable ? "Turn on Enemy randomizer to use these" : "Untested, disabled for now";
+            fixes::randomizer::kAvailable ? "Turn on Enemy randomizer to use these" : "Coming in a later update";
         add({kRnd, L"Randomizer", L"Enabled", "Enemy randomizer",
              "Regular enemies spawn as another regular type of the same size that the area already uses (skeleton as "
              "skeleton soldier, prowler as scarab, ...). Never bosses or enemies the story's scripts need. XP and loot "
              "are the new enemy's. Applies to enemies that spawn from now on.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Untested, disabled for now"});
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
         add({kRnd, L"Randomizer", L"Stable", "Same swaps every time",
              "On: each spawn point always gets the same type (from the seed), also after a reload. Off: every spawn "
              "draws anew.",
@@ -459,13 +459,13 @@ std::vector<Setting> Build() {
         using namespace fixes::levelscaling;
         constexpr const char* kGroup = "General/Enemy level scaling";
         constexpr const char* kOff =
-            kAvailable ? "Turn on Enemy level scaling to use these" : "Untested, disabled for now";
+            kAvailable ? "Turn on Enemy level scaling to use these" : "Coming in a later update";
         add({kGroup, L"LevelScaling", L"Enabled", "Enemy level scaling",
              "Enemies below your level are raised to it when they spawn, so earlier areas stay a fight. Their health, "
              "damage, defense and the XP they give follow the game's own tables for the new level; loot is unchanged "
              "(the game drops it at your level anyway). Never lowers an enemy. Applies to enemies that spawn from now "
              "on (re-enter an area to see it).",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Untested, disabled for now"});
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
         add({kGroup, L"LevelScaling", L"Mode", "Scale enemies to",
              "Match: enemies below your level are raised to your level. Below: they are raised to your level minus "
              "the levels set below, so they stay a little weaker than you. Enemies above that keep their level.",
@@ -474,7 +474,7 @@ std::vector<Setting> Build() {
              "With Below: how many levels under yours enemies are raised to (2 = a level 20 Death meets level 18 "
              "enemies or higher).",
              K::Int, 2, 1, 10, "%.0f", nullptr, {}, false, Reload, BelowModeEnabled,
-             kAvailable ? "Turn on scaling and pick Below to use this" : "Untested, disabled for now"});
+             kAvailable ? "Turn on scaling and pick Below to use this" : "Coming in a later update"});
         add({kGroup, L"LevelScaling", L"Bosses", "Scale bosses too",
              "Off: bosses (the ones with a boss health bar) keep the game's level. On: they are raised like other "
              "enemies.",
@@ -646,10 +646,10 @@ std::vector<Setting> Build() {
          "or noticing Death (enemies only), puzzle sounds, pickups, low health and quest updates, with an arrow (or "
          "\"behind\") when the source is to the side or behind.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
-         "Being redesigned, disabled for now"});
+         "Coming in a later update"});
     add({"Accessibility/Sound", L"Captions", L"Size", "Caption size", "Size of the caption text in percent.",
          K::Float, 100, 75, 250, "%.0f%%", nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
-         "Being redesigned, disabled for now"});
+         "Coming in a later update"});
     // ---- Accessibility: menu narration
     {
         constexpr const char* kNar = "Accessibility/Narration";
