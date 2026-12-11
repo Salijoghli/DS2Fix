@@ -20,6 +20,8 @@
 #include "testinput.h"
 
 #include <d3d9.h>
+#include <audiopolicy.h>
+#include <mmdeviceapi.h>
 #include <shlobj.h>
 
 #include <atomic>
@@ -409,6 +411,81 @@ bool HookImport(const char* fn, void* replacement, T& original) {
     return original != nullptr;
 }
 
+// ---- sound: a test game is muted (the user, 2026-12-10: background test games must make no sound). The game's own
+// audio session (this process's default session) is muted through the Windows audio session API, not through the
+// game's options, so the player's settings are untouched. Windows remembers an app's session volume / mute between
+// runs, so a marker file in the test shots folder says "muted by a test"; the next launch without a test session
+// (a player launch) unmutes the session and deletes the marker, also after a test game crashed.
+bool SetSessionMute(bool mute) {
+    bool ok = false;
+    HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    IMMDeviceEnumerator* en = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
+                                   reinterpret_cast<void**>(&en)))) {
+        IMMDevice* dev = nullptr;
+        if (SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev))) {
+            IAudioSessionManager* mgr = nullptr;
+            if (SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager), CLSCTX_ALL, nullptr,
+                                        reinterpret_cast<void**>(&mgr)))) {
+                ISimpleAudioVolume* vol = nullptr;
+                if (SUCCEEDED(mgr->GetSimpleAudioVolume(nullptr, FALSE, &vol))) {
+                    ok = SUCCEEDED(vol->SetMute(mute ? TRUE : FALSE, nullptr));
+                    vol->Release();
+                }
+                mgr->Release();
+            }
+            dev->Release();
+        }
+        en->Release();
+    }
+    if (SUCCEEDED(co)) CoUninitialize();
+    return ok;
+}
+
+std::wstring MuteMarker() {
+    wchar_t buf[MAX_PATH] = {};
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, buf))) return L"";
+    std::wstring d = std::wstring(buf) + L"\\DS2Fix test shots\\";
+    CreateDirectoryW(d.c_str(), nullptr);
+    return d + L"muted_by_test";
+}
+
+// Test session: mute now and again for the first minute (the game opens its audio a few seconds after start; muting
+// the default session before that still applies, the repeats cover a device change).
+void MuteForTest() {
+    std::thread([] {
+        if (std::wstring m = MuteMarker(); !m.empty()) {
+            if (HANDLE h = CreateFileW(m.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+                h != INVALID_HANDLE_VALUE)
+                CloseHandle(h);
+        }
+        bool logged = false;
+        for (int i = 0; i < 30; ++i) {
+            bool ok = SetSessionMute(true);
+            if (!logged) {
+                logger::Write(ok ? "TestInput: game sound muted (test session; the next player launch unmutes it)"
+                                 : "TestInput: could not mute the game sound yet");
+                logged = ok;
+            }
+            Sleep(2000);
+        }
+    }).detach();
+}
+}  // namespace
+
+// A launch without a test session: undo a test's mute (marker present) once.
+void UnmuteAfterTest() {
+    std::wstring m = MuteMarker();
+    if (m.empty() || GetFileAttributesW(m.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    std::thread([m] {
+        bool ok = SetSessionMute(false);
+        if (ok) DeleteFileW(m.c_str());
+        logger::Write(ok ? "TestInput: game sound unmuted (a test game had muted it)"
+                         : "TestInput: could not unmute the game sound after a test (Windows volume mixer: unmute Darksiders II)");
+    }).detach();
+}
+
+namespace {
 void NoPowerThrottling() {
     PROCESS_POWER_THROTTLING_STATE s{};
     s.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
@@ -428,7 +505,11 @@ void InstallEarly(const std::wstring& gameDir) {
         } while (flag.empty() && FindNextFileW(f, &fd));
         FindClose(f);
     }
-    if (flag.empty()) return;
+    if (flag.empty()) {
+        UnmuteAfterTest();
+        return;
+    }
+    MuteForTest();
     g_toolMsg = RegisterWindowMessageW(L"DS2Fix.TestInput");
     bool ok = HookImport("CreateWindowExA", reinterpret_cast<void*>(&HookCreateWindowExA), g_CreateWindowExA);
     ok &= HookImport("GetForegroundWindow", reinterpret_cast<void*>(&HookGetForegroundWindow), g_GetForegroundWindow);

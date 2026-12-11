@@ -51,6 +51,7 @@ through `FILEMAP` in tools/regress.py (first match wins; derived from what each 
 | pausetest, pauserowslogic; pausestill | pause + the Mod Settings tour; pausestill: pause, tour, scene |
 | rename, itemhelp, sacrifice, navbar, navprompts, keybinds | rename |
 | chestbands (fix, logic, test) | chestbands |
+| splitaimtest, splitter click / aim logic, fixes/gearscroll, fixes/splitstore | splitpad (the controller round; the virtual pad plugged in at launch) |
 | shoptest, shopkeyslogic, fixes/shop | shop (the last gameplay probe: it travels to Vulgrim) |
 | menu/modpage, modpage logic / tabs, settings, tools/modmenutest.ps1 | the Mod Settings tour |
 | cutscene test / logic / skip, actorlight, escguard, esctap | the Samael scene |
@@ -94,6 +95,7 @@ The game launch (tools/regress.py, launch tag R; times from the launch, planned)
 | 290-308 | pausetest | pause menu 7 openings: no row flicker, DS2Fix's rows correct, the rows-missing fallback |
 | 317-349 | renametest | possessed weapon renaming: Change Name in the popup, the editor (typed keys, the menu key stays text), the name in item, grid and header; named once (greyed Upgrade, no Change Name), Cancel, the longest name that fits the header, an empty name back to the weapon's own; name and level put back |
 | 356-359 | chestbandstest | chest loot bands: the three chest tables in memory roll the 17-20 band at 21-30, the rest as shipped; F2 switch off puts the shipped bands back, on again |
+| 365-383 | splitaimtest pad=1 (+ `DS2Fix_padtest`, devtest `gear=soulsplitter`, `gear=deathgrip`) | Soul Splitter on the controller: D-pad steps to it, RT splits (a new splitApart), RT rejoins (control back on the first body), RT with another gear is the game's (no split), back and RT splits again, RT rejoins |
 | 350-410 | tools/modmenutest.ps1 -Attach | Mod Settings page: every tab's layout, tooltips below their row, every setting has a row, a toggle written and restored byte for byte, Esc back to the pause menu and to gameplay |
 | 411-438 | cutscenetest first=3 (Samael's intro via `walk=`) | Esc in a scene opens the pause menu and doesn't skip; Space then skips with the scene's end events; no slow walk after |
 | ~444 | close.py + exitcheck, the log | clean exit, `patches: N found, 0 missing`, no CRASH / NOT applied / first-chance exception |
@@ -193,7 +195,7 @@ and the known-bugs table (fixed / verified).
 | Lift / rail cameras, wobbling props | test_lift | code | U | lifttest needs a save past the Kingdom of the Dead and hand steering |
 | Climbing at high FPS (#32, #33) | test_climb | code | U | climbtest needs a wall (recipe "not walked yet") |
 | Smooth keyboard movement | test_smoothmove | code | U | - |
-| Gear wheel order, Soul Splitter aim / click / radial (also: Deathgrip under Soul Splitter + an enemy in its record = the game's Deathgrip) | test_splitteraim, test_splitterclick, test_gearlist | code | U | in game by griptest `pull=` at Samael (`boss=samael/skip`, 2026-12-10: type 4 valid 0, the click zips); not in R (needs the boss fight and the camera on him) |
+| Gear wheel order, Soul Splitter aim / click / radial (also: Deathgrip under Soul Splitter + an enemy in its record = the game's Deathgrip); RT on the controller splits / rejoins with Soul Splitter selected | test_splitteraim, test_splitterclick (PadStep), test_gearlist; splitaimtest `pad=1` (the controller round) | code + game (RT) | U, R | in game by griptest `pull=` at Samael (`boss=samael/skip`, 2026-12-10: type 4 valid 0, the click zips); not in R (needs the boss fight and the camera on him) |
 | Soul Splitter split counted as the game's time, not DS2Fix's (long frame line) | test_perf (OwnTicks) | code | U | the split needs Death on the Ivory Citadel hatch (test-recipes.md, portaltest block, ~2 min): not in R; checked by hand 2026-12-08 |
 | Pickup guns (tap drops, no recoil, split body keys) | test_gunpress | code | U | earthguntest needs Earth |
 | Photo mode (freeze, hide all of Death, row after leaving) | test_photomode, test_appearance (effect hide); phototest | code + game | U | phototest not in R (~1 min, gear= popups) |

@@ -331,6 +331,41 @@ the zip doesn't need one. The Swarm itself wasn't reachable (its Z2_MD1_Rm12 enc
 Trade-off: with Deathgrip under Soul Splitter, the camera on any enemy in reach gives the click to Deathgrip, so a
 split then needs the camera off the enemy (or another gear under Soul Splitter).
 
+## Soul Splitter on the controller (fix, 2026-12-11)
+
+Report (0.7, "Soul Splitter: nothing works"). DS2Fix's gear stepping (D-pad left / right on the pad, hidden from the
+game) includes Soul Splitter, which can't be the game's active gear (instant use: the setter uses it on the spot), so
+DS2Fix keeps it as its own selection and only its middle click used it. On the pad the gear button is the right
+trigger (the pad map, input owner +0x60, vtable 0x1414419F8, builds the gear "down" byte, controller state +0x8D, from
+its layout; the game has no other pad layout), and RT went to the game: its gear-button handler is held back while
+Soul Splitter is selected (GearButtonDetour answers the state's "no gear" transition), so RT did nothing. Seen in game
+(session 2026-12-11 A, virtual pad): RT with Soul Splitter selected made no split (`splitApart` never ran) and the
+move state briefly left one that allows gear.
+
+Fix (gearscroll.cpp `OnPadState`, an `input::AddPadStateFilter` on the XInput read): a press of RT (over
+`XINPUT_GAMEPAD_TRIGGER_THRESHOLD`) with Soul Splitter selected on the body you control, in gameplay, not riding,
+no aim up and `splitterclick::Decide` = take (no carried object, Deathgrip target or state that uses the button) goes
+the middle click's way (`g_useQueued`: split, or rejoin when split, after the keyboard move stick's short stop) and
+RT reads 0 to the game until it is let go; any other press passes unchanged (`splitterclick::PadStep`, unit tested in
+test_splitterclick). Another gear selected, menus, the horse, the aimed gun's fire: RT untouched. F2 Dev > Testing
+"Controller gear button: Soul Splitter". A first try cleared the gear down byte in the player's controller state
+after the build (patches::kPlayerInputBuilt): that never saw a press (session A: no use, no pass), so the XInput
+filter it is; why the mid hook saw nothing wasn't followed up (the lock-on toggle, which uses the same hook, is still
+disabled).
+Seen in game (regression launch 2026-12-11, virtual pad): D-pad to Soul Splitter, RT -> `controller gear button used
+Soul Splitter`, `SplitStore: split #1`, the controlled body changed; RT again (once the state was free) rejoined
+(control back on the first body, no new split); RT with Voidwalker selected ran the game's Voidwalker states
+(PlayerVoidwalkerStateDesc, PlayerThrowVoidwalkerDesc), no split; back on Soul Splitter RT split again (#2). An RT
+while the move state kept the button went to the game (`controller gear button left to the game (the move state uses
+the button itself ...)`), and with Deathgrip under Soul Splitter an enemy in reach gave the button to Deathgrip, as
+for middle click. Holding B for 1.5 s after a pad split did **not** switch the controlled soul (same body before and
+after) and left a state that keeps the gear button for ~2 s: which pad button is "Switch Forms (Hold)" is not known
+here; untested by hand.
+Probe: `DS2Fix_splitaimtest` `pad=1` (with `DS2Fix_padtest`): D-pad to Soul Splitter, RT splits (a new `splitApart`),
+hold B (logged only), RT rejoins (no new split, control back on the first body), RT with another gear doesn't split,
+back to Soul Splitter and RT splits again, RT rejoins; each RT waits for a free state. In the regression launch
+(`splitpad`).
+
 ## Deathgrip swing points at low frame rates (findings, vanilla, 2026-12-09)
 
 Player report: with the frame rate jumping between 20 and 40, "as soon as I try to swing, Death either does a wall run or
