@@ -91,6 +91,7 @@ add_library(DS2Fix SHARED
     src/menu/native.cpp
     src/menu/modpage.cpp
     src/menu/cameditor.cpp
+    src/menu/menuclose.cpp
     src/menu/photomode.cpp
     src/menu/devmenu.cpp
     src/crashlog.cpp
@@ -369,7 +370,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_leveldefer.cpp
         tests/test_jumpcam.cpp
         tests/test_campause.cpp
-        tests/test_camedopen.cpp
+        tests/test_menuclose.cpp
         tests/test_pauserows.cpp
         tests/test_aimpitch.cpp
         tests/test_horseaim.cpp
