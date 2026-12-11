@@ -1726,9 +1726,19 @@ font (`$MenuFontSmall`), centred on the cap's face, the key letter. On PC the In
 bar's left box (`getButtonPlatform` = PC: `m_LeftCategoryButton._visible = false`, twice; the right one stays); while A
 goes on it DS2Fix shows that box, moved to the mirror image of the right box about the centre of the category icons
 (`m_CategoryListRenderer1..9`), and hides it again when the letter goes (pad prompts, switch off); a box the game shows
-itself is left alone. Shown while the shop keys are on, the keyboard / mouse is the device used last
-(`input::PadUsedLast`) and the key is not bound in the menus' context; hidden otherwise (`Shop: key Q on its cap shown
-(keyboard prompts)` / `hidden (pad prompts)`).
+itself is left alone. Shown while the shop keys are on, the game itself shows keyboard prompts
+(`input::GameButtonPlatform`, below; not DS2Fix's last-device tracking) and the key is not bound in the menus' context;
+hidden otherwise (`Shop: the game shows controller prompts (button platform 4)`, `Shop: key Q on its cap shown (keyboard
+prompts)` / `hidden (pad prompts)`). **The game's prompt mode** (`input::GameButtonPlatform` / `GamePromptsPad`,
+`gamepromptslogic.h`; 2026-12-11: the virtual pad was plugged in at start, the game showed LB / RB / LT / RT, but the
+test's Q / E / A / D made `input::PadUsedLast` say keyboard, so the letters sat on the pad caps). The movies ask the
+game with ExternalInterface `Platform.getButtonPlatform`; its native (PlatformHelper, natives registered at 0x14026D1C0)
+returns the singleton's +0x38 (pointer at 0x141FF7168, patch spec `gameprompts.platformHelper`).
+PlatformHelper::UpdateButtonPlatform (0x14026DD20) sets it: 1 = keyboard prompts, 4 = a controller, 5 = a PlayStation
+controller (consoles 2 / 3), and the byte 0x141EEC712 = (platform == 1). Its only callers are the singleton's creation
+at startup, so per the code the game's prompts don't follow the device used last. Things drawn beside the game's prompts
+follow this (shop caps, the rename bar's glyphs); `PadUsedLast` stays for which device pressed (cutscene skip's confirm)
+and DS2Fix's own screens (photo mode, F2).
 
 **Merchant dialogs and the list's focus** (reported in play, DLC3 merchant and Vulgrim, mouse: after
 an item was clicked in Buy or Sell and the question answered with No, the wheel no longer scrolled the list).
@@ -4387,7 +4397,7 @@ dead on PC. DS2Fix switches both back on:
   Steam's keyboard open only Cancel. navbar "takes" each shown bar: it saves every prompt's state
   (`m_NavBar.m_ButtonLookup.<name>.visible`, the clip's `_label` = the key the game gave, the glyph's `_xscale`),
   turns the others off and its own on through `m_NavBar.SetNavigationButton(name, label, enable, false)` +
-  `UpdateButtonPositioning`, and checks that every draw (the glyph follows the last device). The game's own
+  `UpdateButtonPositioning`, and checks that every draw (the glyph follows the game's prompt mode, `input::GamePromptsPad`). The game's own
   `SetNavigationButton` calls on a taken bar (gfx invoke filter) go into the saved state and are dropped; when the
   editor closes (`ClearPrompts`) the bar's next draw puts the saved state back through the movie's
   `_root.SetNavigationButton` (log `NavBar: DS2Fix's prompts in ... (game's were: ...)`). A click on Accept / Cancel

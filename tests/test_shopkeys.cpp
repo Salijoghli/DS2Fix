@@ -55,3 +55,25 @@ TEST_CASE("Shop keys: one action per press, key repeat ignored") {
     CHECK_FALSE(k.Event('D', true));
     CHECK_FALSE(k.Event('W', true));  // not one of them
 }
+
+#include "gamepromptslogic.h"
+
+TEST_CASE("Shop keys: letters follow the game's own prompt mode, not the device used last") {
+    using gamepromptslogic::PadPrompts;
+    // 2026-12-11 regression run: pad plugged in at start (game platform 4), test keys made DS2Fix think "keyboard"
+    CHECK(PadPrompts(4, false));
+    CHECK_FALSE(CapLetter(true, PadPrompts(4, false), false));
+    CHECK(PadPrompts(5, false));  // PlayStation controller
+    CHECK_FALSE(PadPrompts(1, true));  // keyboard prompts while a pad was touched: the game still shows key caps
+    CHECK(CapLetter(true, PadPrompts(1, true), false));
+    CHECK(CapLetter(true, PadPrompts(1, false), false));
+    CHECK_FALSE(CapLetter(false, PadPrompts(1, false), false));  // shop keys off
+    CHECK_FALSE(CapLetter(true, PadPrompts(1, false), true));    // bound in the menus
+    // not readable: the device used last
+    CHECK(PadPrompts(-1, true));
+    CHECK_FALSE(PadPrompts(-1, false));
+    CHECK(PadPrompts(0, true));
+    CHECK_FALSE(PadPrompts(257, false));  // the constructor's placeholder before UpdateButtonPlatform ran
+    CHECK(gamepromptslogic::FromPlatform(2) == gamepromptslogic::Prompts::Pad);
+    CHECK(gamepromptslogic::FromPlatform(3) == gamepromptslogic::Prompts::Pad);
+}
