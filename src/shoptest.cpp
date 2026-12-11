@@ -5,14 +5,22 @@
 // which passes the amount on as is at the default gilt multiplier), Death::addBoatmanCurrency (vtable slot 0x708,
 // kAddBoatmanCoins). Keys go through input::Send as scan codes (what the raw input the game reads gets).
 //
-// Opening the shop: within reach of one of Vulgrim's spots (kVulgrim, from media/worlds.bin: his spawn points), the
-// probe does what the interact key does (fixes::gun::test::Interact: the player's context manager acts on its target)
-// every 3 s until the conversation opens. The conversation movie (ui_hud/NPCDialog, decompiled in <dumps>\as2)
-// asks the game for its options with ("A", "this", "getDialogOptions", "this", "CallbackUpdateOptions"); the probe
-// makes that call itself (gfx::CallGame), reads the answer the game sends back (objects { label, index, merchant }),
-// and selects the merchant option the way the movie's ActivateOption does ("selectDialogOption", index): the shop
-// opens as from a click. The highlighted row's name is read from the game's CallbackItemDetails answer to the shop
-// movie (the call's own arguments; nothing in the movie is read), and Up / Down presses move the highlight.
+// Opening the shop (default, open=1): the game's own Shop path without the conversation or a merchant in the world.
+// The conversation's Shop option (a DialogShowMerchant action) calls the dialog manager's showMerchant(manager,
+// merchant, camera name) with one of the game's merchant script objects (the actor globals' merchant list, patches.h
+// kMerchantList); the probe makes that call itself with Vulgrim's merchant object (class *vulgrim*, else the first
+// merchant): the merchant camera, his stock (genInventory) and the hud script's onShowMerchant, which opens
+// ui_merchant/merchantmenu. Before the session's first conversation the manager has no player (+0x48, which the camera
+// needs): the probe puts the player there, as NPCHelper.beginNPC would.
+// go=1 (the fallback): travel to Vulgrim's Z1_OS_05 spot and talk to him. Within reach of one of Vulgrim's spots
+// (kSpots, from media/worlds.bin: his spawn points), the probe does what the interact key does
+// (fixes::gun::test::Interact: the player's context manager acts on its target) every 3 s until the conversation
+// opens. The conversation movie (ui_hud/NPCDialog, decompiled in <dumps>\as2) asks the game for its options with ("A",
+// "this", "getDialogOptions", "this", "CallbackUpdateOptions"); the probe makes that call itself (gfx::CallGame), reads
+// the answer the game sends back (objects { label, index, merchant }), and selects the merchant option the way the
+// movie's ActivateOption does ("selectDialogOption", index): the shop opens as from a click. The highlighted row's name
+// is read from the game's CallbackItemDetails answer to the shop movie (the call's own arguments; nothing in the movie
+// is read), and Up / Down presses move the highlight.
 
 #include "shoptest.h"
 
@@ -40,6 +48,7 @@
 #include "memory.h"
 #include "patches.h"
 #include "probelogic.h"
+#include "scriptvm.h"
 #include "timing.h"
 
 namespace shoptest {
@@ -55,7 +64,16 @@ AddCurrency_t g_addCurrency = nullptr;
 uintptr_t g_addBoatmanFn = 0;
 double g_wait = 600, g_delay = 0;
 bool g_talk = true, g_skipOn = true, g_buy = true, g_trace = false, g_keys = false, g_go = false, g_travelled = false;
-int g_opens = 0;
+bool g_direct = true;
+int g_opens = 0, g_directTries = 0;
+double g_directAt = -100;
+using ShowMerchant_t = void(__fastcall*)(void*, void*, const void*);
+using Globals_t = void*(__fastcall*)();
+using GetList_t = void**(__fastcall*)(void*, void**);
+ShowMerchant_t g_showMerchant = nullptr;
+Globals_t g_globals = nullptr;
+GetList_t g_getList = nullptr;
+void** g_managerRef = nullptr;
 const void* g_talkSpot = nullptr;
 std::string g_fixedText = "artifact", g_rolledText = "gilded";
 
@@ -213,6 +231,86 @@ void TryTalk(double now) {
     bool used = fixes::gun::test::Interact();
     logger::Info("ShopTest: Death {:.0f} units from a merchant spot ({}): interact {} (context type {})", dist, best->label,
                  used ? "used" : "did nothing", fixes::gun::test::ContextType());
+}
+
+// ---- Opening the shop directly (default) ---------------------------------------------------------------------------
+// The game's merchant script objects (the list the Shop option picks from). Count, or < 0 when not readable.
+int MerchantObjects(void** out, int max) {
+    if (!g_globals || !g_getList) return -1;
+    __try {
+        void* globals = g_globals();
+        if (!globals) return -2;
+        void* list = nullptr;
+        g_getList(globals, &list);
+        if (!list) return -3;
+        int n = *reinterpret_cast<int*>(static_cast<char*>(list) + 0x18);
+        void** objs = n > 0 ? *reinterpret_cast<void***>(static_cast<char*>(list) + 0x10) : nullptr;
+        int k = 0;
+        for (int i = 0; objs && i < n && k < max; ++i)
+            if (objs[i]) out[k++] = objs[i];
+        scriptvm::Release(list);
+        return k;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -4;
+    }
+}
+// showMerchant as the Shop option calls it (an empty camera name: the default merchant camera). 0 = called, 1 = no
+// dialog manager yet, 2 = called with the player put in the manager first, -1 = exception.
+int CallShowMerchant(void* merchant, void* player) {
+    __try {
+        void* mgr = *g_managerRef;
+        if (!mgr) return 1;
+        void** playerSlot = reinterpret_cast<void**>(static_cast<char*>(mgr) + 0x48);
+        bool set = !*playerSlot;
+        if (set) *playerSlot = player;
+        uint64_t camera[2] = {};
+        g_showMerchant(mgr, merchant, camera);
+        return set ? 2 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+// Every 10 s (at most 3 tries) until the shop is in front (its transition takes ~1 s).
+void TryDirect(double now) {
+    if (g_directTries >= 3 || now - g_directAt < 10 || !fixes::gamestate::InGameplay()) return;
+    g_directAt = now;
+    ++g_directTries;
+    if (!g_showMerchant || !g_managerRef || !scriptvm::Ready()) {
+        g_directTries = 3;
+        return Finish("FAIL", "direct open: showMerchant / the merchant list / the script VM not found (go=1 travels)");
+    }
+    void* objs[32];
+    int n = MerchantObjects(objs, 32);
+    void* pick = nullptr;
+    std::string all, picked;
+    for (int i = 0; i < n; ++i) {
+        std::string cls = scriptvm::ClassName(objs[i]);
+        all += (all.empty() ? "" : ", ") + cls;
+        if (!pick && Contains(cls, "vulgrim")) {
+            pick = objs[i];
+            picked = cls;
+        }
+    }
+    if (!pick && n > 0) {
+        pick = objs[0];
+        picked = scriptvm::ClassName(objs[0]);
+    }
+    logger::Info("ShopTest: the game's merchants ({}): {}", n, all.empty() ? "none" : all);
+    void* player = Player();
+    if (!pick || !player) {
+        if (g_directTries >= 3) Finish("FAIL", !pick ? "direct open: no merchant object" : "direct open: no player");
+        return;
+    }
+    int r = CallShowMerchant(pick, player);
+    logger::Info("ShopTest: direct open: showMerchant({}) {}", picked,
+                 r == 0   ? "called"
+                 : r == 2 ? "called (the player put in the dialog manager first)"
+                 : r == 1 ? "not possible: no dialog manager yet"
+                          : "EXCEPTION");
+    if (r < 0) {
+        g_directTries = 3;
+        Finish("FAIL", "direct open: showMerchant raised an exception");
+    }
 }
 
 template <class Fn>
@@ -491,11 +589,13 @@ void OnTick() {
                 logger::Info("ShopTest: waiting for a merchant's shop (up to {:.0f} s): stand next to one", g_wait);
             }
             if (now - g_start > g_delay + g_wait)
-                return g_opens ? Finish("PASS", std::format("shop opened {} time(s)", g_opens))
-                               : Finish("SKIP", "no merchant's shop was opened");
+                return g_opens    ? Finish("PASS", std::format("shop opened {} time(s)", g_opens))
+                       : g_direct ? Finish("FAIL", "direct open: the shop window never came up")
+                                  : Finish("SKIP", "no merchant's shop was opened");
             g_wantShop = !ShopOpen();
             if (g_wantShop) {
-                TryTalk(now);
+                if (g_direct) TryDirect(now);
+                else TryTalk(now);
                 return;
             }
             if (Overlay() || inStep < 1.0) return;
@@ -639,6 +739,7 @@ void Install(const std::wstring& gameDir) {
     g_trace = Option(buf, "trace=", 0, 1, 0) != 0;
     g_keys = Option(buf, "keys=", 0, 1, 0) != 0;
     g_go = Option(buf, "go=", 0, 1, 0) != 0;
+    g_direct = !g_go && Option(buf, "open=", 0, 1, 1) != 0;
     g_delay = Option(buf, "delay=", 0, 3600, 0);
     if (g_keys) g_buy = false;
     g_skipOn = config::GetBool(L"Shop", L"SkipFixedPopup", true);
@@ -646,13 +747,25 @@ void Install(const std::wstring& gameDir) {
     if (uintptr_t ret = memory::Resolve(patches::kSellGoldReturn))
         g_addCurrency = reinterpret_cast<AddCurrency_t>(memory::RelTarget(ret - 5, 1, 5));
     g_addBoatmanFn = memory::Resolve(patches::kAddBoatmanCoins);
+    if (g_direct) {
+        scriptvm::Init();
+        if (uintptr_t at = memory::Resolve(patches::kShowMerchantCall))
+            g_showMerchant = reinterpret_cast<ShowMerchant_t>(memory::RelTarget(at, 1, 5));
+        if (uintptr_t at = memory::Resolve(patches::kMerchantList)) {
+            g_globals = reinterpret_cast<Globals_t>(memory::RelTarget(at, 1, 5));
+            g_getList = reinterpret_cast<GetList_t>(memory::RelTarget(at + 13, 1, 5));
+        }
+        if (uintptr_t at = memory::Resolve(patches::kDialogManagerRef))
+            g_managerRef = reinterpret_cast<void**>(memory::RelTarget(at, 3, 7));
+    }
     if (gfx::Install()) gfx::AddInvokeFilter(&OnInvoke);
     if (gfx::InstallExternal()) gfx::AddExternalFilter(&OnExternal);
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("ShopTest: probe on: wait {:.0f} s, fixed row \"{}\", rolled row \"{}\", talk to merchants {}, popup "
-                 "skip {}, buy {}, trace {}, keys {}, travel {}, delay {:.0f} s; this session's saves go to a temp folder",
+                 "skip {}, buy {}, trace {}, keys {}, open {}, delay {:.0f} s; this session's saves go to a temp folder",
                  g_wait, g_fixedText, g_rolledText, g_talk ? "on" : "off", g_skipOn ? "on" : "off",
-                 g_buy ? "on" : "off (open only)", g_trace ? "on" : "off", g_keys ? "on" : "off", g_go ? "on" : "off",
+                 g_buy ? "on" : "off (open only)", g_trace ? "on" : "off", g_keys ? "on" : "off",
+                 g_direct ? "directly (showMerchant)" : g_go ? "travel to Vulgrim, talk" : "talk to a merchant nearby",
                  g_delay);
 }
 }  // namespace shoptest

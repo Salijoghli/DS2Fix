@@ -3,7 +3,10 @@
 // combined test session. Inactive unless the flag file DS2Fix_shoptest is in the game folder at launch: then it deletes
 // the flag file, switches the save guard on for the session (box purchases autosave: every save of the session goes
 // to a temp folder, as with the dev toolkit) and logs "ShopTest:" lines.
-//   1. Gets into Vulgrim's shop (or another merchant's). Put Death next to Vulgrim with the dev toolkit
+//   1. Gets into Vulgrim's shop. Default (open=1): opens it directly, anywhere, through the game's own Shop path
+//      without the conversation (the dialog manager's showMerchant with Vulgrim's merchant object, see shoptest.cpp):
+//      his real stock, no travel, no merchant in the world needed; "ShopTest: direct open: showMerchant(...) called".
+//      open=0 or go=1: through a merchant in the world instead. Put Death next to Vulgrim with the dev toolkit
 //      (DS2Fix_devtest; Vulgrim's spots are his spawn points in media/worlds.bin, each goto= ~250 units from him on the
 //      way in; the fast travel point's own arrival, e.g. fasttravel=Z1_OS_05_Vulgrim_Icon_01, is the region's Start, far from him):
 //        goto=Z1_OS_RN_5B/-15637,-19585,12720   first world, Z1_OS_05 spot (Vulgrim at -15424,-19716,12683)
@@ -32,8 +35,8 @@
 //   "keys=1" (the regression launch; implies buy=0): the shop keys (fixes/shop.cpp): Q / E / A / D presses, each
 //   followed by what the movie shows (mode Buy / Sell, category index): Q -> Buy, E -> Sell (SHOT shop_keys_sell),
 //   D, D -> two categories on (wrapping; SHOT shop_keys_category), A -> one back, D with the F2 switch off -> nothing,
-//   E on Sell -> nothing, Q -> Buy (SHOT shop_keys_buy); then Esc leaves the shop. "go=1": travel to Vulgrim's
-//   first-world spot first (goto + pos, ~70 units from him: the interact reach). "delay=<s>": gameplay seconds
+//   E on Sell -> nothing, Q -> Buy (SHOT shop_keys_buy); then Esc leaves the shop. "go=1" (the fallback to the direct
+//   open): travel to Vulgrim's first-world spot first (goto + pos, ~70 units from him: the interact reach) and talk. "delay=<s>": gameplay seconds
 //   (wall time from the first gameplay frame) before anything.
 #include <string>
 

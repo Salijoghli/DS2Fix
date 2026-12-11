@@ -96,8 +96,8 @@ PROBES = [
     Probe('splitpad', 'DS2Fix_splitaimtest', 'pad=1\nkey=1\ntimeout=180', 'played', 50, 'SplitAimTest',
           'Soul Splitter on the controller and on a rebound gear key: D-pad / wheel select it, RT / the bound key '
           'split / rejoin (hidden from the game), RT with another gear is the game\'s'),
-    # last: it travels to Vulgrim (Z1_OS_05; the save must have him there, else SKIP) and leaves Death there
-    Probe('shop', 'DS2Fix_shoptest', 'keys=1\ngo=1\nwait=60', 'first', 25, 'ShopTest',
+    # last: opens Vulgrim's shop directly in the meadow (no travel; go=1 would travel to him and talk)
+    Probe('shop', 'DS2Fix_shoptest', 'keys=1\nwait=60', 'first', 25, 'ShopTest',
           'shop keys: Q / E switch Buy / Sell, A / D the categories (Vulgrim\'s shop), nothing with the switch off'),
 ]
 BYKEY = {p.key: p for p in PROBES}
