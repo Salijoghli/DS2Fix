@@ -33,7 +33,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   next to nothing.
 - **Problem reports catch sudden screen darkening**: when the whole picture turns much darker (or brighter) from one
   frame to the next while the camera stands still or turns slowly (most of the picture changing at once), or stays
-  far darker than the area was for a few seconds, DS2Fix.log notes where (camera, Death's place, the area's ambient
+  far darker than the area was for a few seconds, or when only the shaded parts of the picture turn darker (or
+  brighter) while the sunlit parts stay, DS2Fix.log notes where (camera, Death's place, the area's ambient
   light boxes around the camera, the frame rate), and the report's `summary.txt` lists the last few under "Screen
   darkening events". Always on, costs next to nothing.
 - **Cut weapons in chests** (off by default; Mod Settings > General > Loot, `[Loot] CutWeapons`): five finished
