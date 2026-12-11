@@ -35,6 +35,15 @@ TEST_CASE("splitter click: a creature in Deathgrip's record goes to the game onl
     CHECK(Decide(1, false, false, true, false) == kTake);
 }
 
+TEST_CASE("splitter click: while split the press rejoins, whatever Deathgrip's record holds") {
+    // Seen after every split (regression launch 2026-12-11): record type 3, valid 0, Deathgrip under Soul Splitter.
+    CHECK(EnemyTarget(3, false, true, false));       // unsplit: a record target goes to Deathgrip, as before
+    CHECK_FALSE(EnemyTarget(3, false, true, true));  // split: Soul Splitter rejoins
+    CHECK_FALSE(EnemyTarget(4, false, true, true));
+    CHECK(Decide(1, false, false, true, EnemyTarget(3, false, true, true)) == kTake);
+    CHECK(Decide(1, false, true, true, EnemyTarget(7, true, true, true)) == kHookTarget);  // a real grab point still wins
+}
+
 TEST_CASE("splitter click: the enemy target keeps the existing priority") {
     CHECK(Decide(1, true, false, true, true) == kCarrying);
     CHECK(Decide(0, false, false, true, true) == kNoGearState);

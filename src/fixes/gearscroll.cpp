@@ -77,6 +77,8 @@
 // valid flag (the conditional's contextual pull ignores it), while the active gear's own Deathgrip (its state's enter
 // runs the same targeting pass) pulls to it: next to a large enemy (Samael's arena, 2026-12-09 report) the click
 // split instead (splitterclicklogic.h EnemyTarget). F2 Dev > Testing "Splitter: Deathgrip enemy targets win".
+// Not while split: the record then holds type 3 / valid 0 (a moment after every split, cleared at the rejoin), and the
+// rejoin press went to Deathgrip whenever the other body was in view (regression launches 2026-12-11).
 //
 // Carried objects win too. Carrying a big object (the bomb balls in the DLC caves, Karn's stones, lanterns, a held
 // bomb, a pickup gun) the game throws / uses it with the gear button, and some of those carry states allow gear, so the
@@ -306,7 +308,7 @@ std::atomic<unsigned> g_splitterClicksTotal{0};  // middle clicks that used Soul
 std::atomic<bool> g_padSplit{true};
 splitterclick::PadGear g_padGear;            // game thread (the controller state build)
 std::atomic<unsigned> g_padUsesTotal{0};     // pad gear presses that used Soul Splitter (probe)
-std::atomic<int> g_padToSplitter{0}, g_padToGame{0};  // for the log (game thread)
+std::atomic<int> g_padToSplitter{0}, g_padToGame[splitterclick::kCount] = {};  // for the log (game thread; per reason)
 
 // Gear inputs follow Key Bindings (F2 Dev > Testing "Gear keys follow Key Bindings"): the inputs bound to "use gear"
 // use a selected Soul Splitter, and the wheel steps gear only while no game command but the lock-on switch is on it.
@@ -500,6 +502,20 @@ void NoteMounted(bool mounted) {
 }
 
 // The Deathgrip gear's target record: type (0 = none) and target-valid flag; false if there is no Deathgrip gear.
+// Game thread: Death is split by Soul Splitter (the player data every body shares, +0xE18, has +0x11 set from
+// splitApart 0x1404EFA08 to the rejoin 0x1406DD0AE; effecthidelogic.h deathbodies). False when unreadable.
+constexpr int kPlayerShared = 0xE18, kSharedSplit = 0x11;
+bool SplitOf(void* owner) {
+    if (!owner) return false;
+    __try {
+        auto* shared = *reinterpret_cast<const char* const*>(static_cast<const char*>(owner) + kPlayerShared);
+        return shared && *reinterpret_cast<const uint8_t*>(shared + kSharedSplit) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+std::atomic<bool> g_splitNow{false};  // game thread -> probe
+
 bool HookRecord(void* owner, int* type, bool* valid) {
     if (!g_hookGear) return false;
     __try {
@@ -574,10 +590,11 @@ void LogClicks() {
         ++logs;
         logger::Info("GearScroll: controller gear button used Soul Splitter (free state, no contextual action), {}x", n);
     }
-    if (int n = g_padToGame.exchange(0); n && logs < 40) {
-        ++logs;
-        logger::Info("GearScroll: controller gear button left to the game ({}), {}x", PassReason(g_pass.load()), n);
-    }
+    for (int r = kHookTarget; r < splitterclick::kCount; ++r)
+        if (int n = g_padToGame[r].exchange(0); n && logs < 40) {
+            ++logs;
+            logger::Info("GearScroll: controller gear button left to the game ({}), {}x", PassReason(r), n);
+        }
 }
 
 void* CanActivateFn(void* item) { return (*reinterpret_cast<void***>(item))[0x5A8 / 8]; }
@@ -1041,22 +1058,25 @@ void OnTick() {
         bool valid = false;
         bool record = HookRecord(owner, &type, &valid);
         bool under = DeathgripUnder();
+        bool split = SplitOf(owner);
+        g_splitNow.store(split, std::memory_order_relaxed);
         bool enemy = record && g_enemyWins.load(std::memory_order_relaxed) &&
-                     splitterclick::EnemyTarget(type, valid, under);
+                     splitterclick::EnemyTarget(type, valid, under, split);
         pass = splitterclick::Decide(StateAllowsGear(owner), carrying, record && type != 0 && valid,
                                      g_carryWins.load(std::memory_order_relaxed), enemy);
         // What Deathgrip's record holds while Soul Splitter is selected (the large-enemy report, 2026-12-09).
         static int lastType = -1, logs = 0;
-        static bool lastValid = false, lastUnder = false;
-        if ((type != lastType || valid != lastValid || under != lastUnder) && logs < 60) {
+        static bool lastValid = false, lastUnder = false, lastSplit = false;
+        if ((type != lastType || valid != lastValid || under != lastUnder || split != lastSplit) && logs < 60) {
             ++logs;
             logger::Info("GearScroll: Soul Splitter selected, Deathgrip target record type {} valid {}, Deathgrip under "
-                         "it {}",
-                         type, valid ? 1 : 0, under ? 1 : 0);
+                         "it {}, split {}",
+                         type, valid ? 1 : 0, under ? 1 : 0, split ? 1 : 0);
         }
         lastType = type;
         lastValid = valid;
         lastUnder = under;
+        lastSplit = split;
     }
     if (pass != g_pass.exchange(pass) && g_virtual) {
         static int logs = 0;
@@ -1222,13 +1242,14 @@ void OnPadState(DWORD user, XINPUT_GAMEPAD& pad) {
     const int gearButton = padbinds::GearButton();
     bool down = ::padbinds::Down(pad.wButtons, pad.bLeftTrigger, pad.bRightTrigger, gearButton);
     bool take = down && !g_padGear.last && SplitterInputTakeable();
-    auto o = splitterclick::PadStep(g_padGear, down, g_padSplit.load(std::memory_order_relaxed), take, g_pass);
+    int pass = g_pass;
+    auto o = splitterclick::PadStep(g_padGear, down, g_padSplit.load(std::memory_order_relaxed), take, pass);
     if (o.use) {
         ++g_useQueued;
         ++g_padToSplitter;
         ++g_padUsesTotal;
     }
-    if (o.passed) ++g_padToGame;
+    if (o.passed && pass > 0 && pass < splitterclick::kCount) ++g_padToGame[pass];  // the reason at the press
     if (o.hide) {
         uint16_t buttons = pad.wButtons;
         ::padbinds::Clear(buttons, pad.bLeftTrigger, pad.bRightTrigger, gearButton);
@@ -1267,6 +1288,7 @@ void SetCarryWins(bool on) {
 }
 bool Carrying() { return g_carrying.load(std::memory_order_relaxed); }
 int ClickPass() { return g_pass.load(std::memory_order_relaxed); }
+bool SplitNow() { return g_splitNow.load(std::memory_order_relaxed); }
 unsigned SplitterClicks() { return g_splitterClicksTotal.load(std::memory_order_relaxed); }
 bool MoveState(void** state, void** desc) {
     void* owner = g_owner;
