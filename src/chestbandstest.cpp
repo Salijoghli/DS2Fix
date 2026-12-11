@@ -17,11 +17,10 @@ namespace chestbandstest {
 namespace {
 double g_delay = 3;
 double g_played = 0, g_last = 0, g_stepAt = 0;
-int g_step = 0;  // 0 delay, 1 wait applied, 2 off sent, 3 on again, 9 done
+int g_step = 0;  // 0 delay, 1 wait applied, 9 done
 
 void Result(const char* r, const std::string& why) {
     logger::Info("ChestBandsTest: RESULT {} {}", r, why);
-    if (!fixes::chestbands::Enabled()) fixes::chestbands::SetEnabled(true);
     g_step = 9;
 }
 
@@ -42,12 +41,10 @@ std::string CheckOn(const std::vector<fixes::chestbands::TableState>& ts) {
     return "";
 }
 
-std::string CheckOff(const std::vector<fixes::chestbands::TableState>& ts) {
-    for (const auto& t : ts) {
-        if (t.applied) return t.name + " still changed";
-        if (t.now != t.vanilla) return t.name + " not back to the shipped bands";
-        if (t.now[21] == t.now[20]) return t.name + " shipped 21 rolls as 20 (no bug to fix?)";
-    }
+// The shipped tables must still have the bug the fix is for (21 rolls other odds than 20).
+std::string CheckShipped(const std::vector<fixes::chestbands::TableState>& ts) {
+    for (const auto& t : ts)
+        if (t.vanilla[21] == t.vanilla[20]) return t.name + " shipped 21 rolls as 20 (no bug to fix?)";
     return "";
 }
 
@@ -81,7 +78,7 @@ void OnTick() {
         if (dt > 1.0) return;
         g_played += dt;
         if (g_played < g_delay) return;
-        logger::Write("ChestBandsTest: checking the loaded chest tables (switch on)");
+        logger::Write("ChestBandsTest: checking the loaded chest tables");
         g_step = 1;
         g_stepAt = now;
         return;
@@ -92,29 +89,9 @@ void OnTick() {
         if (fixes::chestbands::Applied() < 3 && now - g_stepAt < 10) return;
         std::string bad = CheckOn(ts);
         LogTables("on");
-        if (!bad.empty()) return Result("FAIL", "switch on: " + bad);
-        logger::Write("ChestBandsTest: on: levels 21-30 roll the 17-20 band in all three tables; switching off");
-        fixes::chestbands::SetEnabled(false);
-        g_step = 2;
-        g_stepAt = now;
-        return;
-    }
-    if (g_step == 2) {
-        if (fixes::chestbands::Applied() > 0 && now - g_stepAt < 10) return;
-        std::string bad = CheckOff(ts);
-        LogTables("off");
-        if (!bad.empty()) return Result("FAIL", "switch off: " + bad);
-        logger::Write("ChestBandsTest: off: the shipped bands are back; switching on again");
-        fixes::chestbands::SetEnabled(true);
-        g_step = 3;
-        g_stepAt = now;
-        return;
-    }
-    if (g_step == 3) {
-        if (fixes::chestbands::Applied() < 3 && now - g_stepAt < 10) return;
-        std::string bad = CheckOn(ts);
-        if (!bad.empty()) return Result("FAIL", "switch on again: " + bad);
-        Result("PASS", "Small / Medium / Large roll their 17-20 band at 21-30; off puts the shipped bands back");
+        if (bad.empty()) bad = CheckShipped(ts);
+        if (!bad.empty()) return Result("FAIL", bad);
+        Result("PASS", "Small / Medium / Large roll their 17-20 band at 21-30, the rest as shipped");
     }
 }
 }  // namespace

@@ -398,8 +398,8 @@ Fix (gearscroll.cpp `OnPadState`, an `input::AddPadStateFilter` on the XInput re
 no aim up and `splitterclick::Decide` = take (no carried object, Deathgrip target or state that uses the button) goes
 the middle click's way (`g_useQueued`: split, or rejoin when split, after the keyboard move stick's short stop) and
 RT reads 0 to the game until it is let go; any other press passes unchanged (`splitterclick::PadStep`, unit tested in
-test_splitterclick). Another gear selected, menus, the horse, the aimed gun's fire: RT untouched. F2 Dev > Testing
-"Controller gear button: Soul Splitter". A first try cleared the gear down byte in the player's controller state
+test_splitterclick). Another gear selected, menus, the horse, the aimed gun's fire: RT untouched. Always on (SplitAimTest's pad round
+proves it). A first try cleared the gear down byte in the player's controller state
 after the build (patches::kPlayerInputBuilt): that never saw a press (session A: no use, no pass), so the XInput
 filter it is; why the mid hook saw nothing wasn't followed up (the lock-on toggle, which uses the same hook, is still
 disabled).
@@ -462,7 +462,7 @@ middle click and RT (splitterclick::EventStep on PadStep, SplitterInputTakeable 
 or nothing bound: the middle click, as before. The wheel: DS2Fix's own gear stepping uses the wheel only while its
 gameplay commands are just MOVE_FOCUS_RIGHT / LEFT (the default; keybinds::CommandsOn on mouse codes 0x19 / 0x1A,
 splitterclick::WheelFree); with another command on it (the game's GEAR_SCROLLUP / DOWN, anything else) the wheel is the
-game's. F2 Dev > Testing "Gear keys follow Key Bindings" (off = 0.7: middle click and the wheel always). The key and
+game's. Always on (SplitAimTest's key round proves it). The key and
 mouse filter arrays grew to 16 / 8 (the mouse one was full).
 
 Probe: `DS2Fix_splitaimtest` `key=1` (after the pad round with `pad=1`; in the regression launch's `splitpad`).
@@ -922,7 +922,7 @@ item in full, so a modifier added there stays in the save. DS2Fix hooks the game
 possessed weapon and the items being sacrificed): it notes their special ability modifiers first, and when the game
 reports the sacrifice as done, rolls for each one (not when the possessed weapon already shows 4 attribute rows:
 the item panel lists a modifier when it has a label and an attribute modifier, 0x1402BCFF0, stats and special
-abilities alike; the F2 "always carry over" switch only forces the roll). Nothing tells the player the result; the
+abilities alike). Nothing tells the player the result; the
 log does. On a win it builds a copy with the game's own allocator and
 `ItemModifier` constructor (label, level offset and attribute modifiers copied, the combat effects shared with the
 sacrificed weapon, which the game destroys right after), adds it to the possessed weapon's modifiers and attaches it
@@ -3024,7 +3024,7 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   it", the ammo pips followed that box for a frame and Souls lost the gem counter's box (22 px jump). Such a viewport
   (`OddViewport`: the whole buffer, or another buffer than the hudcanvas movie's) is drawn off screen and not stored,
   whether the HUD updates or not (`hudstart::OddRun`, also at most 30 frames in a row). Logged: `HUD: shown after N frame(s) off screen until its layout
-  was known (...)`. F2 Dev > Testing "HUD: layout from the first frame" turns it off (as in 0.7.0) until confirmed.
+  was known (...)`. Always on.
   Probe: hudtest's HudStartTest (every world entry and screen change, frame by frame). Unit tests:
   `tests/test_hudstart.cpp`.
   Known (to-do "Gear icon 2 px"): the gear box is placed from the icon movie's measured content (`Measure`, getBounds
@@ -4208,13 +4208,12 @@ thread (at most 4 s), loading / paused frames are paced at 240 FPS instead of 60
 keeps the stretch short and bounded. Screenshots of the stretch at 60 and at 240 look the same (the loading screen's
 own brightening is time-based). Not used when `[FrameLimiter] MaxFps` holds loading screens under 60.
 
-Before / after (one launch, the same loads, both switches off then on, 60 FPS cap): same-world travel Z1_OS_06 5.27
+Before / after (one launch, the same loads, both speed-ups off then on, 60 FPS cap): same-world travel Z1_OS_06 5.27
 -> 3.26 s, Z1_Twn_Rm01 5.55 / 5.41 -> 3.38 / 3.29 s, another world Z3_LD_Rm12 4.48 -> 2.65 s, Restart from checkpoint
 after the travel 4.91 -> 2.92 s, again in place 4.77 -> 2.88 s.
 
 The LoadTimes line has `| unpacking: <MB> in <s> (zlib-ng | the game's zlib)` and the phases `first read`, `first
-unpack` (the loader's first inflate) and `(start at 240 FPS)`. Dev commands `fastunpack=0|1` and `faststart=0|1` flip
-the two F2 switches for comparisons.
+unpack` (the loader's first inflate) and `(start at 240 FPS)`. Both are always on (no switch or dev command any more).
 
 ## Research: the first frame after a loading screen (2026-12-10)
 

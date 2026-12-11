@@ -22,8 +22,7 @@
 // "key=1" (Soul Splitter and a holdable gear owned) runs the keyboard round (after the pad round when both are on):
 // "use gear" (GAMEPLAY_POWERATTACK, gameplay context) is bound to G for the round through the game's SetBinding (not
 // saved; middle click again at the end), the wheel steps to Soul Splitter, middle click must not split, G must split
-// and rejoin, with F2 Testing "Gear keys follow Key Bindings" off G must do nothing (the 0.7 behaviour), back on
-// middle click the wheel must switch gear, with the game's gear scroll (GEAR_SCROLLUP) bound to the wheel for a moment
+// and rejoin, back on middle click the wheel must switch gear, with the game's gear scroll (GEAR_SCROLLUP) bound to the wheel for a moment
 // it must be left to the game, and middle click must split and rejoin. Each step logs "SplitAimTest: key: <check> ok|FAILED".
 #include <string>
 

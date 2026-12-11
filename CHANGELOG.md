@@ -47,6 +47,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **Faster start of every load**: after a travel or Restart from checkpoint the game waits about 110 frames before it
+  starts loading, which at the 60 FPS loading cap was 1.7-1.9 s of a loading screen with nothing happening. DS2Fix now
+  runs those frames at 240 FPS (about 0.5 s), then the loading screen goes back to 60. Together with the faster
+  unpacking a travel went from 5.3-5.6 s to 3.3-3.4 s. With `[FrameLimiter] MaxFps` under 60 it stays off.
 - **Teleport Slash hits the enemy you're locked on to**: with several enemies around, the Harbinger skill often went
   to another one than the locked-on enemy. Locked on, it now goes to that enemy whenever the skill would accept it
   (alive and reachable); otherwise, and without lock-on, it picks as before.
@@ -70,6 +74,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **No more F2 Testing switches** for the camera editor and Appearance... without the pause menu, the shorter Soul
   Splitter split (Death's data stored after the split, the bigger name table), turning Death in the inventory,
   possessed names in red, no greyed Upgrade on a named maxed weapon and the Foundry's third heartstone: always on.
+- **No more F2 Testing switches** for the HUD layout from the first frame, chests from level 21 on, the faster
+  unpacking, Soul Splitter on the controller and Soul Splitter on the Use Gear key: always on.
 
 ## v0.7.2 (2026-12-11)
 

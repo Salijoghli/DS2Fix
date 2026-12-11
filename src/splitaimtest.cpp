@@ -243,11 +243,11 @@ void PadTick(double now) {
 
 // `key=1`: the keyboard round (Soul Splitter and a holdable gear owned): "use gear" (GAMEPLAY_POWERATTACK, gameplay
 // context) is bound to G for the round (the game's SetBinding, not saved; middle click again at the end), the wheel
-// steps to Soul Splitter, middle click must not split (it isn't the gear key now), G must split, G must rejoin, with F2
-// Testing "Gear keys follow Key Bindings" off G must do nothing (as before the fix), the game's gear scroll bound to the
-// wheel for a moment leaves the wheel to the game, and back on middle click it splits and rejoins again.
-enum class Key { Off, Solo, Bind, BindCheck, Select, Middle, Split, RejoinWait, Rejoin, OffWait, OffUse, Restore, Wheel,
-                 Split2, Rejoin2Wait, Rejoin2, Done };
+// steps to Soul Splitter, middle click must not split (it isn't the gear key now), G must split, G must rejoin, the
+// game's gear scroll bound to the wheel for a moment leaves the wheel to the game, and back on middle click it splits
+// and rejoins again.
+enum class Key { Off, Solo, Bind, BindCheck, Select, Middle, Split, RejoinWait, Rejoin, Restore, Wheel, Split2,
+                 Rejoin2Wait, Rejoin2, Done };
 int g_scrollUpKey = 0;  // GAMEPLAY_GEAR_SCROLLUP's keyboard key before the wheel check (Num+ by default)
 Key g_key = Key::Off;
 double g_keyT = 0;
@@ -395,28 +395,6 @@ void KeyTick(double now) {
             KeyAfter("G");
             KeyCheck(splits == g_keySplits0 && uses == g_keyClicks0 + 1 && owner == g_keySolo,
                      "G rejoined (no new split, control back on the first body)");
-            gs::SetAnyGearKey(false);
-            return KeyNext(Key::OffWait, now);
-        case Key::OffWait:
-            if (!gs::InstantSelected() || !FreeForRT(dt)) {
-                if (dt > 5) {
-                    KeyCheck(false, "Soul Splitter not selected / free after the rejoin");
-                    gs::SetAnyGearKey(true);
-                    return KeyNext(Key::Restore, now);
-                }
-                return;
-            }
-            KeyMark();
-            KeyPress(kKeyG, 0.3, now);
-            logger::Info("SplitAimTest: key: G with the F2 switch off (before the fix)");
-            return KeyNext(Key::OffUse, now);
-        case Key::OffUse:
-            if (dt < 2.5) return;
-            KeyAfter("G, switch off");
-            logger::Info("SplitAimTest: key: switch off: G {} (before the fix: nothing)",
-                         splits > g_keySplits0 ? "split" : "did nothing");
-            KeyCheck(splits == g_keySplits0 && uses == g_keyClicks0, "switch off: G left to the game (no split)");
-            gs::SetAnyGearKey(true);
             return KeyNext(Key::Restore, now);
         case Key::Restore:
             if (dt < 0.2) return;
@@ -490,11 +468,10 @@ std::string Summary() {
 
 void Finish() {
     if (g_pad != Pad::Off) PadSet(0, 0);
-    if (g_key != Key::Off && g_key != Key::Done) {  // cut short: the gear key back on middle click, the switch on
+    if (g_key != Key::Off && g_key != Key::Done) {  // cut short: the gear key back on middle click
         if (g_keyUpT >= 0) KeySend(g_keyHeld, true);
         fixes::keybinds::TestSetBinding(kCmdGearUse, 0, 2, 0x16);
         if (g_key == Key::Wheel) fixes::keybinds::TestSetBinding(kCmdScrollUp, 0, 1, g_scrollUpKey > 0 ? g_scrollUpKey : VK_ADD);
-        gs::SetAnyGearKey(true);
     }
     const char* v = g_failed || g_padFail || g_keyFail ? "FAIL" : g_checks || g_padOk || g_keyOk ? "PASS" : "SKIP";
     logger::Info("SplitAimTest: RESULT {} {}", v, Summary());
