@@ -321,6 +321,11 @@ void Testing() {
     if (ImGui::Checkbox("Shadows: ambient volume around the camera", &envFix)) fixes::envvolume::SetEnabled(envFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: an area's ambient light drawn whole while the camera is inside it (no 1 s darkening); off: the game's");
+    bool doorFix = fixes::envvolume::DoorEnabled();
+    if (ImGui::Checkbox("Shadows: zones seen through a doorway", &doorFix)) fixes::envvolume::SetDoorEnabled(doorFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: an interior seen through its doorway (or the outside from inside) doesn't switch the whole view's "
+                        "lighting as the camera turns; off: the game's");
     bool animWin = fixes::animwindow::Enabled();
     if (ImGui::Checkbox("Moves: windows crossed in one frame count", &animWin)) fixes::animwindow::SetEnabled(animWin);
     ImGui::SameLine();
