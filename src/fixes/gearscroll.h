@@ -3,6 +3,8 @@
 namespace fixes::gearscroll {
 void Install();
 void Reload();  // re-read settings (menu)
+// The keyboard / mouse gear-use filters; after keybinds::Install (keycombos' filters run first).
+void InstallInputFilters();
 // Gear wheel with one focus target (F2 Dev > Testing, on by default): during focus (lock-on) a wheel notch that
 // switched no target (only one in reach) switches gear; off = the wheel is the game's during focus.
 // Middle-click split: stop first (F2 Dev > Testing, on by default): the keyboard move stick reads zero for a few
@@ -19,6 +21,17 @@ bool PadSplitter();
 unsigned short PadStepButtons();
 unsigned short PadNextButton();  // the next-gear one of them
 void SetPadSplitter(bool on);
+// Gear inputs follow Key Bindings (F2 Dev > Testing, on by default): every keyboard key / mouse button bound to the
+// game's "use gear" command (gameplay context) splits / rejoins a selected Soul Splitter as middle click did, and the
+// middle click only when it is that input; DS2Fix's wheel gear stepping only while the wheel carries no game command
+// but the lock-on target switch. Off = the middle click and the wheel always (0.7).
+bool AnyGearKey();
+void SetAnyGearKey(bool on);
+// Probe: the gear-use inputs as read from the input map (VK codes, one per byte; 0 = none read).
+unsigned GearInputsPacked();
+// The mouse wheel is bound to a game command other than the lock-on target switch (e.g. the game's own gear scroll):
+// DS2Fix's wheel gear stepping leaves it to the game (with the switch above on).
+bool WheelLeftToGame();
 // Probe: controller gear button presses that used Soul Splitter so far.
 unsigned PadSplitterUses();
 bool FocusWheelGear();

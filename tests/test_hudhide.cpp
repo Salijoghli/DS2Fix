@@ -104,12 +104,12 @@ TEST_CASE("hudhide: older keys are read while the new key is missing") {
     CHECK(ResolveMode(gilt, L"", L"1", L"1") == kHidden);  // Hide wins over Always
     CHECK(ResolveMode(gilt, L"", L"0", L"1") == kAlways);
     CHECK(ResolveMode(wrath, L"", L"", L"") == kHidden);  // nothing set: the part's default
-    // The Soul Splitter prompt and the wrath quick menu are Hidden by default, every other part Auto; an older
-    // HideSplitterPrompt = 0 is the player's choice and stays Auto.
+    // The wrath quick menu is Hidden by default, every other part Auto (the Soul Splitter prompt too, so a new player
+    // sees how to switch forms); an older HideSplitterPrompt = 1 / 0 is the player's choice.
     const PartDef& splitter = kParts[kSplitterPrompt];
     for (int i = 0; i < kPartCount; ++i)
-        CHECK(kParts[i].def == (i == kSplitterPrompt || i == kWrathMenu ? kHidden : kAuto));
-    CHECK(ResolveMode(splitter, L"", L"", L"") == kHidden);
+        CHECK(kParts[i].def == (i == kWrathMenu ? kHidden : kAuto));
+    CHECK(ResolveMode(splitter, L"", L"", L"") == kAuto);
     CHECK(ResolveMode(splitter, L"", L"0", L"") == kAuto);
     CHECK(ResolveMode(splitter, L"", L"1", L"") == kHidden);
     CHECK(ResolveMode(splitter, L"Auto", L"", L"") == kAuto);

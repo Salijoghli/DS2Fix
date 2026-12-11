@@ -31,6 +31,13 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   rejoins, as middle click does with the mouse. Before, RT did nothing there, so a controller could never split from
   the gear selection. As with middle click, a carried object, a Deathgrip target in reach or an aim already up still
   get RT; with any other gear selected RT works as before.
+- **Soul Splitter with Use Gear on another key**: with Soul Splitter selected (mouse wheel), the key or mouse button
+  bound to **Use Gear** in Key Bindings now splits and rejoins. Before, only middle click did, so a player who had
+  moved Use Gear to a key pressed it and nothing happened, while middle click split anyway. With Use Gear moved,
+  middle click no longer splits and does what you bound it to. The mouse wheel likewise switches gear only while no
+  other game action is bound to it.
+- The **Soul Splitter prompt** ("Switch Forms (Hold)" while split) is shown by default again (`[HUD] SplitterPrompt
+  = Auto`), so new players see how to switch souls. An existing `DS2Fix.ini` keeps its value.
 
 ## v0.7.1 (2026-12-10)
 

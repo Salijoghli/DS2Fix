@@ -366,6 +366,50 @@ hold B (logged only), RT rejoins (no new split, control back on the first body),
 back to Soul Splitter and RT splits again, RT rejoins; each RT waits for a free state. In the regression launch
 (`splitpad`).
 
+## Soul Splitter and the wheel follow Key Bindings (fix, 2026-12-11)
+
+Report (0.7, keyboard and mouse, keys rebound): "nothing works" with Soul Splitter; asked, the player said the ability
+"ignores the bindings and uses the default scheme, but the rebinds work in the background at the same time". Cause:
+DS2Fix's Soul Splitter selection (the wheel steps to it; it can't be the game's active gear) was used only by a
+hard-coded middle click. With Use Gear (GAMEPLAY_POWERATTACK, 0x1B) moved to another key, that key went to the game,
+whose gear-button handler DS2Fix holds back while Soul Splitter is selected (GearButtonDetour), so it did nothing, while
+middle click (now bound to something else, or nothing) split anyway.
+
+GameplayCommandId names, from the table builder 0x1402685F8 (ids in its order): 0 UP .. 3 RIGHT, 4 JUMP, 5 CONTEXT,
+6 BLOCK, 7 FOCUS, 8 FOCUS_TOGGLE, 9 WRATH_DISPLAY, 0xA-0xD WRATH_LEFT / UP / DOWN / RIGHT, 0xE SECONDARY_SWITCH,
+0xF WATCHER, 0x10 CHRONICLEMENU, 0x11 CHARACTERMENU, 0x12 PRIMARY_ATTACK, 0x13 GEAR_DISPLAY, 0x14 GEAR_LEFT, 0x15
+GEAR_UP, 0x16 GEAR_RIGHT, 0x17 AIMMODE, 0x18 YAXIS, 0x19 XAXIS, 0x1A ACTIVATE, 0x1B POWERATTACK (the gear button), 0x1C
+HAVOC, 0x1D MOUNT, 0x1E DRAGGABLE_TOGGLE, 0x1F DROPDOWN, 0x20-0x22 FIRE_WEAPON / _SECONDARY / _TERTIARY, 0x23
+WALK_TOGGLE, 0x24 / 0x25 GEAR_SCROLLUP / DOWN (Num+ / Num- by default), 0x26 / 0x27 SWIM_UP / DOWN, 0x28 / 0x29
+MOVE_FOCUS_RIGHT / LEFT (the wheel), 0x2A-0x2B HOTKEY_CONSUMABLE1-2, 0x2C-0x33 HOTKEY_ABILITY1-8, 0x34-0x37
+HOTKEY_GEAR1-4. (Some older probe comments call 0x13 the gun aim.)
+
+Fix (gearscroll.cpp): twice a second the game thread reads the gameplay context's bindings of 0x1B from the live input
+map (keybinds::ContextInputs: keys as VK codes, mouse left / right / middle as VK_xBUTTON). The raw mouse filter takes
+a press of whichever of the five buttons is bound (no longer always the middle one), a new raw key filter
+(input::AddKeyFilter, both added after keycombos' filters so a combo's spare key is seen as the game sees it) takes a
+bound key's press (its repeats and release hidden with it; Shift / Ctrl / Alt matched by side). Same rules as the
+middle click and RT (splitterclick::EventStep on PadStep, SplitterInputTakeable shared with the pad). Nothing readable
+or nothing bound: the middle click, as before. The wheel: DS2Fix's own gear stepping uses the wheel only while its
+gameplay commands are just MOVE_FOCUS_RIGHT / LEFT (the default; keybinds::CommandsOn on mouse codes 0x19 / 0x1A,
+splitterclick::WheelFree); with another command on it (the game's GEAR_SCROLLUP / DOWN, anything else) the wheel is the
+game's. F2 Dev > Testing "Gear keys follow Key Bindings" (off = 0.7: middle click and the wheel always). The key and
+mouse filter arrays grew to 16 / 8 (the mouse one was full).
+
+Probe: `DS2Fix_splitaimtest` `key=1` (after the pad round with `pad=1`; in the regression launch's `splitpad`).
+Seen in game (session kbsplit 2026-12-11 A, the user's bindings, Use Gear bound to G by the probe): the input map read
+as 0x47; middle click with Soul Splitter selected didn't split (0 uses); G split (`SplitStore: split #1`, control on
+the new body), G rejoined (control back, no new split); with the F2 switch off G did nothing (the reported 0.7
+behaviour); GEAR_SCROLLUP put on the wheel: `the mouse wheel is bound to a game command` within 0.5 s, back on Num+:
+the wheel switched gear again; Use Gear back on middle click: middle click split and rejoined. Key round 15 ok, 0
+failed. The other keyboard paths, same session: the gear hotkey (`[`, HOTKEY_GEAR3 with Soul Splitter in that slot)
+splits and pressed again rejoins (the game's own setter: instant use); while split the HUD shows "E Switch Forms
+(Hold)" (E = CONTEXT), and holding E 1.5 s switched the soul in control (saved positions ks1 -> ks2 -> ks1), also with
+DS2Fix's Soul Splitter selection (DS2Fix never touches CONTEXT). Caps Lock (WRATH_DISPLAY) opens the radial with gear
+and abilities (it stays open after the key is let go); picking Soul Splitter in it with the test cursor didn't select
+anything (the probe's click / hover doesn't drive the radial): untested. With `[HUD] SplitterPrompt = Hidden` (the 0.7
+default) a new player had no hint that E switches souls: the default is Auto again.
+
 ## Deathgrip swing points at low frame rates (findings, vanilla, 2026-12-09)
 
 Player report: with the frame rate jumping between 20 and 40, "as soon as I try to swing, Death either does a wall run or

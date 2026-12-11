@@ -38,7 +38,7 @@ constexpr PartDef kParts[kPartCount] = {
     {L"BossHealth", false, L"HideBossHealth", nullptr},
     {L"ComboCounter", false, L"HideComboCounter", nullptr},
     {L"Reticle", false, L"HideReticle", nullptr},
-    {L"SplitterPrompt", false, L"HideSplitterPrompt", nullptr, kHidden},
+    {L"SplitterPrompt", false, L"HideSplitterPrompt", nullptr},  // Auto since 0.7.1: new players see the hint
     {L"WrathMenu", false, nullptr, nullptr, kHidden},
 };
 
