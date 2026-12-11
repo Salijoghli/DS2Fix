@@ -117,4 +117,6 @@ struct PressCount {
 };
 PressCount KeyPresses(int vk);
 PressCount PadPresses(int index);
+// Goes up with every press counted above (one atomic to check per frame before scanning the counts). Any thread.
+uint32_t PressSerial();
 }  // namespace input

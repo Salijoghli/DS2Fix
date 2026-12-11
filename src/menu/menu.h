@@ -23,4 +23,12 @@ void AddAfterDrawListener(void (*fn)(IDirect3DDevice9* device));
 // WM_KEYDOWN, WM_KEYUP and WM_CHAR of the game window (window thread; not while the DS2Fix menu is open) and returns
 // true to keep the message from the game. One listener.
 void SetTextListener(bool (*fn)(unsigned msg, uintptr_t wp, intptr_t lp));
+// A one-line text prompt in a small DS2Fix box over the game (any screen; the F2 menu closed): typed characters,
+// Backspace; Enter or pad A answers done(true, text) (UTF-8, may be empty), Esc or pad B done(false, ""). While it is
+// open the game gets no input (input::SetBlocked) and DS2Fix's hotkeys are off (input::SetTextEntry); keys and buttons
+// already held when it opened (the press that chose the menu row) are ignored until released, and the key or button
+// that closed it stays hidden from the game until released. done runs on the Present thread. Any thread; false if a
+// prompt is already open.
+bool AskLine(const std::string& title, const std::string& hint, void (*done)(bool ok, const std::string& text));
+bool AskingLine();
 }  // namespace menu

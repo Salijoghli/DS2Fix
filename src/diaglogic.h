@@ -457,4 +457,25 @@ inline const char* CpuVerdict(double cpuSeconds, double wallSeconds) {
     if (share <= 0.1) return "blocked (waiting, not running)";
     return "partly running";
 }
+
+// The player's note for the report (typed when exporting, UTF-8): control characters become spaces, runs of spaces
+// one, trimmed, at most maxBytes (cut at a character boundary). "" if nothing is left.
+inline std::string NoteLine(std::string_view utf8, size_t maxBytes = 240) {
+    std::string out;
+    for (char ch : utf8) {
+        unsigned char c = static_cast<unsigned char>(ch);
+        if (c < 0x20 || c == 0x7F) c = ' ';
+        if (c == ' ' && (out.empty() || out.back() == ' ')) continue;
+        out += static_cast<char>(c);
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    if (out.size() > maxBytes) {
+        size_t cut = maxBytes;
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
+        out.resize(cut);
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        out += "...";
+    }
+    return out;
+}
 }  // namespace diaglogic
