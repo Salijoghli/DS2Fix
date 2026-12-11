@@ -53,11 +53,6 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Appearance... without the pause menu** (F2 Dev > Testing "Appearance: no pause menu on the way"): choosing
   Appearance... on the Mod Settings page no longer shows the pause menu for a moment on the way to the inventory; the
   menus close the same way as for the camera editor.
-- **Sun shadow and lighting flicker at doorways** (F2 Dev > Testing "Shadows: zones seen through a doorway"): at the
-  Tree of Death entrance (Z2_OS_Tree) the whole picture switched between shaded and flat, several times a second,
-  while the camera turned. Turning brought the Tree's doorway in and out of view, and the game then mixed the
-  interior's lighting into the whole outdoor view: its ambient light (about twice as bright) and no sun shadow. An
-  interior seen through its doorway from outside (or the outside seen from inside) now keeps its lighting to itself.
 - **Shop key letters over controller buttons**: with a controller connected, the shop showed Q / E / A / D over the
   game's LB / RB / LT / RT after a keyboard key was pressed. The letters (and the category bar's left box) now
   follow the prompts the game itself shows; the name editor's button bar does the same.

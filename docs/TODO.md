@@ -336,6 +336,11 @@ Open decisions:
 
 ## Open
 
+- [ ] **Doorway zone fix looks wrong** (2026-12-12, the user: "it added more shadows which are broken with that fix"):
+  envvolume.zoneDoorway (F2 "Shadows: zones seen through a doorway") is now OFF by default. Get the user's
+  screenshots / the spot, compare on vs off there, and decide whether the game's mixed lighting at the Tree entrance
+  is actually the intended look.
+
 - [ ] **Frame capture** (2026-12-11, the user: "frame capture would be cool"; local only, like the game MCP): one
   command writes a whole D3D9 frame to disk (every draw: shaders, constants, states, textures, targets), and a diff
   of two captures (normal vs bad frame) lists what changed. For darkening / flicker bugs in fewer launches.
