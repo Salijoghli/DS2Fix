@@ -16,6 +16,7 @@
 #include "config.h"
 #include "diag/diag.h"
 #include "devplaces_list.h"
+#include "fixes/tpslash.h"
 #include "fixes/camera.h"
 #include "fixes/captions.h"
 #include "fixes/climb.h"
@@ -397,6 +398,10 @@ void Testing() {
     if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
     ImGui::SameLine();
     ImGui::TextDisabled("on: in lock-on, a wheel notch that switches no target (only one) switches gear");
+    bool tpSlash = fixes::tpslash::Enabled();
+    if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: locked on, Teleport Slash goes to that enemy if the skill accepts it; off: the game's pick");
     bool medallion = fixes::hud::KeepMedallion();
     if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
     ImGui::SameLine();

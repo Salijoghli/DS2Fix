@@ -47,6 +47,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **Teleport Slash hits the enemy you're locked on to**: with several enemies around, the Harbinger skill often went
+  to another one than the locked-on enemy. Locked on, it now goes to that enemy whenever the skill would accept it
+  (alive and reachable); otherwise, and without lock-on, it picks as before.
 - **Faster name lookups (Soul Splitter split ~2 ms shorter)**: the game keeps every name in one table with a fixed
   3,001 slots for about 46,600 names, so each lookup searched a chain of about 9 entries. DS2Fix gives the table more
   slots once it outgrows them (about 1 entry per lookup). Everything that copies names gets quicker; the Soul Splitter

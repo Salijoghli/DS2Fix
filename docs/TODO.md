@@ -7,6 +7,10 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Teleport Slash on the lock-on target** (2026-12-12, branch work/tpslash, static research only): locked on
+  in a group of enemies, Teleport Slash goes to the locked enemy (docs/development.md "How Teleport Slash picks its
+  target"). Check in game: several casts at a group (some enemies higher / lower), log `TpSlash: ... moved first`,
+  the hit on the locked enemy; switch off for comparison. F2: "Teleport Slash: lock-on target first".
 - [ ] **Cut weapons in chests** (2026-12-11, branch work/cutweapons): chest rolls, share, panels checked in game
   (docs/development.md "Cut weapons in chests"). Equipped and swung in hand: done (all five). Open: a fight with an enemy that
   really spawns (boss=gharn/skip didn't start Gharn) and damage numbers landing; then the user opens a few chests at 17-30 with
