@@ -52,7 +52,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   work/shadowzone). Checked by the game MCP (2026-12-11): the crag ride's drop is gone with the switch on and back
   with it off; courtyard, Tree area and a dungeon room unchanged. Open: the user's look in game; the Tree entrance
   toggles (not reproduced in that launch); `regress.py --changed` on the branch.
-  Confirmed by the user in play (2026-12-11, the Crag ride); its F2 switch is removed.
+  F2: "Shadows: ambient volume around the camera". NOT confirmed: the user still sees the darkening at Vulgrim (end of the same ride) and at the Tree (2026-12-11).
 
 - [ ] **Soul Splitter on the controller** (2026-12-11, 0.7 report "Soul Splitter: nothing works"; branch
   work/padsplit): with Soul Splitter selected by the D-pad, RT went to the game, which can't use it, so a pad never

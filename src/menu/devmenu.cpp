@@ -317,6 +317,10 @@ void Testing() {
     if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Dust stays on Death while no wander perch is in range (and flies back if frozen in the air); off: he hangs there");
+    bool envFix = fixes::envvolume::Enabled();
+    if (ImGui::Checkbox("Shadows: ambient volume around the camera", &envFix)) fixes::envvolume::SetEnabled(envFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: an area's ambient light drawn whole while the camera is inside it (no 1 s darkening); off: the game's");
     bool animWin = fixes::animwindow::Enabled();
     if (ImGui::Checkbox("Moves: windows crossed in one frame count", &animWin)) fixes::animwindow::SetEnabled(animWin);
     ImGui::SameLine();

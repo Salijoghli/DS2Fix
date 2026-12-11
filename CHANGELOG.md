@@ -13,8 +13,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### Changes
-- **Confirmed in play**: the Weeping Crag darkening fix and the shop keys (Q / E, A / D, with their key letters) no
-  longer have F2 Testing switches; they're simply on.
+- **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
+  longer have an F2 Testing switch; they're simply on.
 
 ## v0.7.2 (2026-12-11)
 
