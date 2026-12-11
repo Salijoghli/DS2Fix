@@ -59,3 +59,13 @@ TEST_CASE("envvolume: implausible constants are left alone") {
     const float nan[4] = {NAN, 0, 0, 1};
     CHECK_FALSE(Plausible(cam, nan, size));
 }
+
+TEST_CASE("envvolume: a zone of another type seen through a doorway is left out") {
+    CHECK(SkipDoorwayZone(2, 1));         // the Tree's interior seen from outdoors
+    CHECK(SkipDoorwayZone(1, 2));         // the outside seen from inside
+    CHECK_FALSE(SkipDoorwayZone(1, 1));   // another outdoor zone: combined as before
+    CHECK_FALSE(SkipDoorwayZone(2, -1));  // nothing combined yet: the game's choice
+    CHECK_FALSE(SkipDoorwayZone(-1, 1));
+    CHECK_FALSE(SkipDoorwayZone(0, 1));   // a room without the sun behind a dungeon doorway: as before
+    CHECK_FALSE(SkipDoorwayZone(1, 0));
+}

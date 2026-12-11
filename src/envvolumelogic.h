@@ -38,4 +38,16 @@ inline bool CameraInside(const float cam[4], const float centre[4], const float 
         if (std::fabs(cam[i] - centre[i]) > size[i] * 0.5f + margin) return false;
     return true;
 }
+
+// Zones seen through a doorway (the Tree of Death entrance, Z2_OS_Tree, 2026-12-11): each frame the zone update
+// combines the zones round the camera (their type: 1 outdoors, 2 an interior; their environment: the cube maps every
+// ambient volume samples, and the lights), then follows the doorways (portals) in view into the neighbouring zones
+// and combines those too. From outside the Tree, the camera turning brings the interior's doorway in and out of view:
+// the interior zone joins the frame, the view's type becomes 2 (mixed: the sun without its shadow) and the whole
+// view's ambient switches to the interior's (x2.25, luma 38 -> 54), several times a second. A zone reached through a
+// doorway is left out when one of the two is outdoors (1) and the other an interior (2). Zones without the sun (0)
+// behind doorways (dungeon rooms) are combined as before: they change nothing in the picture there.
+inline bool SkipDoorwayZone(int neighbourType, int combinedType) {
+    return (neighbourType == 1 && combinedType == 2) || (neighbourType == 2 && combinedType == 1);
+}
 }  // namespace envvolumelogic

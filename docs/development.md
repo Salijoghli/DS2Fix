@@ -4094,6 +4094,52 @@ unchanged by the fix: the Tri-Stone courtyard (3226,-15444,14599, 4000 cube; sho
 46 degree slow turn either way), another Tri-Stone box (2737,-12658,14313), the Tree area (-8874,56828,6328,
 15000x15000x10000), the dungeon room Z1_LD_Rm02 (7992,-43313,13771; shots 30.41 / 30.42).
 
+### Darkening still reported at Vulgrim and the Tree: doorway zones (2026-12-11, work/shadowzone2, game MCP launches 26-35)
+
+The user's report after the crag fix: the darkening "at Vulgrim" (end of the crag ride, Z1_OS_06 ~18700,900..1300,13000;
+screenshots in build/session/shadow2-2026-12-11) and the Tree of Death entrance still toggling. Measured with the game
+MCP (`pswatch` of the ambient volume shader, per-draw RT averages, luma / zone mask / cube map tracks, `watch`):
+
+**Tree of Death entrance** (Death at Z2_OS_Tree/-8114,53568,6260, camera ~-8040,53630,6418, view yaw -147..-115,
+pitch -46, turned with the pad): 6-10 switches per sweep, each exactly at a zone mask change 0x2 <-> 0x6. In the 0x6
+frames every ambient volume draw (24 draws, 12 volumes) samples another cube map pair on s3 / s4 and the HDR target
+after the first ambient draw goes 0.047 -> 0.107 (x2.25), luma 38 -> 54; the sun shadow atlas passes are unchanged.
+So it is the zone's environment (its ambient cube maps) plus the view type 2 (the sun without its shadow), not the
+stencil marking. How the type-2 zone joins: the zone update 0x1409BB778 marks the zones containing its lookup point
+([rbp-0x30], the camera's matrix +0x30 or its 8th argument), then the combine 0x1409BBEAC follows the doorways
+(portals, zone +0x38) **in the view frustum** (portal vtable +0x20 with the frustum at manager +0xD0) into the
+neighbour zone and combines it too (call at 0x1409BC0ED). The camera's turn brings the Tree's doorway in and out of
+view. Tried first, without effect: the lookup point moved to Death (hook after 0x1409BB8D3; `watch` showed the
+portal-by-distance branch 0x1409BBC9E never runs and the zone contains test 0x1409AA4A8 is a plain box test), and
+unmarking non-containing zones before the combine (0x1409BBCB4): the doorway zone is never marked, it is only
+combined through the frustum path.
+Fix (src/fixes/envvolume.cpp `OnDoorway`, rule envvolumelogic.h `SkipDoorwayZone`, hook `envvolume.zoneDoorway` at
+0x1409BC0CF, `test r8, r8; je` before that call): a zone behind a doorway whose type is outdoors (1) while the view so
+far is an interior (2), or the reverse, gets r8 = 0, the game's own "no zone behind it" branch. Types 0 (no sun:
+dungeon rooms behind doorways) are combined as before. F2 Testing "Shadows: zones seen through a doorway".
+Results (launch 34, same sweep): fix on 0 switches (luma 37.1..40.2, one cube pair, mask 0x2), off 8 switches (37.3 <->
+54.5); same view on / off: 37.3 (shaded) / 53.0 (flat), shots build/shots/gamemcp-2026-12-11-34/T_on_same.jpg /
+T_off_flat.jpg. Weeping Crag at the step spot: no doorway skips, the ambient volume fix still applies (camera inside B).
+Dungeon room Z1_LD_Rm02 (7992,-43313,13771): with the first rule (any other type) its type-0 neighbours were left out
+(view type 2 -> 1; shots 31.85 / 31.83, 1.3 % pixels differ: flames): changed to outdoor / interior only. Final
+rule (launch 35): Tree sweep 0 switches (luma 37.5..40.2, 340 skips), the dungeon room 0 skips with the mask 0x3 / type
+2 of the game (shots I6_on / I6_off 31.86 / 31.79), the crag step spot 0 skips while the ambient volume fix applies.
+
+**Vulgrim** (Z1_OS_06/18665,844,13114 and round it): no zone switch, no doorway skip, no luma step in camera sweeps.
+The camera there is 100-180 units outside volume B's x-max face (16733 + 3500 / 2 = 18483); B's ambient covers what
+lies inside B and the near-face margin test (stencil off within 400 units of the box, and the depth test reversed) changed
+nothing (per-draw output 0.0333 either way), so candidate (a) (the near plane, 20 units here: projection row
+vc68 / vc69, far ~12000) does not apply. The area right of B's face (x > 18483, Vulgrim's ground) is in no ambient
+volume at all (A ends at 9663, D at 17911, C is 150 units wide): only the sun and lights light it, which is the flat,
+dark look of the user's screenshots. Content, not a stencil or zone fault; no fix. Not reproduced: a one-frame step on
+the way there (the ride tool got stuck at 16866,450; Death has to be ridden there by hand).
+Open: (1) at Vulgrim launch 26 saw the whole environment change while Death stood still and the camera moved ~16 units
+(18638,872 -> 18634,884): another cube map pair and another volume set ({B, D} -> {A, B}), without a luma step at
+that angle: a zone change between two outdoor (type 1) zones, which the doorway fix leaves alone. (2) The darkening
+detector (work/diagperf) logged one step on foot at the crag with the inside-box fix applying: 42.5 -> 22.1, camera
+15307,-705,13030 (324 units inside B's x-min face), yaw -19 pitch 17; not repeated. Both point at the same kind of
+outdoor zone hand-over; next: track the cube pair and volume set across such a step (pswatch s3 / d<draws>).
+
 ### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
 
 The user's videos (Tree of Death entrance Z2_OS_Tree/-8662,53725,6335 and Z1_OS_06): the entire sun shadow switches
