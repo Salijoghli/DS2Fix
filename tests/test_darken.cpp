@@ -289,3 +289,98 @@ TEST_CASE("darken: a dark state needs the settle time and a level") {
     CHECK(n == 1);
     CHECK(kinds[kStill] == 1);
 }
+
+namespace {
+// The Vulgrim picture: the top-right third sunlit (rock and sky, ~150), the rest in shade (`shade`, textured).
+double Vulgrim(int x, int y, double shade, int slide = 0) {
+    int c = x + slide;
+    if (c >= 20 && y < 8) return 150 + 5 * ((c * 3 + y) % 4);
+    return shade * (1.0 + 0.2 * ((c * 7 + y * 3) % 5) / 4.0);
+}
+}  // namespace
+
+TEST_CASE("darken: the shaded half") {
+    Sample a = P(1, [](int x, int y) { return Vulgrim(x, y, 30); }, 127);
+    SetShade(a);
+    CHECK(a.shade == doctest::Approx(30 * 1.1).epsilon(0.05));
+    CHECK(ShadeStep(33, 20) == -1);
+    CHECK(ShadeStep(33, 25) == 0);   // 0.76
+    CHECK(ShadeStep(20, 33) == 1);
+    CHECK(ShadeStep(2, 20) == 0);    // from black
+    CHECK(ShadeHolds(-1, 33, 25));
+    CHECK_FALSE(ShadeHolds(-1, 33, 28));
+}
+
+TEST_CASE("darken: a step in the shaded half only (Vulgrim, 2026-12-12)") {
+    // The shade goes 30 -> 18 (x0.6), the sunlit third stays: the whole picture only ~x0.77, under the 0.6 step.
+    auto run = [](double after, uint64_t from, int hold, float strafe, int* kind, double* whole) {
+        Detector d;
+        d.run = kSettleSamples;
+        Event e;
+        int n = 0;
+        double first = 0, last = 0;
+        for (uint64_t f = 1; f < 60; ++f) {
+            double sh = f >= from && f < from + hold ? after : 30;
+            Sample s = P(f, [&](int x, int y) { return Vulgrim(x, y, sh); }, 127, -1, 19105 + strafe * f);
+            SetShade(s);
+            if (f == from - 1) first = s.luma;
+            if (f == from) last = s.luma;
+            if (d.Add(s, f / 60.0, e)) {
+                ++n;
+                *kind = e.kind;
+            }
+        }
+        *whole = last / first;
+        return n;
+    };
+    int kind = -1;
+    double whole = 0;
+    CHECK(run(18, 20, 100, 3, &kind, &whole) == 1);  // strafing 3 units a frame
+    CHECK(kind == kShaded);
+    CHECK(whole > kDropRatio);  // the whole-picture check alone would not have seen it
+    CHECK(run(50, 20, 100, 3, &kind, &whole) == 1);  // brighter
+    CHECK(kind == kShaded);
+    CHECK(run(18, 20, 3, 3, &kind, &whole) == 0);    // a 3-frame dip: doesn't hold
+    CHECK(run(24, 20, 100, 3, &kind, &whole) == 0);  // x0.8: too small
+    // The same step with the camera cut (moving 200 units a frame): not compared.
+    CHECK(run(18, 20, 100, 200, &kind, &whole) == 0);
+    // Slow change (dusk-like): 30 -> 18 over 40 frames, never 0.7x in one or two frames.
+    Detector d;
+    d.run = kSettleSamples;
+    Event e;
+    int n = 0;
+    for (uint64_t f = 1; f < 80; ++f) {
+        double sh = f < 20 ? 30 : f < 60 ? 30 - 12.0 * (f - 20) / 40 : 18;
+        Sample s = P(f, [&](int x, int y) { return Vulgrim(x, y, sh); }, 127, -1);
+        SetShade(s);
+        n += d.Add(s, f / 60.0, e);
+    }
+    CHECK(n == 0);
+}
+
+TEST_CASE("darken: the shaded half with no lighting change") {
+    // Strafing slides the picture a tile a frame; the shade stays: nothing. Also the door sweep with SetShade.
+    Detector d;
+    d.run = kSettleSamples;
+    Event e;
+    int n = 0;
+    for (uint64_t f = 1; f < 300; ++f) {
+        int p = static_cast<int>((f / 3) % 46);
+        int slide = p < 23 ? p : 46 - p;  // back and forth over the sunlit edge, a tile every 3 frames
+        Sample s = P(f, [&](int x, int y) { return Vulgrim(x, y, 30, slide); }, 127, -1, 19105 + 3.0f * (f % 60));
+        SetShade(s);
+        n += d.Add(s, f / 60.0, e);
+    }
+    CHECK(n == 0);
+    Detector q;
+    q.run = kSettleSamples;
+    n = 0;
+    int col = 0;
+    float yaw = 0;
+    for (uint64_t f = 1; f < 600; ++f, col += 8, yaw += 13) {
+        Sample s = P(f, [&](int x, int y) { return Door(col, x, y); }, yaw);
+        SetShade(s);
+        n += q.Add(s, f / 60.0, e);
+    }
+    CHECK(n == 0);
+}

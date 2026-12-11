@@ -4406,6 +4406,18 @@ fix on while the frame is dark logs one `brighter` step when it first engages (s
 Fix on, five walks: once `darker 42.5 -> 22.1 (x0.52) ... camera at 15307,-705,13030 yaw -19 pitch 17 ... box B ...
 fix on (changed 1 draw(s) in that frame)`, not seen again on the repeat with screenshots. Open: whether the fix leaves
 a darkening on foot at some camera angles (the rides showed none); the next one the detector logs says where.
+**The shaded half (2026-12-12, work/vulswitch).** The user's Vulgrim report (Z1_OS_01/19105,337,12960, strafing A / D):
+the lighting switches between a darker and a brighter look, and the detector logged nothing: the sunlit rock and the
+sky stay, so the whole picture stays above the 0.6x step and under the 80 %-of-tiles share. Each sample now also has
+`shade`, the mean of the darker half of its 576 tiles (`SetShade`, the median tile as the cut), and a fourth check
+(`kShaded`): with the whole picture not stepping and the camera still (60 units, 4 degrees a frame), the shade steps
+under 0.7x / over 1/0.7 of the frame one or two before (both over 3), at least 60 % of the old picture's shaded tiles
+(at least 100 compared, at the best-matching shift) changed by 20 %+ the same way, and it holds beyond 0.8x / 1.25x
+for 8 samples with the camera still. Logged as `Darkening: the picture's shaded half went darker 33.0 -> 19.8 (x0.60)
+... (whole picture 53 -> 42) ...; 100% of 288 shaded tiles darker by 20%+ ...`. Unit tests: the step at 0.6x while
+strafing (whole picture only 0.79x), brighter too; a 3-frame dip, 0.8x, a camera cut and a slow 40-frame fade are
+not logged; a strafe sliding the sunlit edge across the picture and the doorway sweep log nothing. Not yet run in
+the game (no launch: tests were stopped).
 
 ### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
 
