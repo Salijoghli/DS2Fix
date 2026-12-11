@@ -657,6 +657,10 @@ Open decisions:
     timed at the split; worth it only if it stays well under the 5.3 ms a clone costs. Still not built (2026-12-11,
     work/splitperf): the clone copies through each class's own copy function (vtable +0x50), not only the reflected
     properties, so a property-walk hash can't be shown complete without reading every such function; no data yet.
+    Measured 2026-12-11 (docs/development.md Performance item 2, "Prebuilt inventory clones"): writers are open-ended
+    (269 game functions in 10 minutes; no counter possible); a hash of the clone's read set costs 0.17-0.30 ms and
+    caught every change seen (3 per-frame gear fields masked), but its completeness is not proven. Not built; next
+    step only if wanted: an exact read set and a clean two-clone compare first.
   - [x] Interned-string table: done (2026-12-11, work/splitperf): rebuilt with more buckets under its own lock
     (8.8 -> 1.2 nodes per lookup), F2 Testing "Interned-string table: more buckets": split median 22.2 -> 20.4 ms.
     Check in game: split / rejoin / plates, the character menu while split, map loads and saves; any hitch at the

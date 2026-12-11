@@ -3979,6 +3979,52 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
    with stats), both pressure plates (the hatch scene Z3_LD_Rm02_StatueDownGrate_Cine started), rejoin, splits and
    rejoins after a live rebuild, a travel after splits (Z1_OS_06) with its autosave written (dev saves folder), no
    exception, clean exit. Not measured: the game-wide effect outside the split (load times, frame times).
+
+   *Prebuilt inventory clones: can a change check make them safe? (measured 2026-12-11, two launches at the Ivory
+   Citadel hatch, a local measurement build; nothing shipped).* The build: inline hooks on the game allocator
+   0x1400C2D00 / free 0x1400C2EFC, the clone context's lookup 0x1400FEC94 (its old -> new std::map at ctx +8 walked when
+   the outermost call returns) and the clone 0x1400BD9E0. A measurement clone of Death's Inventory gives the **read set**:
+   every source object of the map (1,444-1,465) plus every buffer under them, found by pairing each clone allocation still
+   alive at the end with the source word at the same offset (1,880-2,130 buffers; 3,300-3,500 ranges, ~0.94 MB; the
+   clone keeps 3,049-3,239 of its ~14,600 allocations, the rest are temporaries). Then (a) a hash of the read set
+   (refcount dword masked) every 6-30 frames and at each game clone of Death's Inventory; (b) a write tracer: the read
+   set's ~400 pages made read-only, a vectored handler records each writing instruction (RIP + 4 callers, single-step,
+   page re-protected).
+   - *Writers (Q1): open-ended.* 269 distinct game functions wrote into the read set in ~10 minutes of play (refcount
+     writes not counted: 0.4-2.9 million per scenario). 13 write every frame (0x1404FA630, 0x140448734, 0x14044F92C,
+     0x14014E308, 0x1406970CC, 0x140697434, 0x14044AC5C, 0x1404465CC, 0x1403B1B28, 0x140106EB0 / 0x140106FC4,
+     0x1400A4B38, 0x1400E3AA8: gear item state, e.g. the Ghost Hook's +0x488 / +0x498, the gun's +0x4B0 / +0x520 /
+     +0x550, Phasewalker's +0x3F0 / +0x3F4). New functions per action (not seen idle): give (container add) 1, gear
+     selection 26, a split 113, a rejoin 10, a script member set 1, an equip in the inventory 31 (0x14066E844 +0x330
+     Equipped, 0x14066FCB0 / 0x14066FF14 +0x3CF / +0x3D0, 0x140670B08, 0x14047331C, 0x140672258, ...), equipping back 21,
+     a purchase at Vulgrim 175 (mostly allocator / container code: items freed and re-added), a sale 13. No small fixed
+     set of functions covers them: a version counter fed by writer hooks is not possible.
+   - *Fingerprint (Q2): cheap.* 0.17-0.30 ms over the whole read set (30 runs: median 0.18-0.28 ms; at the splits
+     0.18-0.30 ms) against 5.3 ms per soul clone; one check covers both souls. Building the read set costs one clone
+     (5-10 ms) plus the pairing (15-25 ms in the unoptimised measurement code), on a quiet frame. Three qwords change
+     on their own every frame and must be masked (learned in 20 s standing still): Ghost Hook +0x498 and +0x4F8,
+     Phasewalker +0x3F0 (counters / timers that the souls' copies would then carry slightly old). With the mask the
+     hash stayed unchanged standing still (35 s) and between a rejoin's settling and the next split (4 of 4 splits:
+     "fingerprint UNCHANGED", the prebuilt clone would have been used). It changed at: a give (the Container and its
+     item array), an equip in the menu (both weapons' +0xE8 / +0x110 / +0x330 / +0x368 / +0x370, their modifiers'
+     +0x370), a split itself (9-14 ranges: the gear items, the equipped scythe, the Container's item array), a rejoin
+     (7-8 ranges: item objects of Death's freed and the array changed, then single Ghost Hook fields up to ~1.5 s later),
+     a purchase (166 ranges), a sale (9-10).
+   - *Not shown: that the fingerprint is complete.* The check "fingerprint unchanged => a fresh clone equals the kept
+     one" could not be made: the structural compare of two clones (pointers into each clone translated back to the
+     source) never came out equal, because the pairing is not exact (13-15 map objects with no game-allocator block,
+     object lengths differing between two clones of the same source, one range unreadable each build); so a stale copy
+     the hash misses is not ruled out. Also unknown: whether the souls may carry the three volatile fields from up to a
+     few seconds earlier.
+   - *Verdict:* drop the writer-counter idea. The fingerprint is the only viable route and costs well under 1 ms, but
+     it is not proven complete. If wanted: first make the read set exact (pair every clone object through the map
+     including those allocated elsewhere, allocation headers, buffer lengths) and get the two-clone compare IDENTICAL
+     whenever the hash is unchanged over a long play session; then build it behind an F2 switch: clone once ~2 s
+     after a rejoin settles (and again after any change), at the split hash and use the prebuilt clone only when
+     unchanged, else clone as now. Not built.
+   - Crash dumps of these sessions (2026-12-11 23:20:35 and 23:33:45, exception 0xC0000005 execute at 0x141857FD0):
+     the measurement build's class-name lookup calling a freed item's vtable inside its own `__try` (caught, the game
+     went on); not the game's and not DS2Fix's shipped code.
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 
