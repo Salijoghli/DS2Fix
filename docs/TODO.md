@@ -7,6 +7,16 @@ log lines) are in docs/test-recipes.md; bug numbers (#) are rows of "Known game 
 ## In progress (built, waiting for a check in game)
 Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that goes once it is confirmed.
 
+- [ ] **Faster loading screens** (2026-12-11, branch work/loadfast): zlib-ng unpacks the archives, and a load's
+  frame-counted start (~110 frames before the loader unpacks) runs at 240 FPS. Measured in a test session (same
+  loads, switches off / on): travel 5.27-5.55 s -> 3.26-3.38 s, other world 4.48 -> 2.65 s, Restart from checkpoint
+  4.77-4.91 -> 2.88-2.92 s. Check in game: travels and restarts feel quicker; the loading screen looks as before; no
+  hang on a loading screen (the 240 FPS start is above the ~120 FPS where players reported loading screen freezes:
+  watch for one). F2: "Loads: faster unpacking (zlib-ng)", "Loads: fast start (240 FPS until unpacking)".
+  Left: the ~110-frame wait itself (a loader thread request loop, not found yet); after the start, loads are still
+  partly frame-paced (uncapped they took 2.5 s against 3.3 s at 60 FPS); libdeflate would unpack about 2x faster
+  than zlib-ng but needs whole streams (the reader feeds 2 KB pieces from a shared file stream).
+
 - [ ] **Controller Bindings** (2026-12-11, branch work/padactions; the user's design: rows are actions, press the
   button, swap popup): Mod Settings > Controller > Controller remapping on (off by default until confirmed), then the
   action rows. To check: the look of the rows and the popup with a pad in use; a taken button twice swaps; in

@@ -110,6 +110,7 @@
 #include "fixes/accessinput.h"
 #include "fixes/levelscaling.h"
 #include "fixes/loadtimes.h"
+#include "fixes/fastunpack.h"
 #include "fixes/title.h"
 #include "fixes/postfx.h"
 #include "fixes/pausestill.h"
@@ -179,6 +180,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gamestate::Install();  // right after framelimiter: its frame listener runs before the features asking it
     fixes::gametiming::Install();
     fixes::loadtimes::Install();  // after gamestate and gametiming: its frame listener reads both
+    fixes::fastunpack::Install();  // zlib-ng behind the game's inflate (loads)
     fixes::cursor::Install();  // after gamestate and background: its state log reads them
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check

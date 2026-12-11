@@ -52,6 +52,7 @@
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
 #include "fixes/loadtimes.h"
+#include "fixes/fastunpack.h"
 #include "fixes/resolution.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -976,6 +977,14 @@ void Execute(void* movie, const std::string& raw) {
             return Fail("res " + arg + ": needs <width>x<height>");
         return resolution::ProbeSetResolution(w, h) ? Note("res " + arg + " asked for (not saved)")
                                                     : Fail("res " + arg + ": no live resolution hook");
+    }
+    if (cmd == "faststart") {  // the F2 Testing switch "Loads: fast start" (comparisons)
+        loadtimes::SetStartBoost(arg != "0");
+        return Note(std::string("faststart ") + (loadtimes::StartBoost() ? "on" : "off"));
+    }
+    if (cmd == "fastunpack") {  // the F2 Testing switch "Loads: faster unpacking (zlib-ng)" (comparisons)
+        fastunpack::SetEnabled(arg != "0");
+        return Note(std::string("fastunpack ") + (fastunpack::Enabled() ? "on" : "off"));
     }
     if (cmd == "hudstartfix") {  // the F2 Testing switch "HUD: layout from the first frame" (comparisons)
         hud::SetStartFix(arg != "0");
