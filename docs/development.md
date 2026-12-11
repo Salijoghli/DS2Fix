@@ -2334,12 +2334,49 @@ stopped after 0.7 s of riding).
 perches on Death (a dust/dust child in the world attachment map, appearance::AttachmentPairs; the one perched last is
 kept, a reference held while Death stays in that world). Every 0.1 s in gameplay his getScriptState and his Behavior's
 Target are read through the script VM (src/scriptvm.cpp: patches.h kScriptExternalA / kScriptCallArgs, the Name
-constructor, the function lookup, the argument stack of the movies' ExternalInterface call). TravelToTarget(Intro)
-with a null Target for 1 s in a row -> forceIdleOnPlayer() (dust/DustPlayerForceIdleBehavior: ForceLandOnOwner, he
-lands on Death), once per freeze, not again within 3 s. Measured: sent back 1.1 s after the freeze began and perched
-at once; the next ride he took off as usual and found a target (FlyTo - Medium); switch off: frozen 5.9 s until the
+constructor, the function lookup, the argument stack of the movies' ExternalInterface call). Three rules:
+- **Hold him on Death** (2026-12-11): while he is on Death (PerchOnOwnerIdle / PerchOnOwnerFlip / ForceLandOnOwner /
+  OwnerTakeOff, within 250 units of Death) under an idle behavior (no Target member) and his wander behavior's own
+  `getValidTargets()` is empty (`()`; it searches round Dust's own position, so it speaks for Death only once he is
+  near), and also while he flies in to land on Death, his **DefaultBehavior** member is set to the idle behavior he is in (scriptvm::MemberValue /
+  SetMemberValue: member +0x58 set, the original value kept and put back). The idle behaviors' checkPlayerMove hands
+  him to the default behavior when Death moves, so he stays put. Set back as soon as a waypoint is in range (he then
+  takes off as usual), he is no longer on Death, another crow object appears or the switch goes off. A world change
+  drops the references with him.
+- **Fallback at the take-off**: OwnerTakeOff under the wander behavior with nothing in range -> forceIdleOnPlayer() at
+  once (he has not let go yet). Alone this flaps: in the meadow it restarted the take-off 6 times in 2.4 s
+  (OwnerTakeOff <-> ForceLandOnOwner every 0.02-0.66 s), which is why the hold above came in.
+- **Send him back** (0.7.1): TravelToTarget(Intro) with a null Target for 1 s in a row -> forceIdleOnPlayer()
+  (dust/DustPlayerForceIdleBehavior: ForceLandOnOwner, he lands on Death), once per freeze, not again within 3 s.
+  The hold then keeps him there.
+**The 0.7.1 loop** (the user, 2026-12-11): with only the send-back, Death moving on through a stretch with no waypoint
+in range made Dust take off, freeze, get sent back, land and take off again. Reproduced 2026-12-11 (game MCP, meadow
+Z1_OS_03 from 12956,-4499 running east, the 0.7.1 rule driven from the channel): 4 cycles in 11 s, period ~3.0 s
+(landed -> OwnerTakeOff 0.11 s later -> TravelToTargetIntro with a null Target -> frozen 1.0-2.6 s -> sent back).
+Note: a wander Target is kept across forceIdleOnPlayer, so a take-off right after a send-back from a far perch flies
+back to that perch (3.8 km, no freeze); the freeze needs the Target to be null (dropped while Death moved away).
+**Measured with the hold** (2026-12-11, test build, three launches, Death on foot: neither the mount key nor the
+virtual pad's LB+RB summoned Despair in the test sessions):
+- The user's spot (Z1_OS_06; no waypoint of OS_06_Wander_A in range for x 15738..16738, y -225..275, 15 from y ~525
+  on): held, 0 take-offs, 0 freezes while Death moved 10 s (then he stuck on a rock).
+- Meadow, held -> in range (Z1_OS_03, Death running west from 14684,-4263 toward 12956,-4499): sent back after a 1.1 s
+  freeze, then held 8.0 s with 0 take-offs over 1470 units of the stretch with no perch; at x ~13200 (perches in range)
+  he took off, the hold let go, DefaultBehavior was the wander behavior again, no freeze and no send-back after it.
+  With Death standing in range after a forced landing he took off 0.1 s later with a target and teleported to his
+  wander area (TeleportStart -> TeleportEnd) as in vanilla.
+- Normal run where perches are in range (meadow, 8 s west): OwnerTakeOff with a target, FlyTo, 0 holds / sends /
+  fallback take-offs.
+- Switch off (meadow, running east into the stretch with no perch): TravelToTarget with a null Target, frozen 10.3 s
+  (until the track ended).
+- The stray take-off under a hold (run 2, meadow start): it happens where Death is at the edge of perch range: the
+  game hands him to his wander behavior there although DefaultBehavior points at the idle behavior (so its in-range
+  path does not go through DefaultBehavior), the same as the in-range release above. In run 2 Death then ran on out
+  of range at once, so the Target was dropped: frozen 1.1 s, sent back, held. That is the game's own take-off at the
+  range edge, not the loop. The landing from afar is held too since then (two fallback take-off restarts 0.23 s after
+  such a landing in run 2, none in run 3).
+0.7.1 measurements: sent back 1.1 s after the freeze began and perched at once; switch off: frozen 5.9 s until the
 track ended; meadow ride-off: TeleportStart -> TeleportEnd as before, nothing sent. F2 Dev > Testing "Dust: back to
-Death when frozen" (on, not saved) until the user confirms it.
+Death when frozen" (on, not saved; both rules) until the user confirms it.
 
 ## How the stuck puzzle rescues work (push balls, Karn)
 

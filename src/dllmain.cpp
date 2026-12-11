@@ -236,7 +236,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrificefire::Install();    // after sacrificescript: logs carried-over abilities firing in combat
     fixes::gnomad::Install();  // lost GnoMAD scythe (#53)
     fixes::ngplus::Install();  // the end-game NG+ pop-up on an NG+ save too; after itemhelp (window names)
-    fixes::dust::Install();  // Dust frozen in the air with no wander target: sent back to Death
+    fixes::dust::Install();  // Dust with no wander waypoint in range: kept on Death (or sent back to him)
     fixes::chestbands::Install();  // chests from level 21 roll their 17-20 band (loaded loot tables, in memory)
     fixes::dialogskip::Install();  // Space line skip lost after a talk (game bug)
     fixes::appearance::Install();

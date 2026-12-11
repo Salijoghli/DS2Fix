@@ -331,6 +331,13 @@ Open decisions:
   Fix (src/fixes/dust.cpp): after 1 s of that, his own forceIdleOnPlayer(): he lands on Death; checked 2026-12-10 at
   the user's spot (switch on: sent back after 1.1 s, perched at once, took off normally on the next ride; off: frozen
   5.9 s and on) and in the meadow (teleport unchanged, nothing sent).
+  2026-12-11 the user: it loops (take off, back to Death, take off again) while riding there. Their choice (option b):
+  keep him on Death until a perch is in range. Branch work/dustloop: while he is on Death with no waypoint in range
+  (and while he lands on Death) his DefaultBehavior points at the idle behavior he is in, so "Death moves" doesn't
+  send him off; once a perch is in range he takes off as usual; the 1 s send-back stays for a freeze in the air.
+  Measured on foot (game MCP, 2026-12-11): held with 0 take-offs at the user's spot and over 1470 units of the
+  meadow's no-perch stretch, took off normally (flight / teleport) once in range, 0 holds on a normal run, switch off
+  frozen 10.3 s. Waiting for the user's check on Despair (the test sessions couldn't summon him).
 - [ ] **Skeleton bones block Death after a kill** (2026-12-10, the user): killed skeletons leave bones that still have
   collision and stop Death when he touches them. Find where a skeleton's death leaves its bone pieces (physics debris /
   ragdoll / breakable spawn) and their collision against Death; fix by letting Death pass through them (collision
