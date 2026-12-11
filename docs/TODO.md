@@ -405,7 +405,8 @@ Open decisions:
   fast loading start is off by default and Controller remapping is available.
 - [x] README: three lines confirmed in play (Weeping Crag darkening, the shop's key letters, the Controller tab's
   button icons). The other items ship behind their F2 Testing switches (In progress above).
-- [ ] Full regression run and a clean run from the release zip (`regress.py --dll` with the zip's dll).
+- [x] Full regression run and a clean run from the release zip (`regress.py --dll` with the zip's dll), 2026-12-11:
+  26 checks, 26 PASS. regress.py now accepts its documented `--wait` option.
 
 ### Before 1.0
 - [ ] **Gear icon 2 px (y 57 vs 55) for 8 frames after a pause menu opens** (2026-12-09, regress-2026-12-09-2, after
