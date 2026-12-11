@@ -27,10 +27,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the pole (before: nothing happened), and pushing the stick away from the pole with Jump jumps off anywhere on it
   (before: with the camera along the pole's chain that climbed instead). Stick + Jump toward the sides and climbing
   with the stick alone work as before. Keyboard and controller.
-- **Faster loading screens**: fast travel, area changes and Restart from checkpoint load about 2 seconds sooner
-  (a travel took 5.3-5.6 s, now 3.3-3.4 s; Restart from checkpoint 4.8-4.9 s, now 2.9 s, measured at 60 FPS). The
-  game's archives are unpacked by the faster zlib-ng (the same data), and the first stretch of each loading screen,
-  where the game only counts frames before it starts loading, runs at 240 FPS.
+- **Faster loading**: the game's archives are unpacked by the faster zlib-ng (the same data, byte for byte), so loads
+  take less time (the unpacking part about a third less). A further speed-up of the first stretch of each loading
+  screen (F2 Dev > Testing "Loads: fast start", up to about 2 s per travel) is off by default until it has been
+  checked on slower PCs.
 - **Controller Bindings**: your own controller buttons, one per action (jump, attack, interact, evade, lock on, wrath,
   gear, aim, Dust and the rest), in Mod Settings > **Controller**: turn on **Controller remapping** (off by default),
   choose an action and press the button you want; if another action has it, press it again to swap the two. The

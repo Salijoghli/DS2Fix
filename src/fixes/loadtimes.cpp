@@ -99,7 +99,7 @@ double Sec(int64_t ticks) { return g_freq.QuadPart ? static_cast<double>(ticks) 
 // ---- speed-up switch (probe only; on in normal play)
 std::atomic<bool> g_waitStreaming{true};
 std::atomic<bool> g_testMode{false};
-std::atomic<bool> g_startBoost{true};  // F2 Testing switch "Loads: fast start" (loadtimeslogic::StartBoost)
+std::atomic<bool> g_startBoost{false};  // F2 Testing switch "Loads: fast start", off until checked on slow PCs (240 FPS) (loadtimeslogic::StartBoost)
 bool g_boosting = false;               // game thread
 bool g_buffered = true;  // decided in InstallEarly
 
