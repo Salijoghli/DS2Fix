@@ -52,7 +52,7 @@ through `FILEMAP` in tools/regress.py (first match wins; derived from what each 
 | rename, itemhelp, sacrifice, navbar, navprompts, keybinds | rename |
 | chestbands (fix, logic, test) | chestbands |
 | splitaimtest, splitter click / aim logic, fixes/gearscroll, fixes/splitstore | splitpad (the controller round, the virtual pad plugged in at launch; then the keyboard round) |
-| shoptest, shopkeyslogic, fixes/shop | shop (the last gameplay probe: it travels to Vulgrim) |
+| shoptest, shopkeyslogic, fixes/shop | shop (the last gameplay probe: opens Vulgrim's shop directly) |
 | menu/modpage, modpage logic / tabs, settings, tools/modmenutest.ps1 | the Mod Settings tour |
 | cutscene test / logic / skip, actorlight, escguard, esctap | the Samael scene |
 | startup probes (intro, title logic, diag, crashlog), loadtimes, savebackup, patches.h, the runner (regress.py, tools/session), CMakeLists, build.bat, any other src file | a base launch: startup probes, goto, log checks, exit, restore |
@@ -167,7 +167,7 @@ and the known-bugs table (fixed / verified).
 | Room above Death's head in the inventory (horns) | test_dollrotate: Headroom keeps the view's bottom edge and adds 10 % of its height on top at every zoom (distance 90..60, height 30..45), bad input leaves the game's camera | code | U | **gap (game)**: that the horn tips are inside the picture needs the inventory open with the Abyssal shoulders (2026-12-09 session: screenshots by hand) |
 | World map zoom / pan / waypoint; map icons steady; legend rows | test_mapicons, test_legendrows; collecttest | code + game | U | collecttest not in R (opens the map, ~1 min) |
 | Merchant list scrolls after No; no popup for fixed items | shoptest | game: the shop movie | - | not in R (buys: the default shoptest run) |
-| Shop keys: Q / E switch Buy / Sell, A / D the categories, nothing with the F2 switch off | test_shopkeys (keys, when they act, repeat); **shoptest keys=1 go=1** (travels to Vulgrim's Z1_OS_05 spot, presses Q E D D A, D with the switch off, E, Q and reads the movie's mode and category after each; Esc leaves the shop) | code + game: the movie's own handlers | U, R | the save must have Vulgrim at Z1_OS_05 (else SKIP); a player's menu binding on Q / E / A / D: unit only; the trainer / Blackroot windows (same movie) not in R |
+| Shop keys: Q / E switch Buy / Sell, A / D the categories, nothing with the F2 switch off | test_shopkeys (keys, when they act, repeat); **shoptest keys=1** (opens Vulgrim's shop directly in the meadow, the game's showMerchant; presses Q E D D A, D with the switch off, E, Q and reads the movie's mode and category after each; Esc leaves the shop) | code + game: the movie's own handlers | U, R | the conversation's Shop option itself only with go=1 (travels to Vulgrim's Z1_OS_05 spot); a player's menu binding on Q / E / A / D: unit only; the trainer / Blackroot windows (same movie) not in R |
 | Space skips dialogue lines after a topic choice | test_dialogskip | code | U | - |
 
 ### Scenes and videos

@@ -252,11 +252,22 @@ settings the same way (`set=PostFX/Sharpen=...`); the full sweep is `tools/gfxte
 
 ## Vulgrim's shop (shoptest)
 
+The probe opens Vulgrim's shop itself, anywhere (the test save's meadow is fine): the game's own Shop path without
+the conversation (`ShopTest: direct open: showMerchant(...) called`), his real stock. No travel, no recipe:
+
+```
+DS2Fix_devtest:   god=1
+DS2Fix_shoptest:  (empty: buys the Legacy Artifact and a Gilded Box)
+```
+
+Through Vulgrim in the world instead (`go=1` travels there itself; `open=0` waits for Death to be put next to a
+merchant):
+
 ```
 DS2Fix_devtest:   god=1
                   goto=Z1_OS_RN_5B/-15637,-19585,12720
                   pos=-15490,-19700,12680
-DS2Fix_shoptest:  (empty: buys the Legacy Artifact and a Gilded Box)
+DS2Fix_shoptest:  open=0
 ```
 The `pos=` matters: the interact reaches only ~70 units, and the goto spot is ~250 from him ("interact did nothing",
 sessions 2026-12-06 / 10, with Vulgrim there). Other spots (see `src/shoptest.h`): `Z1_OS_06/18694,764,13090`,
@@ -267,8 +278,8 @@ every 3 s until the conversation opens. Expected: `ShopTest: SHOT shop_fixed`, `
 `ShopTest: RESULT PASS`.
 
 Variants (flag file lines): `buy=0` opens the shop and leaves it to `do.py` (pad: `DS2Fix_padtest` at launch, then
-`ptap:rb` ...); `trace=1` logs the movie's calls; `keys=1 go=1` is the regression launch's shop keys check (travels
-itself, see docs/regression.md). Read what the shop shows mid-session: `dev.py "movieget=merchantmenu|_root.g_Mode"`
+`ptap:rb` ...); `trace=1` logs the movie's calls; `keys=1` is the regression launch's shop keys check (opens the shop
+directly, see docs/regression.md). Read what the shop shows mid-session: `dev.py "movieget=merchantmenu|_root.g_Mode"`
 and `"movieget=merchantmenu|_root.m_PageMC.m_Merchant.m_Inventory.selectedCategory"`. Tri-Stone's trainer (same
 movie): `goto=Z1_Twn_Rm02/3130,-14944,14085` (Thane; the test save shows his "no moves" message at once).
 

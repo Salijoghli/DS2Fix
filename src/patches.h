@@ -2056,6 +2056,27 @@ inline constexpr PatchSpec kWindowPop{
     "40 53 55 56 57 41 56 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 8B E9 83 79 40 00 0F 84 E4 00 00 00 48 8D 79 38",
     0, 0x232DF8, 0};
 
+// Shop probe (src/shoptest.cpp): opening a merchant's shop without the conversation. The conversation's Shop option
+// is a DialogShowMerchant action; its execute (0x1403E01D8) finds the merchant script object (0x1403E0288, below)
+// and calls the dialog manager's showMerchant(manager, merchant, const String* camera) (0x1405A5590): manager +0x68 =
+// the merchant (MerchantMenu's onInit reads it into +0x178), +0x3C = 3, the merchant camera (an empty name: "Merchant"
+// on manager +0x48, the player NPCHelper.beginNPC stored, null before the first conversation), the merchant script's
+// stock (0x1404BC148: genInventory) and the hud script's onShowMerchant(merchant), which opens
+// ui_merchant/merchantmenu through a transition. The call to it. Called, not hooked.
+inline constexpr PatchSpec kShowMerchantCall{
+    "shoptest.showMerchant",
+    "4C 8D 47 10 48 8B D3 E8 ?? ?? ?? ?? 48 8B 5C 24 40 48 83 C4 30 5F C3",
+    7, 0x3E0277, 0};
+// The merchant lookup (0x1403E0288): the game's merchant script objects are a list in the actor globals object
+// (0x1402E2390 returns it, borrowed), got with 0x1401183C0(globals, List** out) (an added reference: +0x10 the
+// objects, +0x18 their count); the action picks the one whose class (+0x18) is the NPC's merchant class. The call to
+// the globals getter (the list getter's call follows at +13). Called, not hooked.
+inline constexpr PatchSpec kMerchantList{
+    "shoptest.merchantList",
+    "C7 44 24 3C 0A 00 00 00 E8 ?? ?? ?? ?? 48 8B C8 48 8D 54 24 20 E8 ?? ?? ?? ?? 90 48 8B 18 48 63 43 18 85 C0 7E 06 "
+    "48 8B 5B 10",
+    8, 0x3E02E0, 0};
+
 // Accessibility input (src/fixes/accessinput.cpp). The player controller's update (0x1402D3A28) has its active input
 // map (rbx) build this frame's controller state into a local copy at [rbp-0x70] (map vtable +0x68: the keyboard map
 // asks its commands, the pad map reads its layout's buttons), then turns each button's "down" byte into a "pressed"
@@ -2145,5 +2166,5 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
                                  kAkInitSettingsCopy, kAkPlatformSettingsCopy, kAkEngineStartTimer, kAkSinkList, kAkSinkSourceVoice,
                                  kBossManagerRef, kFocusTargetCtor, kCaptionActionBegin, kCaptionTargetAcquired, kCaptionScriptAttack, kIsEnemy,
-                                 kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop, kDialogManagerRef};
+                                 kMerchantCommit, kMerchantLootRoll, kDialogResult, kWindowPop, kDialogManagerRef, kShowMerchantCall, kMerchantList};
 }  // namespace patches
