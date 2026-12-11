@@ -34,4 +34,7 @@ struct LastBuy {
 };
 LastBuy Last();
 bool ItemPopupOpen();  // the item popup DS2Fix saw set up last is the overlay window now
+// The merchant list movie (ui_merchant/MerchantMenu.swf) while its window is in front and it was drawn; else nullptr.
+// Game thread.
+void* MerchantRoot();
 }  // namespace fixes::shop
