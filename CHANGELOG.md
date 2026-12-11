@@ -56,6 +56,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   follow the prompts the game itself shows; the name editor's button bar does the same.
 
 ### Changes
+- **New Game Plus again** is confirmed in play and no longer has an F2 Testing switch.
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.
 - **No more F2 Testing switches** for the camera editor and Appearance... without the pause menu, the shorter Soul

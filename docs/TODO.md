@@ -142,7 +142,7 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   For the user: the look (words Common / Uncommon / Rare / Epic / Legendary / Possessed, "Double Scythes (Possessed)",
   a long name slightly smaller). Not checked: a shop (Vulgrim's shop didn't open in the test save: interact gave no
   context at all three spots) and the tome; the merchant movies' name fields are unknown, so no shrink there.
-- [ ] **New Game Plus again** (2026-12-08, user; branch work/ngplus): the end-game pop-up ("start New Game Plus?")
+- [x] **New Game Plus again** (confirmed by the user in play 2026-12-12, F2 switch removed; 2026-12-08, user; branch work/ngplus): the end-game pop-up ("start New Game Plus?")
   now also comes after an NG+ run (`ngplus.cpp`; the handler's isNewGamePlus check is answered "no"; the game's own
   NG+ save does the rest). F2: "New Game Plus again". Check: finish an NG+ run (or use the recipe in
   docs/test-recipes.md): the pop-up comes, Yes -> title shows Continue Game+, Continue asks the difficulty and starts

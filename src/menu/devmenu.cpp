@@ -291,10 +291,6 @@ void Testing() {
     if (ImGui::Checkbox("Subtitles: shared lines named by area", &sharedBarks)) fixes::subtitles::SetSharedByWorld(sharedBarks);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Absalom's / the Hunter's and Thane's / the Mad Smith's shared lines named by the world; off: no name");
-    bool ngAgain = fixes::ngplus::Enabled();
-    if (ImGui::Checkbox("New Game Plus again", &ngAgain)) fixes::ngplus::SetEnabled(ngAgain);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the end-game pop-up offers New Game Plus after an NG+ run too; off: only after a first run");
     bool chestBands = fixes::chestbands::Enabled();
     if (ImGui::Checkbox("Chests: 17-20 odds from level 21", &chestBands)) fixes::chestbands::SetEnabled(chestBands);
     ImGui::SameLine();
