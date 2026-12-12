@@ -18,7 +18,9 @@
 //     dead zone branch at 0x1402D3F4E jumps past it and sets quadrant 4 = none), so the fed stick is turned with the
 //     rendered camera's horizontal axes (camera::RenderedAxes).
 //   - the pole update right after it loaded the stick (patches::kPoleStick, 0x140653317; xmm1 = x, xmm11 = y,
-//     rbx = character): in a frame Step marked (a Jump press at most 0.25 s old, quadrant 3), the stick reads as 0.
+//     rbx = character): in a frame Step marked (a Jump press at most 0.25 s old, quadrant 3), y reads as 0 (no climb);
+//     x too only for B's fed stick. A real sideways stick keeps x: it leans (|x| > 0.9) and the lean's own Jump move,
+//     the wall run off a pole beside a wall, wins (v0.7.2 zeroed x as well and that wall run never came).
 // "On a pole" = the pole update ran for the player in the previous frame. Keyboard and controller alike (both fill
 // the same controller state). F2 Dev > Testing: "Pole jump: stick away + Jump jumps" (A), "Pole jump: Jump alone
 // jumps off" (B); on by default, not saved, dropped once confirmed.
@@ -60,6 +62,7 @@ pj::State g_state;
 uint64_t g_frame = 0;         // controller updates
 uint64_t g_poleFrame = 0;     // g_frame when the pole update last ran for the player
 uint64_t g_blockFrame = 0;    // g_frame Step asked to block the climb in
+bool g_blockSide = false;     // ... and the sideways stick (B's fed stick)
 uintptr_t g_death = 0;
 unsigned g_logged = 0;
 unsigned g_checked = 0;
@@ -141,7 +144,10 @@ void OnInputBuilt(safetyhook::Context& ctx) {
         logger::Info("PoleJump: Jump on the pole: stick ({:.2f}, {:.2f}) quadrant {}{}", in.stickX, in.stickY,
                      in.quadrant, o.blockClimb ? ": climb blocked (away)" : "");
     }
-    if (o.blockClimb) g_blockFrame = g_frame;
+    if (o.blockClimb) {
+        g_blockFrame = g_frame;
+        g_blockSide = o.blockSide;
+    }
 }
 
 // xmm1 = stick x, xmm11 = stick y (just loaded from the character's +0xA00 / +0xA04), rbx = character.
@@ -149,7 +155,7 @@ void OnPoleStick(safetyhook::Context& ctx) {
     if (ctx.rbx != g_death || !g_death) return;
     g_poleFrame = g_frame;
     if (g_blockFrame != g_frame || !g_frame) return;
-    ctx.xmm1.f32[0] = 0.f;
+    if (g_blockSide) ctx.xmm1.f32[0] = 0.f;
     ctx.xmm11.f32[0] = 0.f;
     ++g_blocks;
 }
