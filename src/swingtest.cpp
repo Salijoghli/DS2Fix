@@ -101,7 +101,7 @@ bool Target(int& type, bool& valid, float pos[3]) {
     if (!fixes::gearscroll::DeathgripTarget(&gear, &type, &valid) || !gear) return false;
     pos[0] = pos[1] = pos[2] = NAN;
     if (type && g_targetPos) {
-        float buf[4] = {};
+        alignas(16) float buf[4] = {};  // the game stores it with movdqa (a misaligned buffer faults)
         __try {
             float* p = g_targetPos(static_cast<char*>(gear) + kRecordOff, buf);
             if (p) pos[0] = p[0], pos[1] = p[1], pos[2] = p[2];

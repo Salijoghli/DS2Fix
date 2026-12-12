@@ -116,7 +116,7 @@ struct LiveSampler : tl::Sampler {
         int type = 0;
         bool valid = false;
         if (!g_targetPos || !fixes::gearscroll::DeathgripTarget(&gear, &type, &valid) || !gear || !type) return false;
-        float buf[4] = {};
+        alignas(16) float buf[4] = {};  // the game stores it with movdqa (a misaligned buffer faults)
         __try {
             float* p = g_targetPos(static_cast<char*>(gear) + kRecordOff, buf);
             if (!p) return false;

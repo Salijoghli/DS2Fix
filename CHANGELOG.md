@@ -48,6 +48,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **No false crash entry from Death Grip**: the movement log no longer trips a caught access violation (logged with a
+  crash dump) when Death Grip aims at a target other than a grab point.
 - **Keyboard and mouse skip the opening story video**: in the new game / New Game Plus opening video, Space or a
   left click skips it, Esc or any other key shows the Skip prompt and Enter confirms it. With a controller connected
   the game ignored the keyboard and mouse there; the controller works as before.
