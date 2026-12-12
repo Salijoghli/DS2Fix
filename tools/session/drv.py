@@ -578,15 +578,14 @@ def ingame(timeout=150):
             wins = re.findall(r'GameState: menu window: (\S+)', t)
             if wins and wins[-1] == 'ui_core/videosubtitles':
                 # A story video (NG+ / new game opening, ~2 min): Space doesn't skip it. The game's prompt: a
-                # pad press shows Skip, a second confirms (pad needs DS2Fix_padtest); Enter / click for keyboard.
+                # pad press shows Skip, B confirms (needs DS2Fix_padtest; keyboard keys do nothing there).
                 if not video:
                     note('ingame: story video, skipping it')
                 video = True
-                for _ in range(2):
-                    pad('a'); time.sleep(0.12); pad('')
-                    tap('enter', 120)
-                    time.sleep(0.5)
-                tap('space', 120)
+                # Pad A or Start shows the game's Skip prompt with a B icon (f2bundle 2026-12-12): B confirms.
+                pad('a'); time.sleep(0.12); pad('')
+                time.sleep(0.6)
+                pad('b'); time.sleep(0.12); pad('')
             else:
                 tap('space', 120)
             last = time.time()
