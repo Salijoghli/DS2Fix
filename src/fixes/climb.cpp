@@ -58,6 +58,7 @@ SafetyHookMid g_climbCheck, g_moveCheck;
 float g_climbDt = 1.f / climblogic::kRefFps;  // the running climb update's dt (game thread)
 std::atomic<bool> g_climbOn{true}, g_moveOn{true};
 void (*g_listener)(void*, float, bool) = nullptr;
+void (*g_moveListener)(void*, float) = nullptr;
 
 uintptr_t __fastcall UpdateDetour(void* state, float dt) {
     g_climbDt = dt;
@@ -81,10 +82,12 @@ void OnClimbCheck(safetyhook::Context& ctx) {
 // xmm0 = 0.1 (just loaded), xmm6 = the move state's dt.
 void OnMoveCheck(safetyhook::Context& ctx) {
     if (g_moveOn.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = climblogic::MoveStuckSq(ctx.xmm6.f32[0], true);
+    if (g_moveListener) g_moveListener(reinterpret_cast<void*>(ctx.rbx), ctx.xmm6.f32[0]);  // rbx = the move state
 }
 }  // namespace
 
 void SetUpdateListener(void (*fn)(void*, float, bool)) { g_listener = fn; }
+void SetMoveListener(void (*fn)(void*, float)) { g_moveListener = fn; }
 void SetTestEnabled(bool on) {
     g_climbOn.store(on);
     g_moveOn.store(on);

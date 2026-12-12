@@ -477,29 +477,19 @@ needed: the fight's gates close once (autosave guard: the dev toolkit's save gua
 
 ```
 DS2Fix_devtest:    god=1
-                   goto=Z2_LD_Rm03/12560,5380,-2880
-DS2Fix_climbtest:  fps=60,144,240,0
-                   wait=600
+DS2Fix_padtest:    (empty: the probe drives the virtual pad)
+DS2Fix_climbtest:  delay=3
+                   phases=144:0,144:1,60:0,60:1
+                   spot=Z2_LD_Rm07|5120,5300,-2870|5120,5600,-2700
+                   mrun=0,0,0|700,700,0|2
 ```
-No flags or gear needed; any save that has reached the Kingdom of the Dead (the goto travels there). The old spot
-(`Z3_LD_Rm06/29671,45837,1258`, the "Sycophant climb") was a stone floor under an arch with no wall in reach
-(session 2026-12-02): don't use it. The place is the floor of Z2_LD room 3 in front of a root wall (`_WC_` = wall
-climb meshes in worlds.bin, the vine-like walls of #32): the roots start at floor height (-2880) at y ~5560 and rise
-toward +y, so the wall faces the room's Start (12480, 4896). **2026-12-12: the spot is wrong**: (12560, 5380) and
-(12575, 5200) are over a kill pit (Death falls to z -3253 at y 5260-5470 and respawns at the entrance, 13751, 4896);
-dropped at (12575, 5610, -2700) he lands on a floor at (12514, 5767, -2877) facing a stone pillar, no climb. Find
-the wall's real face (worlds.bin bounds) before the next run. Get on it: look at the arrival shot, turn toward the roots
-(`do.py "mmove:..."`), then `do.py "hold:W:800; key:space"` (jump into the wall). Not walked yet: the first run
-confirms the spot (or notes a better one here). Other root walls from the same data: Z2_LD_Rm07 (`z2_ld_rm07_wc_axx`,
-4992, 4896, -2240), Z2_OS_RN03b (`Z2_TRV_WC_Roots_B_01`, -6529, -2017, 1492; overworld), Z1_MD2_Rm08 (the
-Drenchfort, `Z1_Trav_WC_SPC_Root_A_01`, -10812, -30452, 14864: 700 above that room's Start). A save standing at a
-reported vine wall works the same without `goto=`. The probe
-starts once Death has hung on the wall for 1 s, then holds Forward / Back for 2 s each per cap and the last cap once
-more with the fix off. Expected: `ClimbTest: Death is climbing; keys ...`, one `ClimbTest: cap <n> fps: <speed>
-units/s climbing ...; move refused as stuck in 0 updates` line per cap, the vanilla phase with `refused` > 0 at 240 /
-uncapped, `ClimbTest: RESULT PASS climb speed is the same at every cap (fix on): ...; ... (the vanilla check blocks
-it: the fix is what helps)`. By hand: F2 Dev > Testing "Climb: stuck check per time" off at 144+ FPS: one step, then
-Death hangs still (the bug); on: he climbs. Once more with Caps Lock held (the players' workaround) to compare.
+The probe travels there itself (goto from any save that can fast travel; the NG+ save works). Walked 2026-12-12: from
+that spot the stick toward +y plus Jump puts Death on the root wall at (5120, 5386, -2811); the climbable strip is
+about 115 units wide (x 5057-5172), so Right / Left hit its edges after ~1 s (refused moves there at 60 FPS too).
+Not walls: Z2_LD_Rm03 (12560..12575, 5200..5720: kill pit / floor facing a pillar), Z2_MD2_Rm05 roots from mid-air,
+Z2_MD1_Rm08 stones (void below). Expected per phase: `ClimbTest: <cap> fix <on|off> up|right|left|down|up+jump: <n>
+u/s climbing ...; refused <n>, stuck max <n>`, then the move runs, then `ClimbTest: RESULT DONE <summary>`. Compare
+up / down speed and `refused` between fix off and on at the high cap; 60 FPS off and on must match.
 
 ## Ivory Citadel statue flight at 60 and 144+ FPS (portaltest; #34)
 

@@ -328,6 +328,14 @@ Accessibility (2026-12-06, off by default):
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
   Lock held (recipe "Climbing at 60 and 144+ FPS"). F2: "Climb: stuck check per time", "Move: stuck check per time".
+  2026-12-12 (climbtest v2, virtual pad): wall found: Z2_LD_Rm07 roots, Death at (5120,5300,-2870) facing
+  (5120,5600,-2700) + Jump -> on the wall at (5120,5386,-2811) (strip only ~115 wide: x 5057-5172). The 144 cap gave
+  only 100-111 fps here. Climb up / down / up+jump: 108 / 103 / 108 u/s fix off, 106 / 106 / 108 on, 103-105 at 60;
+  refused 0 up and down at every phase. Right / left refused at every phase incl. 60 fps (the strip's edges), so no
+  difference off vs on at ~110 fps: bug not reproduced (the threshold, 1.22 u/frame, is ~134 u/s at 110 fps, yet the
+  climb's steps move in bursts so the counter never ran up). Next: uncapped on a faster machine, or a slower vine wall.
+  Move switch not exercised: the move runs started with Death still on the wall (pos= doesn't take him off a
+  climb), 0 move checks. Next run: let go of the wall first (Jump with the stick back / Down to the floor).
 - [ ] **Middle-click split stops first** (footsteps loop). F2: "Middle-click split: stop first" (dev `sw=splitstill=`).
   2026-12-12: on, W held, the split came ~50 ms after the click ("used after the move stick was held at rest"), off at
   once; the loop itself not measured (the captions event log names each event once): needs a repeat count (idletest). The gear wheel with
