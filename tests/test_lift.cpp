@@ -170,3 +170,34 @@ TEST_CASE("Lift: jumps during or right after a ride keep the game's camera") {
     CHECK(liftlogic::LiftJump(last + 0.4, last));       // jumped right after it stopped
     CHECK_FALSE(liftlogic::LiftJump(last + 2.0, last));  // a normal jump later on
 }
+
+TEST_CASE("Lift: ground pick takes the first object under the feet and keeps last frame's one") {
+    liftlogic::GroundPick g;
+    CHECK(g.Pick() == 0);
+    g.Offer(0, 1);  // no object (level geometry): ignored
+    CHECK(g.Pick() == 0);
+    g.Offer(kLift, 1);
+    g.Offer(kOther, 1);
+    CHECK(g.Pick() == kLift);
+    CHECK(g.Frame() == 1);
+    g.Offer(kOther, 2);  // other object first this frame, but the lift comes too: the lift stays
+    CHECK(g.Pick() == kOther);
+    g.Offer(kLift, 2);
+    CHECK(g.Pick() == kLift);
+    g.Offer(kOther, 3);  // only the other object: it takes over
+    CHECK(g.Pick() == kOther);
+    CHECK(g.Frame() == 3);
+    g.Offer(kLift, 5);
+    g.Offer(kOther, 5);  // last pick (kOther) offered again wins
+    CHECK(g.Pick() == kOther);
+}
+
+TEST_CASE("Lift: a contact is ground when its normal is nearly vertical") {
+    const float floor[3] = {0, 0, 1}, floorNeg[3] = {0, 0, -1}, wall[3] = {1, 0, 0}, slope[3] = {0.6f, 0, 0.8f},
+                steep[3] = {0.8f, 0, 0.6f};
+    CHECK(liftlogic::GroundNormal(floor));
+    CHECK(liftlogic::GroundNormal(floorNeg));
+    CHECK(liftlogic::GroundNormal(slope));
+    CHECK_FALSE(liftlogic::GroundNormal(wall));
+    CHECK_FALSE(liftlogic::GroundNormal(steep));
+}

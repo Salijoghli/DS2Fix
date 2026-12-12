@@ -857,6 +857,19 @@ character got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripw
   height in the world while the lift goes on moving Death. Rail cameras (`TrackCameraState`, elevator rides) get no
   height / side offset. F2 Dev > Testing: "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail
   cameras: no height/side offset". Check: `DS2Fix_lifttest` (docs/test-recipes.md).
+  Ground detection (2026-12-12): the game's own ground record (physics component +0xA0, set in the contact handler
+  0x140735A9C) only takes actors of type vtbl[0x258] == 0x40 whose normal points against the caller's cast
+  direction; on the Z2_MD3 room 10 lift it never fired (`ground object none`, 1380 units ridden). A session with a
+  hook on every contact of the loop 0x1407359A0 and the handler's test (normal vs r13, dot < -0.75) logged only the
+  switch crystals Death hit, never the floor: r13 is the cast direction, zero for several callers. The hook
+  (`camera.groundContact`) now takes any actor contact with a nearly vertical normal (|z| >= 0.75, sign not pinned
+  down; the log line `Camera: Death stands on <class> (body kind, normal z ...)` shows it, once per object). Not yet
+  Ridden 2026-12-12: detection works (`Death stands on zone02_md3_rm10/z2_md3_rm10_elevator (normal z +1.00, actor)`;
+  the floor contact normal is +z; the switch crystals riding on the platform are offered first and picked), but the
+  carry overshoots: LiftTest off by 312 (up) / 230 (down) units, the camera ends far above Death going up (as with
+  the switch off: the game's distance clamp already follows) and sinks below him going down. The carry has to make
+  up only what the game's follow misses (e.g. hold the camera-to-Death height after the clamp), not add the full
+  platform step.
 - **Aiming on Despair** (`camera.cpp` "Aim on the horse", `src/horseaimlogic.h`, unit tested): the horse aims with the
   same `TargetCameraState` as on foot. Centred behind Death (the on-foot aim view: no side offset) the reticle's aim ray
   ran through Death into the horse (2026-12-02), so while the gear owner's mounted flag is set (`gearscroll::Riding()`)

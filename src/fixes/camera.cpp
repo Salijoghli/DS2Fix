@@ -40,11 +40,12 @@
 //           300 / 300): that is the game with its own option off, not a DS2Fix setting. The option's state and the
 //           game's distance (desc or area override) are logged when they change, for such reports.
 // Moving    Fix for that drift (always on, independent of the option and of every camera setting): while Death
-// platforms stands on a game object that moves up or down (a lift), the on-foot camera rides along. The character
-//           physics component records its ground object each physics step (kCamGroundObject: the object under
-//           Death's feet, cleared every step; static level geometry has none, so stairs and slopes never count, and
-//           in the air there is none). Each platform camera frame (in the follow hook, before the follow step and
-//           the distance clamp) the object's height change since the last frame (its position getter, vtbl[0x70])
+// platforms stands on a game object that moves up or down (a lift), the on-foot camera rides along. Every contact of
+//           Death's character physics passes the contact loop (kCamGroundContact); one with a nearly vertical normal
+//           whose object is an actor is his ground object that frame (static level
+//           geometry has no object, so stairs and slopes never count; in the air there is none). The game's own record
+//           (component +0xA0) only takes actors of type 0x40 and never saw the Z2_MD3 room 10 lift (2026-12-12).
+//           Each platform camera frame (in the follow hook, before the follow step and the distance clamp) the object's height change since the last frame (its position getter, vtbl[0x70])
 //           is added to the camera position, and in the aerial hook to the look-at point: the clamp, collision and
 //           the look-at spring then see everything where it was relative to Death, so height and pitch stay as
 //           before the ride. The platform's own motion is the step, so starting and stopping are as smooth as the
@@ -191,7 +192,7 @@ constexpr float kMinDistance = 0.6f, kMaxDistance = 2.0f, kMinHeight = -40.0f, k
 std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_shake{1.0f};
 
 SafetyHookInline g_maxHook, g_minHook, g_aimHook, g_matrixHook;
-SafetyHookMid g_groundHook;
+SafetyHookMid g_groundHook;  // camera.groundContact
 SafetyHookMid g_wallMaxHook, g_wallMinHook, g_aimHeightHook, g_shakeHook, g_npcHook, g_followHook, g_rotateHook,
     g_wallCenterHook, g_aerialUpdateHook;
 
@@ -1191,11 +1192,81 @@ std::atomic<bool> g_ridingPub{false};
 std::atomic<unsigned> g_rides{0};
 std::atomic<float> g_rideTotalPub{0.0f};
 
-void OnGroundObject(safetyhook::Context& ctx) {  // rsi = physics component (character at +0x130), rdi = object
+constexpr uint64_t kActorHash = gearlist::NameHash("Actor");
+liftlogic::GroundPick g_groundPick;          // physics thread (the contact loop)
+
+// The game object of a contact (body[+0x58][+0x18], see patches::kCamGroundContact), 0 for level geometry. SEH: raw
+// physics pointers.
+uintptr_t ContactObject(uintptr_t contact, const float** normal, uint16_t* kind) {
+    __try {
+        *normal = reinterpret_cast<const float*>(contact + 0x10);
+        uintptr_t cd = Read<uintptr_t>(contact + 0x30);
+        if (!cd) return 0;
+        uintptr_t entity = cd + static_cast<intptr_t>(Read<int8_t>(cd + 0x20));
+        if (entity == cd) return 0;
+        uintptr_t body = Read<uintptr_t>(entity + 0x18);
+        if (!body) return 0;
+        *kind = Read<uint16_t>(body + 0x50);
+        uintptr_t holder = Read<uintptr_t>(body + 0x58);
+        return holder ? Read<uintptr_t>(holder + 0x18) : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+bool GroundNormalSafe(const float* normal, float* nz) {
+    __try {
+        *nz = normal[2];
+        return liftlogic::GroundNormal(normal);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool IsActor(uintptr_t obj) {
+    __try {
+        void* cls = ClassOf(obj);
+        return cls && g_isAName && g_isAName(cls, &kActorHash);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void ObjectClassName(uintptr_t obj, char* out, size_t size);
+
+// Each contact of a character's physics, before the game's filter and handler: an actor under Death's feet is his
+// ground object this frame (liftlogic::GroundPick picks one when there are several).
+void OnGroundContact(safetyhook::Context& ctx) {  // r14 = physics component, rbx = contact entry
     uintptr_t chr = g_rideChr.load(std::memory_order_relaxed);
-    if (!chr || !ctx.rdi || Read<uintptr_t>(ctx.rsi + 0x130) != chr) return;
-    g_groundObj.store(ctx.rdi, std::memory_order_relaxed);
-    g_groundFrame.store(framelimiter::Frame(), std::memory_order_relaxed);
+    if (!chr || !ctx.r14 || !ctx.rbx || Read<uintptr_t>(ctx.r14 + 0x130) != chr) return;
+    uintptr_t contact = Read<uintptr_t>(ctx.rbx);
+    if (!contact) return;
+    const float* normal = nullptr;
+    uint16_t kind = 0xFFFF;
+    uintptr_t obj = ContactObject(contact, &normal, &kind);
+    float nz = 0;
+    if (!normal || !GroundNormalSafe(normal, &nz)) return;
+    bool actor = obj && IsActor(obj);
+    // Diagnostic: each new kind of ground once (object class, or the body kind of objectless ground), at most 24.
+    {
+        static uintptr_t seen[24];
+        static unsigned nSeen = 0;
+        uintptr_t key = (obj ? obj : 0x10000u + kind) ^ (nz < 0 ? 1u : 0u);
+        bool known = false;
+        for (unsigned i = 0; i < nSeen; ++i) known |= seen[i] == key;
+        if (!known && nSeen < 24) {
+            seen[nSeen++] = key;
+            char name[96] = "-";
+            if (obj) ObjectClassName(obj, name, sizeof name);
+            logger::Info("Camera: Death stands on {} (body kind {:#x}, normal z {:+.2f}{})",
+                         obj ? name : "ground without an object", kind, nz,
+                         obj ? (actor ? ", actor" : ", not an actor: not used") : "");
+        }
+    }
+    if (!actor) return;
+    g_groundPick.Offer(obj, framelimiter::Frame());
+    g_groundObj.store(g_groundPick.Pick(), std::memory_order_relaxed);
+    g_groundFrame.store(g_groundPick.Frame(), std::memory_order_relaxed);
 }
 
 // The object's world position (its vtbl[0x70] position getter, as the camera states call it on actors). SEH: the
@@ -1810,7 +1881,7 @@ void Install() {
     HookMid(patches::kCamAimHeight, g_aimHeightHook, OnAimHeight, "aim camera height");
     HookMid(patches::kCamShakeAdd, g_shakeHook, OnShakeAdd, "shake");
     HookMid(patches::kCamAutoCenterFollow, g_followHook, OnAutoCenterFollow, "auto-centering (follow)");
-    HookMid(patches::kCamGroundObject, g_groundHook, OnGroundObject, "moving platform (ground object)");
+    HookMid(patches::kCamGroundContact, g_groundHook, OnGroundContact, "moving platform (ground contact)");
     HookMid(patches::kCamAutoCenterRotate, g_rotateHook, OnAutoCenterRotate, "auto-centering (recenter)");
     HookMid(patches::kCamAutoCenterWallClimb, g_wallCenterHook, OnAutoCenterWallClimb, "auto-centering (wall climb)");
     // Jump camera hold decision and the moving platform's look-at carry. Without the class check no move state is

@@ -123,6 +123,37 @@ private:
     bool riding_ = false;
 };
 
+// Which of the objects under Death's feet counts as his ground object in a frame. The character physics hands over
+// every contact each step; more than one can be under the feet (the lift platform and a switch or prop riding on
+// it). The first one in a frame is taken, but the object picked in the previous frame wins whenever it is offered
+// again, so a ride never flips between two objects under the feet (which would end and restart it).
+class GroundPick {
+public:
+    void Offer(uintptr_t obj, uint64_t frame) {
+        if (!obj) return;
+        if (frame != frame_) {
+            if (pick_) last_ = pick_;
+            pick_ = obj;
+            frame_ = frame;
+            return;
+        }
+        if (pick_ != last_ && obj == last_) pick_ = obj;
+    }
+    uintptr_t Pick() const { return pick_; }
+    uint64_t Frame() const { return frame_; }
+
+private:
+    uintptr_t pick_ = 0;
+    uintptr_t last_ = 0;
+    uint64_t frame_ = ~0ull;
+};
+
+// A contact is ground when its normal is (nearly) vertical. The contact loop's callers pass different direction
+// vectors (the game's own "under the feet" test compares the normal with the cast direction, which is zero for some
+// casts), so the camera tests the normal against world up. The normal's sign convention is not pinned down yet
+// (2026-12-12), so both signs count: a ride still needs sustained one-way motion of the same object (Ride).
+inline bool GroundNormal(const float normal[3]) { return std::fabs(normal[2]) >= 0.75f; }
+
 // A jump that starts while (or right after) the camera rode a moving lift is left to the game's camera: the jump hold
 // keeps the camera at its take-off height in the world, but the lift keeps carrying Death up or down under it, so a
 // held camera would drift away from him by the lift's travel (seen as the camera going up on a lift going down).
