@@ -86,8 +86,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   follow the prompts the game itself shows; the name editor's button bar does the same.
 
 ### Changes
-- **No more F2 Testing switches** for possessed frames in red, the room above Death's head in the inventory picture
-  and both pole jump helps (stick away + Jump, Jump alone): always on.
+- **No more F2 Testing switches** for possessed frames in red, the room above Death's head in the inventory picture,
+  both pole jump helps (stick away + Jump, Jump alone), Esc / Start held over a scene's end (no pause menu) and rail
+  cameras without the height / side offset: always on.
 - **New Game Plus again** is confirmed in play and no longer has an F2 Testing switch.
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.

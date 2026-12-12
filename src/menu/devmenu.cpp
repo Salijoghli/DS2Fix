@@ -294,10 +294,6 @@ void Testing() {
     if (ImGui::Checkbox("Jump camera: skip the landing shake", &shakeSkip)) fixes::camera::SetLandingShakeSkip(shakeSkip);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a normal jump landing doesn't shake the camera (falls, heavy landings still do)");
-    bool endGuard = fixes::cutsceneskip::EndGuard();
-    if (ImGui::Checkbox("Esc / Start after a scene", &endGuard)) fixes::cutsceneskip::SetEndGuard(endGuard);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: Esc / Start pressed in any scene and let go after it ended don't open the pause menu");
     bool gearRefresh = fixes::gearscroll::GearRefresh();
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();
@@ -310,10 +306,6 @@ void Testing() {
     if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
     ImGui::SameLine();
     ImGui::TextDisabled("on: locked on, Teleport Slash goes to that enemy if the skill accepts it; off: the game's pick");
-    bool railOffset = fixes::camera::RailNoOffset();
-    if (ImGui::Checkbox("Rail cameras: no height/side offset", &railOffset)) fixes::camera::SetRailNoOffset(railOffset);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: elevator ride cameras (TrackCameraState) get no [Camera] Height / Side; off: they do");
     bool helmBall = fixes::rolleyball::ShadowHelmFix();
     if (ImGui::Checkbox("Ball: Shadow Helm bridge", &helmBall)) fixes::rolleyball::SetShadowHelmFix(helmBall);
     ImGui::SameLine();
