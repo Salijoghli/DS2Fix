@@ -178,6 +178,7 @@ and the known-bugs table (fixed / verified).
 |---|---|---|---|---|
 | In-game scene skip: at once, end events, timed steps, control back, no slow walk | test_cutsceneskip; cutscenetest | code + game | U, R | the control-back watch itself only with dev `cutlate=1` in the devtest (Samael's intro walk comes after the skip; 2026-12-12: ended 3.7 s after it), not in R |
 | Esc pauses in every scene, never skips / shows / confirms the prompt | test_cutsceneskip ("Esc pauses in every scene", "an Esc ... prompt shown"); cutscenetest first=3 | code + game | U, R | Esc in a pre-rendered video: no probe (videos need the story) |
+| Story video keys (Space / click skip, Esc / keys show the prompt, Enter confirms, pad as the game) | test_cutsceneskip ("story videos"); videokeystest (NG+ save, DS2Fix_padtest; dry-run phases then a real Space skip) | code + game | U | not in R (needs the NG+ opening at the title) |
 | Skip in-game scenes off / Show skip prompt off | test_cutsceneskip ("the two options") | code | U | - |
 | Skip prompt shows the left click | test_cutsceneskip ("the HUD's cancel picture") | code | U | - |
 | Esc / Start that skip don't open the pause menu | test_cutsceneskip (EscGuard) | code | U | - |

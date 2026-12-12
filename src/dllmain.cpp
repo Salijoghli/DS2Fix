@@ -54,6 +54,7 @@
 #include "cutweaponstest.h"
 #include "scriptfixtest.h"
 #include "cutscenetest.h"
+#include "videokeystest.h"
 #include "ridetest.h"
 #include "pausetest.h"
 #include "stilltest.h"
@@ -294,6 +295,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     scriptfixtest::Install(g_dir);  // gear swap / stuck scene / hidden menu checks; nothing without the flag files
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file
+    videokeystest::Install(g_dir);  // keys in story videos; nothing without the flag file
     ridetest::Install(g_dir);      // ride skip test (and the ride skip itself until confirmed); flag file only
     randomizertest::Install(g_dir);  // enemy randomizer test; nothing without the flag file
     scalingtest::Install(g_dir);  // enemy level scaling check; nothing without the flag file

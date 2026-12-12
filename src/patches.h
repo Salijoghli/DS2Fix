@@ -1419,6 +1419,16 @@ inline constexpr PatchSpec kCineSkippable{
 // In it, the `je` (+0x0C from the hooked instruction, 0x14030B89D) that a scene without the flag takes past the prompt
 // block (to 0x14030B8B8). With Skip in-game scenes off the hook sends the game's Skippable scenes there too: no prompt.
 inline constexpr int kCineSkippableJe = 0x0C;
+// The story video player's update (0x1401EB7D4; the video the new game / NG+ opening plays during the level's load,
+// window ui_core/videosubtitles): rbx = the video's desc (+0x30 skippable, +0x34 prompt delay, +0x40 time), r13 = the
+// player, whose +0x60 is the same skip prompt state as a DSCinematic's (shown, confirmed, delay, shown at, duration),
+// run by the same routine 0x14030AF0C. Right after that call, at `cmp byte [r13+0x61], 0` (confirmed: the video ends
+// through the player's finish). Mid hook (cutsceneskip: DS2Fix's keyboard / mouse in story videos).
+inline constexpr PatchSpec kVideoPrompt{
+    "cutsceneskip.videoPrompt",
+    "80 7B 30 00 75 09 45 84 FF 0F 84 ?? ?? ?? ?? 41 80 7D 10 00 74 05 0F 57 C0 EB 05 F3 0F 10 43 34 F3 41 0F 11 45 64 "
+    "49 8D 4D 60 F3 0F 10 4B 40 E8 ?? ?? ?? ?? 41 80 7D 61 00",
+    0x34, 0x1EB97B, 0};
 // UITextureReplacementItem's texture (vtable 0x141432848 entry 0x1401F1904; rdi = item: +0x18 texture name, +0x20
 // GameplayAction, +0x28 UIAction). On PC (the PC package; consoles and a pad take the item's own texture) a UI action
 // gets its key picture by name: UI_ACCEPT "button_ui_accept_64", UI_CANCEL "button_ui_cancel_64" (the Esc key), ...;
@@ -2225,7 +2235,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
-                                 kCineUpdate, kCineStop, kCineSkippable, kUiCancelPicture, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
+                                 kCineUpdate, kCineStop, kCineSkippable, kVideoPrompt, kUiCancelPicture, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,

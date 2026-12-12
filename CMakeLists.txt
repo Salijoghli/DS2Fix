@@ -211,6 +211,7 @@ add_library(DS2Fix SHARED
     src/scriptfixtest.cpp
     src/invtest.cpp
     src/cutscenetest.cpp
+    src/videokeystest.cpp
     src/ridetest.cpp
     src/pausetest.cpp
     src/introtest.cpp

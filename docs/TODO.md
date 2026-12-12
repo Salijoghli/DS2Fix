@@ -288,11 +288,16 @@ Built for v0.6.1 (CHANGELOG.md):
   end): PASS. Pad Start off: pause menu; on: none (`controller 0 Start released after the scene ... kept`); a fresh
   Start after it: pause menu. Esc the same (off pause, on kept, fresh Esc pauses). Space still skips (2.0 of 8.0 s).
   One pad A press only shows the prompt (as designed: a second press confirms). The switch can go.
-- [ ] **NG+ / new game story video: nothing pauses** (2026-12-12, work/f2bundle, one key at a time during the video,
-  log + screenshot): Esc nothing (no pause, no skip), Space nothing, Enter nothing, left click nothing, pad Start and
-  pad A show the game's "Skip" prompt with the B icon. Against the Esc rule (Esc pauses, never skips). Also: the test
-  driver's skip (pad A + Enter) didn't skip it, both launches sat out the whole ~125 s video; the prompt's button
-  is B.
+- [x] **NG+ / new game story video: keyboard and mouse** (work/videokeys, 2026-12-12; game test PASS, no switch): the video
+  is the level load's video player, not a scene; its prompt read only the pad once a pad is the game's active user
+  (padtest's virtual pad, a real one connected at startup). DS2Fix now: Space / click skip, Esc / other keys show the
+  prompt, Enter confirms, pad A / B as before. The game can't pause during it (Esc did nothing in the original).
+  Untested: a keyboard-only start (no pad at launch: the game's own any-key check runs, DS2Fix's on top).
+- [ ] **Hang on close right after skipping the story video** (videokeys launch B, 2026-12-12): WM_CLOSE 2 s after the
+  skip (first scene Z0_Rm00_Cutscene_1a, level just loaded): main thread in a shutdown loop (0x1409EB6C8: `while
+  (busy) Sleep(100)`, called from 0x1401324E4), no frame for 5 min, killed; hang dump kept with the session.
+  A pad B skip then a close 2 min later was clean (jumpcam2). Find what stays busy; check a close right after the
+  game's own pad skip (vanilla?).
 - [x] **Enemy name while aiming**: enemy name / level keep the lock-on size while aiming a gun. Done 2026-12-12:
   switch removed after the on/off game test (Redemption at the Z2_MD2_Rm14 mummies; dev `sw=aimscale=0`).
 - [x] **Legendary sacrifice question**: the game's sacrifice question also before a legendary. Done 2026-12-12:

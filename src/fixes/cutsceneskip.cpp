@@ -84,6 +84,12 @@
 //      (Game.setEnableCharacterControl). Logged "CutsceneSkip: control given back after the skip ...".
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
 //
+// Story videos (the new game / NG+ opening; cutscenelogic::VideoKeys, OnVideoPrompt): the video the level's load
+// plays has the game's skip prompt (same routine, state at player +0x60), which reads no keyboard once a pad is the
+// game's active user. Right after that routine DS2Fix decides for keyboard and mouse: Space / a left click skip
+// (confirmed set, the game's own finish), Esc and other keys show the prompt, Enter confirms it, the game's confirm
+// counts only from a controller. Logged "CutsceneSkip: story video ...". Probe: DS2Fix_videokeystest.
+//
 // Scenes stuck at their end (vanilla #19, "the Guardian scene never ends": after the Heart of the Mountain boss the
 // objective stayed and the way on stayed shut): a main scene's instance runs until its director passes its length,
 // then the manager stops it and the CinematicModule fires onCinematicComplete, which the level script's follow-up hangs
@@ -133,6 +139,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <mutex>
 #include <string>
 
@@ -188,7 +195,7 @@ IsAName_t g_isAName = nullptr;
 NameStr_t g_nameStr = nullptr;
 
 SafetyHookInline g_updateHook, g_stopHook;
-SafetyHookMid g_skippableHook, g_triggerHook, g_playedHook, g_moduleHook, g_fireHook, g_pictureHook;
+SafetyHookMid g_videoHook, g_skippableHook, g_triggerHook, g_playedHook, g_moduleHook, g_fireHook, g_pictureHook;
 uintptr_t g_skippableTo = 0, g_triggerSkipTo = 0;
 uintptr_t g_skippablePast = 0;  // past the game's prompt block (the Skippable test's je target)
 
@@ -276,6 +283,20 @@ std::atomic<bool> g_promptPress{false};  // a key press for the game's skip prom
 std::atomic<bool> g_promptKeyPress{false};  // ... of the prompt key (Enter), which may confirm it
 std::atomic<bool> g_keyHeld[256] = {};   // keys down (window thread): a press is counted once, not its auto-repeat
 std::atomic<bool> g_swallowUp[256] = {};  // swallowed presses whose release (and auto-repeat) is swallowed too
+
+// ---- story videos (cutscenelogic::VideoKeys): the game's Skippable scenes while a Bink video plays
+// Test only (dev sw=videokeys / sw=cutvanilla, videokeystest): 0 = DS2Fix's keys in videos, 1 = as before them (the
+// game's prompt check alone), 2 = none of DS2Fix's scene input or prompt handling at all (the game's own behaviour).
+std::atomic<int> g_videoMode{0};
+std::atomic<int64_t> g_videoUntilMs{0};  // a story video with DS2Fix's keys updated lately (game thread)
+float g_videoTime = 0;
+double g_videoSeen = 0, g_videoShownAt = 0;
+bool g_videoShown = false, g_videoConfirmed = false;  // the prompt state at the last update
+bool g_videoShowLogged = false, g_videoUndoLogged = false;
+unsigned g_videoSerial = 0, g_videoSkips = 0;
+const char* g_videoLastSkip = "";
+uintptr_t g_inputMgrSlot = 0;  // the game's input manager pointer (read from the prompt routine; log only)
+bool Vanilla() { return g_videoMode.load() == 2; }
 
 bool IsMouseVk(int vk) {
     return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
@@ -1004,6 +1025,148 @@ bool StuckCheck(uint8_t* inst, const cutscenelogic::Scene& s) {
     return true;
 }
 
+// The game's input state the prompt routine reads (input manager +0x38 active user, +0x3D pad mode; log only).
+int ReadInputUser(int& user, bool& pad) {  // 1 read, 0 not made yet, -1 not readable
+    __try {
+        auto mgr = *reinterpret_cast<uint8_t**>(g_inputMgrSlot);
+        if (!mgr) return 0;
+        user = *reinterpret_cast<int*>(mgr + 0x38);
+        pad = mgr[0x3D] != 0;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+std::string InputUser() {
+    if (!g_inputMgrSlot) return "input manager not found";
+    int user = -1;
+    bool pad = false;
+    int r = ReadInputUser(user, pad);
+    if (r <= 0) return r == 0 ? "input manager not made yet" : "input manager not readable";
+    return std::format("active user {}, {}", user,
+                       pad ? "a controller (the prompt reads no keyboard)" : "keyboard / mouse");
+}
+
+// The story video player (kVideoPrompt), right after the game's prompt routine ran on its prompt state p (+0x60 of the
+// player; time = the video's time). DS2Fix's keyboard / mouse there (cutscenelogic::VideoKeys): Space / a left click
+// skip (confirmed set, as the game's confirm does), a fresh Enter on the prompt confirms it, any other fresh key and Esc
+// show it; the game's own confirm counts only from a controller. Test modes: g_videoMode 1 / 2 leave it to the game;
+// g_videoDry (probe) logs a skip instead of making it and takes the prompt down.
+std::atomic<bool> g_videoDry{false};
+std::atomic<bool> g_videoHide{false};  // probe: take the prompt down now
+
+bool ReadFloatAt(uintptr_t at, float& out) {
+    __try {
+        out = *reinterpret_cast<float*>(at);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void ConfirmPrompt(uint8_t* p) {  // as the game's confirm writes it (shown off, confirmed on)
+    __try {
+        p[0] = 0;
+        p[1] = 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void OnVideoPrompt(safetyhook::Context& ctx) {
+    auto p = reinterpret_cast<uint8_t*>(ctx.r13 + 0x60);
+    float time = 0;
+    PromptState st;
+    if (!ReadFloatAt(ctx.rbx + 0x40, time) || !ReadPrompt(p, st)) return;
+    double now = timing::Seconds();
+    if (now - g_videoSeen > 1.0) {  // a new video
+        ++g_videoSerial;
+        g_videoShowLogged = g_videoUndoLogged = false;
+        g_videoShownAt = 0;
+        g_videoShown = g_videoConfirmed = false;
+        g_pressedVk = 0;
+        g_promptPress = false;
+        g_promptKeyPress = false;
+        int mode = g_videoMode.load();
+        logger::Info("CutsceneSkip: story video playing (the game's own skip prompt){}; the game's input: {}, button "
+                     "platform {}",
+                     mode == 2   ? ": test: DS2Fix's keys off (the game's own)"
+                     : mode == 1 ? ": test: DS2Fix's video keys off"
+                                 : ": Space / a left click skip, other keys and Esc show the prompt, Enter confirms",
+                     InputUser(), input::GameButtonPlatform());
+    }
+    g_videoSeen = now;
+    g_videoTime = time;
+    bool dry = g_videoDry.load();
+    bool keys = g_videoMode.load() == 0 && cutscenelogic::VideoKeys(g_enabled, g_showPrompt, true, true);
+    const char* reason = nullptr;
+    bool gameConfirm = st.confirmed;  // the game's routine confirmed it just now (nothing else sets it)
+    if (gameConfirm) {
+        bool counts = !keys || cutscenelogic::GameConfirmCounts(input::PadUsedLast());
+        if (!counts) {
+            UndoConfirm(p);  // shown again, the next Enter confirms
+            st.shown = true;
+            st.confirmed = false;
+            if (!g_videoUndoLogged) {
+                g_videoUndoLogged = true;
+                logger::Info("CutsceneSkip: story video: the game's skip prompt confirm from a key undone at {:.1f} s "
+                             "(Enter confirms it; Space and a left click skip at once)",
+                             time);
+            }
+        } else {
+            reason = keys ? "the game's prompt, from a controller" : "the game's prompt";
+        }
+    }
+    if (keys) {
+        g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
+        g_videoUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
+        if (!st.shown) g_videoShownAt = 0;
+        else if (g_videoShownAt <= 0) g_videoShownAt = now;
+        int vk = g_pressedVk.load();
+        if (!reason && vk && time >= cutscenelogic::kMinKeyTime) {
+            g_pressedVk = 0;
+            reason = vk == VK_LBUTTON ? "click" : "Space";
+        }
+        bool keyPress = g_promptKeyPress.exchange(false);
+        bool press = g_promptPress.exchange(false);
+        if (!reason && keyPress && cutscenelogic::PromptConfirms(st.shown, now - g_videoShownAt, true))
+            reason = "Enter on the skip prompt";
+        if (!reason && press && cutscenelogic::PromptShows(st.shown, time, st.delay)) {
+            bool ok = ShowPrompt(p, time);
+            st.shown = true;
+            if (!g_videoShowLogged) {
+                g_videoShowLogged = true;
+                logger::Info("CutsceneSkip: story video prompt shown by DS2Fix at {:.1f} s (a key press){}", time,
+                             ok ? "" : ": write FAILED");
+            }
+        }
+    }
+    if (reason) {
+        if (dry) {
+            ClearPrompt(p);
+            st.shown = st.confirmed = false;
+            logger::Info("CutsceneSkip: test: story video WOULD BE SKIPPED at {:.1f} s ({}); kept playing", time, reason);
+        } else {
+            ConfirmPrompt(p);  // the player finishes the video next (the game's skip)
+            st.shown = false;
+            st.confirmed = true;
+            GuardAfterSkip();
+            logger::Info("CutsceneSkip: story video skipped at {:.1f} s ({})", time, reason);
+        }
+        ++g_videoSkips;
+        g_videoLastSkip = reason;
+    }
+    if (g_videoHide.exchange(false) && !st.confirmed) {
+        ClearPrompt(p);
+        st.shown = false;
+    }
+    if (st.shown != g_videoShown || st.confirmed != g_videoConfirmed)
+        logger::Info("CutsceneSkip: story video prompt {}{} at {:.1f} s (controller used last: {})",
+                     st.shown ? "shown" : "hidden", st.confirmed ? ", confirmed" : "", time, input::PadUsedLast());
+    g_videoShown = st.shown;
+    g_videoConfirmed = st.confirmed;
+}
+
 bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
     if (inst == g_simInst && !g_fastForward) {  // probe: held at its end as if stuck; the game's update isn't run
         auto s = Inspect(inst);
@@ -1213,7 +1376,7 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
 // Window thread, every raw keyboard event before the game sees it.
 void OnKey(RAWKEYBOARD& k) {
     int vk = k.VKey;
-    if (vk <= 0 || vk >= 0xFF) return;
+    if (vk <= 0 || vk >= 0xFF || Vanilla()) return;
     bool up = (k.Flags & RI_KEY_BREAK) != 0;
     // Presses for the game's skip prompt (any other key, as in the game's own check): a key's first press only, not
     // its auto-repeat, and not a key still held from before the scene.
@@ -1232,9 +1395,11 @@ void OnKey(RAWKEYBOARD& k) {
     if (!up && g_enabled && !input::Blocked()) {
         int64_t now = static_cast<int64_t>(timing::Ms());
         bool scene = now < g_sceneUntilMs.load();
-        // Esc never skips nor counts for the prompt: it reaches the game, which pauses.
+        // Esc never skips nor counts for the prompt: it reaches the game, which pauses. In a story video (played
+        // during the level's load: no pause menu) it shows the prompt.
+        bool video = now < g_videoUntilMs.load();
         bool atOnce = cutscenelogic::SkipsAtOnce(vk, g_showPrompt.load()) || (vk == g_key.load() && vk != VK_ESCAPE);
-        if (scene && fresh && !atOnce && cutscenelogic::ShowsPrompt(vk)) {
+        if (scene && fresh && !atOnce && cutscenelogic::ShowsPromptIn(vk, video)) {
             g_promptPress = true;
             if (cutscenelogic::IsPromptKey(vk)) g_promptKeyPress = true;
         }
@@ -1270,6 +1435,7 @@ void OnKey(RAWKEYBOARD& k) {
 std::atomic<bool> g_clickUp{false};  // the release of a click kept from the game is kept too
 
 void OnMouse(RAWMOUSE& m) {
+    if (Vanilla()) return;
     USHORT f = m.usButtonFlags;
     bool down = (f & RI_MOUSE_LEFT_BUTTON_DOWN) != 0, up = (f & RI_MOUSE_LEFT_BUTTON_UP) != 0;
     if (up && !down && g_clickUp.exchange(false)) {
@@ -1286,7 +1452,7 @@ void OnMouse(RAWMOUSE& m) {
 // Pad filter (every XInputGetState the game makes): Start, as Esc above. A release kept from the game is reported as
 // still held until it is settled.
 void OnPad(DWORD user, WORD& buttons) {
-    if (user >= 4 || !g_endGuardOn.load()) return;
+    if (user >= 4 || !g_endGuardOn.load() || Vanilla()) return;
     bool held = (buttons & XINPUT_GAMEPAD_START) != 0;
     double now = timing::Seconds();
     bool scene = g_sceneOn.load();
@@ -1489,7 +1655,7 @@ void __fastcall StopDetour(uint8_t* inst) {
 
 // Director's Skippable test: rax = director desc. Enters the game's skip-prompt block for eligible scenes.
 void OnSkippableTest(safetyhook::Context& ctx) {
-    if (g_fastForward) return;
+    if (g_fastForward || Vanilla()) return;
     if (!cutscenelogic::GamePromptAllowed(g_enabled, g_showPrompt)) {
         // Skip in-game scenes off, or the prompt hidden: no prompt in any in-game scene, the game's Skippable ones
         // included (their block is jumped over as for a scene without the flag; with skipping on, DS2Fix skips them
@@ -1774,6 +1940,28 @@ unsigned EndGuardKept() { return g_endKept.load(); }
 
 unsigned ClickPictures() { return g_clickPictures.load(); }
 
+void SetVideoTestMode(int mode) {
+    if (g_videoMode.exchange(mode) != mode)
+        logger::Info("CutsceneSkip: test: story video keys {}", mode == 0 ? "DS2Fix's" : mode == 1 ? "as before (off)"
+                                                                                     : "the game's own (DS2Fix's scene input off)");
+}
+int VideoTestMode() { return g_videoMode.load(); }
+
+void SetVideoDryRun(bool on) { g_videoDry = on; }
+void HideVideoPrompt() { g_videoHide = true; }
+
+Video VideoNow() {
+    Video v;
+    v.active = g_videoSerial && timing::Seconds() - g_videoSeen < 0.5;
+    v.time = g_videoTime;
+    v.shown = g_videoShown;
+    v.confirmed = g_videoConfirmed;
+    v.serial = g_videoSerial;
+    v.skips = g_videoSkips;
+    v.lastSkip = g_videoLastSkip;
+    return v;
+}
+
 
 
 void SetTestLateSkip(bool on) {
@@ -1841,6 +2029,14 @@ void Install() {
         uintptr_t je = g_skippableTo - patches::kCineSkippable.skipOffset + patches::kCineSkippableJe;
         if (*reinterpret_cast<const uint8_t*>(je) == 0x74)
             g_skippablePast = je + 2 + *reinterpret_cast<const int8_t*>(je + 1);
+        // The prompt routine's call (7 bytes in) and, in it, its load of the input manager (`mov rsi, [rip+X]`), for
+        // the log line of a story video (which device the game's prompt reads).
+        uintptr_t call = g_skippableTo + 7;
+        if (*reinterpret_cast<const uint8_t*>(call) == 0xE8) {
+            uintptr_t at = memory::RelTarget(call, 1, 5) + 0xDA;
+            auto b = reinterpret_cast<const uint8_t*>(at);
+            if (b[0] == 0x48 && b[1] == 0x8B && b[2] == 0x35) g_inputMgrSlot = memory::RelTarget(at, 3, 7);
+        }
     }
     if (!trig) {
         logger::Write("CutsceneSkip: NOT installed (trigger hook missing)");
@@ -1848,6 +2044,8 @@ void Install() {
         return;
     }
     Mid(g_playedHook, patches::kCinePlayed, OnPlayed);
+    if (!Mid(g_videoHook, patches::kVideoPrompt, OnVideoPrompt))
+        logger::Write("CutsceneSkip: story video keys NOT installed (the video player's prompt not found)");
     if (!Mid(g_pictureHook, patches::kUiCancelPicture, OnCancelPicture))
         logger::Write("CutsceneSkip: UI picture hook missing; the skip prompt keeps the game's key picture");
     input::AddKeyFilter(&OnKey);

@@ -126,6 +126,19 @@ inline bool PromptShowsClick(bool on, const char* imageFile) { return on && IsHu
 inline bool HandlesGameSkippable(bool enabled, bool showPrompt, bool skippable) {
     return enabled && !showPrompt && skippable;
 }
+// Story videos (the new game / NG+ opening video, ~2 min, window ui_core/videosubtitles): not a scene but the video
+// player of the level's load (0x1401EB7D4, patches::kVideoPrompt). Its skip prompt is the scenes' prompt routine
+// (0x14030AF0C), whose key check looks only at the active controller once the game's active user is a pad (input
+// manager +0x38 user, +0x3D pad mode; a pad connected at startup): then no key or click shows or confirms it (game test
+// 2026-12-12: Esc, W, Enter, Space, a click did nothing; pad A showed "Skip", pad B skipped); with the keyboard as the
+// user, any key held a frame confirms it. With skipping on and the prompt shown, DS2Fix runs the keyboard and mouse
+// there as in its scenes: Space and a left click skip at once, any other fresh key shows the prompt, Enter confirms
+// it; the game's own confirm counts only from a controller. The game opens no pause menu during the load (Esc did
+// nothing), so there Esc shows the prompt too (it never confirms it).
+inline bool VideoKeys(bool enabled, bool showPrompt, bool skippable, bool videoPlaying) {
+    return enabled && showPrompt && skippable && videoPlaying;
+}
+inline bool ShowsPromptIn(int vk, bool video) { return vk != kEsc || video; }
 // The game's confirm sets "confirmed" and clears "shown" in one write (word 0x100 at +0x30), which also stops it
 // drawing the prompt. Undoing it puts the prompt back up (it was up: the game only confirms a shown prompt), with its
 // shown-at time kept, so it stays drawn and the next fresh Enter confirms it (Enter opening the prompt: its own press,

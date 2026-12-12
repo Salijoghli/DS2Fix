@@ -1091,12 +1091,14 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "railoffset") camera::SetRailNoOffset(on);
         else if (name == "tpslash") tpslash::SetEnabled(on);
         else if (name == "endguard") cutsceneskip::SetEndGuard(on);
+        else if (name == "videokeys") cutsceneskip::SetVideoTestMode(on ? 0 : 1);
+        else if (name == "cutvanilla") cutsceneskip::SetVideoTestMode(on ? 2 : 0);
         else if (name == "sacwarn") sacrifice::SetWarnLegendary(on);
         else if (name == "possframe") possessedframe::SetEnabled(on);
         else if (name == "headroom") dollrotate::SetHeadroom(on);
         else if (name == "jumphold") camera::SetJumpHold(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump, railoffset, tpslash, endguard, sacwarn, possframe, headroom or jumphold");
+                         "dust, liftride, liftjump, railoffset, tpslash, endguard, videokeys, cutvanilla, sacwarn, possframe, headroom or jumphold");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down

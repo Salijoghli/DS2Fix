@@ -217,6 +217,29 @@ TEST_CASE("CutsceneSkip: the two options: skip in-game scenes, show skip prompt"
     CHECK_FALSE(HandlesGameSkippable(true, false, false));  // not Skippable: DS2Fix's own fast-forward
 }
 
+TEST_CASE("story videos: DS2Fix's keys with the game's prompt") {
+    CHECK(VideoKeys(true, true, true, true));          // a video playing in a Skippable scene, prompt shown
+    CHECK_FALSE(VideoKeys(true, true, true, false));   // a Skippable cutscene without a video: the game's own prompt
+    CHECK_FALSE(VideoKeys(true, true, false, true));   // not Skippable (DS2Fix's own scenes have their own path)
+    CHECK_FALSE(VideoKeys(false, true, true, true));   // skipping off: no prompt at all
+    CHECK_FALSE(VideoKeys(true, false, true, true));   // prompt hidden: HandlesGameSkippable (keys skip at once)
+    CHECK(HandlesGameSkippable(true, false, true));    // ... which covers videos then
+    // Esc shows the prompt only in a video (no pause menu during the load), never skips anywhere.
+    CHECK(ShowsPromptIn(kEsc, true));
+    CHECK_FALSE(ShowsPromptIn(kEsc, false));
+    for (int vk : {0x57, 0x41, kEnter}) {
+        CHECK(ShowsPromptIn(vk, true));
+        CHECK(ShowsPromptIn(vk, false));
+    }
+    for (bool show : {true, false}) CHECK_FALSE(SkipsAtOnce(kEsc, show));
+    CHECK(SkipsAtOnce(kSpace, true));                 // Space skips a video at once
+    CHECK_FALSE(SkipsAtOnce(kEnter, true));           // Enter confirms the prompt
+    CHECK_FALSE(PromptConfirms(true, 0.1, true));     // not the press that showed it
+    CHECK(PromptConfirms(true, 0.5, true));
+    CHECK_FALSE(GameConfirmCounts(false));            // the game's confirm from a held key is undone
+    CHECK(GameConfirmCounts(true));                   // a controller's B stays the game's
+}
+
 TEST_CASE("CutsceneSkip: Esc pauses in every scene: it never skips, shows or confirms the prompt") {
     for (bool show : {true, false}) CHECK_FALSE(SkipsAtOnce(kEsc, show));
     CHECK_FALSE(IsPromptKey(kEsc));
