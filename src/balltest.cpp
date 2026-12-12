@@ -29,6 +29,7 @@ double g_played = 0, g_last = 0, g_t = 0;
 void* g_ball = nullptr;
 int g_resets0 = 0;
 std::string g_want;          // ball=<part of its name>: only that ball
+std::string g_next;          // ball=a,b,...: the balls still to check after this one (one launch, one goto each)
 double g_quiet = 0;          // gameplay seconds with the dev toolkit idle (its DS2Fix_devtest travel done)
 std::string g_skipped;       // balls passed over (logged once each)
 float g_before[3] = {}, g_drop[3] = {};
@@ -39,6 +40,16 @@ void Finish(const char* verdict, const std::string& why) {
     rb::SetTestStuckDelay(-1);
     logger::Info("BallTest: RESULT {} {}", verdict, why);
     g_step = Step::Done;
+    if (g_next.empty()) return;
+    // The next ball of the list: wait again (a dev goto to its room comes from the session, DS2Fix_devcmd).
+    size_t c = g_next.find(',');
+    g_want = g_next.substr(0, c);
+    g_next = c == std::string::npos ? "" : g_next.substr(c + 1);
+    g_step = Step::Wait;
+    g_ball = nullptr;
+    g_played = g_quiet = g_t = 0;
+    g_skipped.clear();
+    logger::Info("BallTest: next ball {} (waits up to {:.0f} s)", g_want, g_wait);
 }
 
 float Dist(const float a[3], const float b[3]) {
@@ -187,6 +198,10 @@ void Install(const std::wstring& gameDir) {
     }
     if (const char* s = std::strstr(buf, "stuck=")) g_stuck = std::atoi(s + 6) != 0;
     if (const char* s = std::strstr(buf, "ball=")) g_want.assign(s + 5, std::strcspn(s + 5, " ;\r\n"));
+    if (size_t c = g_want.find(','); c != std::string::npos) {
+        g_next = g_want.substr(c + 1);
+        g_want.resize(c);
+    }
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("BallTest: probe on ({}; ball {}; after the dev toolkit's travel, waits up to {:.0f} s for a covered "
                  "ball not on its plate, then {:.0f} s)",

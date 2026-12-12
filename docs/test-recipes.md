@@ -708,7 +708,9 @@ Death (a slope) the probe FAILs with "no put-back within 40 s": then use `goto=D
 `goto=DLC2_Rm02` with `ball=rolleyball` (the main quest's ball; `rolleyball` also matches `rolleyball_02`, which
 updates only in Rm06) instead. Session 2026-12-02 (no goto, the save's own DLC2_Rm06): rolleyball_02 sat on its spot
 and read back there right after the probe's move (`RESULT FAIL no put-back`): the move didn't hold, which now ends in
-SKIP; a save before that room's puzzle is needed for it. A world name hash line `Rolleyball: a ball named ... in
+SKIP; a save before that room's puzzle is needed for it. Both in one launch: `ball=DLC2_SD_Rm05,DLC2_Rm09` (devtest `goto=DLC2_SD_R05`), then after the first RESULT
+`dev.py "goto=DLC2_Rm09"`. Session 2026-12-12 (the NG+ save): both moves did not hold (SKIP), so neither switch is
+proven yet. A world name hash line `Rolleyball: a ball named ... in
 another world` means the DLC world check didn't recognise the world: the DLC rules are then off (report it).
 
 ## Foundry third heartstone (foundrytest)
@@ -809,7 +811,8 @@ Z4_LD_04 from `Z4_LD_04_LilithNPC_Spawn` only while the story has her there: `De
 or before her; then use a save right before her scene and play it, with only the gearswaptest flag). Save needs: Lilith
 still in Z4_LD_04, i.e. before she swaps the Voidwalker for the Phasewalker. The test save (session
 2026-12-02: `executeEvent(LilithNPC, onLilithAddPhasewalker) -> false`) is past her: SKIP this check unless a save
-is given from before that scene; don't try other places. Expected:
+is given from before that scene; don't try other places. The NG+ save (2026-12-12) is before her: `no object
+LilithNPC in z4_world`. The probe's `wait` runs from launch (the NG+ intro took 139 s): use `wait=600` there. Expected:
 `ScriptFixTest: gear now: Redemption (equipped), ..., Voidwalker / Phasewalker (equipped) [active]`, `GearScroll: gear
 swap by a script: Voidwalker / Phasewalker item ... left the inventory, new item ... came in its place; refreshing it as
 a load does after 1 s of gameplay`, `GearScroll: gear refresh after the swap (Voidwalker / Phasewalker): unequip +
