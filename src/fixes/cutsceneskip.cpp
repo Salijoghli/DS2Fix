@@ -88,7 +88,8 @@
 // plays has the game's skip prompt (same routine, state at player +0x60), which reads no keyboard once a pad is the
 // game's active user. Right after that routine DS2Fix decides for keyboard and mouse: Space / a left click skip
 // (confirmed set, the game's own finish), Esc and other keys show the prompt, Enter confirms it, the game's confirm
-// counts only from a controller. Logged "CutsceneSkip: story video ...". Probe: DS2Fix_videokeystest.
+// counts only from a controller. Off by default until confirmed (F2 Dev > Testing "Videos: keyboard / mouse skip the
+// story video"). Logged "CutsceneSkip: story video ...". Probe: DS2Fix_videokeystest.
 //
 // Scenes stuck at their end (vanilla #19, "the Guardian scene never ends": after the Heart of the Mountain boss the
 // objective stayed and the way on stayed shut): a main scene's instance runs until its director passes its length,
@@ -285,9 +286,10 @@ std::atomic<bool> g_keyHeld[256] = {};   // keys down (window thread): a press i
 std::atomic<bool> g_swallowUp[256] = {};  // swallowed presses whose release (and auto-repeat) is swallowed too
 
 // ---- story videos (cutscenelogic::VideoKeys): the game's Skippable scenes while a Bink video plays
-// Test only (dev sw=videokeys / sw=cutvanilla, videokeystest): 0 = DS2Fix's keys in videos, 1 = as before them (the
-// game's prompt check alone), 2 = none of DS2Fix's scene input or prompt handling at all (the game's own behaviour).
-std::atomic<int> g_videoMode{0};
+// 0 = DS2Fix's keys in videos, 1 = as before them (the game's prompt check alone; the default until confirmed: F2 Dev >
+// Testing "Videos: keyboard / mouse skip the story video", dev sw=videokeys), 2 = test only (sw=cutvanilla,
+// videokeystest): none of DS2Fix's scene input or prompt handling at all (the game's own behaviour).
+std::atomic<int> g_videoMode{1};
 std::atomic<int64_t> g_videoUntilMs{0};  // a story video with DS2Fix's keys updated lately (game thread)
 float g_videoTime = 0;
 double g_videoSeen = 0, g_videoShownAt = 0;
@@ -1120,8 +1122,9 @@ void OnVideoPrompt(safetyhook::Context& ctx) {
     if (keys) {
         g_sceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
         g_videoUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
+        // Up since: from the update it was first seen up after being down (DS2Fix's hide below, the game's own 5 s).
         if (!st.shown) g_videoShownAt = 0;
-        else if (g_videoShownAt <= 0) g_videoShownAt = now;
+        else if (!g_videoShown || g_videoShownAt <= 0) g_videoShownAt = now;
         int vk = g_pressedVk.load();
         if (!reason && vk && time >= cutscenelogic::kMinKeyTime) {
             g_pressedVk = 0;

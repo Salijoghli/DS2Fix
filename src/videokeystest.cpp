@@ -107,9 +107,11 @@ const char* Expect(const Key& k) {
     return nullptr;
 }
 
+int g_modeBefore = 1;  // the video keys switch at launch, put back at the end
+
 void Finish(const char* why) {
     g_step = Step::Done;
-    cs::SetVideoTestMode(0);
+    cs::SetVideoTestMode(g_modeBefore);
     cs::SetVideoDryRun(false);
     logger::Info("VideoKeysTest: RESULT {} {} of {} DS2Fix-mode key check(s) failed{}",
                  g_checks == 0 ? "SKIP" : g_fails ? "FAIL" : "PASS", g_fails, g_checks, why);
@@ -117,9 +119,10 @@ void Finish(const char* why) {
 
 void SetPhase() {
     const auto& m = Cur().mode;
-    cs::SetVideoTestMode(ModeNum(m == "real" ? "on" : m));
-    cs::SetVideoDryRun(m != "real");
-    logger::Info("VideoKeysTest: phase {} ({}{})", g_round + 1, m, m == "real" ? ": skips for real" : ", dry run");
+    bool real = m == "real" || m == "gamereal";
+    cs::SetVideoTestMode(m == "gamereal" ? 2 : ModeNum(m == "real" ? "on" : m));
+    cs::SetVideoDryRun(!real);
+    logger::Info("VideoKeysTest: phase {} ({}{})", g_round + 1, m, real ? ": skips for real" : ", dry run");
 }
 
 void NextKey(double now) {
@@ -182,7 +185,7 @@ void OnTick() {
     case Step::Watch: {
         if (v.shown) g_sawShown = true;
         if (PauseMenuUp()) g_sawPaused = true;
-        if (now - g_t < kHold + kWatch) return;
+        if (now - g_t < kHold + kWatch && Playing()) return;  // a video that ended: at once (close tests)
         const Key& k = Cur().keys[g_key];
         bool ended = !Playing();
         bool skipped = ended || v.skips != g_skipsBefore;
@@ -271,6 +274,7 @@ void Install(const std::wstring& gameDir) {
     if (g_rounds.empty()) return;
     for (auto& r : g_rounds)
         if (r.keys.empty()) return;
+    g_modeBefore = cs::VideoTestMode();
     SetPhase();
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("VideoKeysTest: probe on ({} phase(s)): {}", g_rounds.size(), spec);

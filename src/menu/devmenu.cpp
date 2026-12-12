@@ -259,6 +259,12 @@ void Testing() {
     if (ImGui::Checkbox("Captions: log sound event names", &captionLog)) fixes::captions::SetLogEvents(captionLog);
     ImGui::SameLine();
     ImGui::TextDisabled("every sound event name once in DS2Fix.log (Captions: event ...), to add captions (captionlogic.h)");
+    bool videoKeys = fixes::cutsceneskip::VideoTestMode() == 0;
+    if (ImGui::Checkbox("Videos: keyboard / mouse skip the story video", &videoKeys))
+        fixes::cutsceneskip::SetVideoTestMode(videoKeys ? 0 : 1);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: in the new game / NG+ opening video Space / click skip, Esc / other keys show the prompt, Enter "
+                        "confirms (also with a controller connected); off: the game's");
     bool transFix = fixes::transition::Enabled();
     if (ImGui::Checkbox("Menus: hold the transition call", &transFix)) fixes::transition::SetEnabled(transFix);
     ImGui::SameLine();

@@ -1092,7 +1092,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "tpslash") tpslash::SetEnabled(on);
         else if (name == "endguard") cutsceneskip::SetEndGuard(on);
         else if (name == "videokeys") cutsceneskip::SetVideoTestMode(on ? 0 : 1);
-        else if (name == "cutvanilla") cutsceneskip::SetVideoTestMode(on ? 2 : 0);
+        else if (name == "cutvanilla") cutsceneskip::SetVideoTestMode(on ? 2 : 1);
         else if (name == "sacwarn") sacrifice::SetWarnLegendary(on);
         else if (name == "possframe") possessedframe::SetEnabled(on);
         else if (name == "headroom") dollrotate::SetHeadroom(on);

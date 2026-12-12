@@ -288,16 +288,21 @@ Built for v0.6.1 (CHANGELOG.md):
   end): PASS. Pad Start off: pause menu; on: none (`controller 0 Start released after the scene ... kept`); a fresh
   Start after it: pause menu. Esc the same (off pause, on kept, fresh Esc pauses). Space still skips (2.0 of 8.0 s).
   One pad A press only shows the prompt (as designed: a second press confirms). The switch can go.
-- [x] **NG+ / new game story video: keyboard and mouse** (work/videokeys, 2026-12-12; game test PASS, no switch): the video
-  is the level load's video player, not a scene; its prompt read only the pad once a pad is the game's active user
-  (padtest's virtual pad, a real one connected at startup). DS2Fix now: Space / click skip, Esc / other keys show the
-  prompt, Enter confirms, pad A / B as before. The game can't pause during it (Esc did nothing in the original).
-  Untested: a keyboard-only start (no pad at launch: the game's own any-key check runs, DS2Fix's on top).
-- [ ] **Hang on close right after skipping the story video** (videokeys launch B, 2026-12-12): WM_CLOSE 2 s after the
-  skip (first scene Z0_Rm00_Cutscene_1a, level just loaded): main thread in a shutdown loop (0x1409EB6C8: `while
-  (busy) Sleep(100)`, called from 0x1401324E4), no frame for 5 min, killed; hang dump kept with the session.
-  A pad B skip then a close 2 min later was clean (jumpcam2). Find what stays busy; check a close right after the
-  game's own pad skip (vanilla?).
+- [ ] **NG+ / new game story video: keyboard and mouse** (work/videokeys, 2026-12-12; F2 Dev > Testing "Videos: keyboard /
+  mouse skip the story video", OFF): the video is the level load's video player, not a scene; its prompt reads only
+  the pad once a pad is the game's active user (a pad connected at startup). On: Space / click skip, Esc / other keys
+  show the prompt, Enter confirms, pad A / B as the game. The game can't pause during it (Esc did nothing).
+  Game tests (videokeystest): with a pad PASS 11/11; keyboard only 8/9: a fresh Enter right after the probe took the
+  prompt down confirmed it (the game had put it up again the next frame and the "up since" time was old; fixed since,
+  not re-run). Keyboard only, the game's own check saw no test key (Esc, W, Enter, Space), only a click (showed the
+  prompt): test input may not reach the game's keyboard device there; a real keyboard is unchecked. To do: re-run
+  `phases=on:esc,~esc,w,~enter,enter,~w,space,click;real:space` without padtest, then the user's feel; then drop the
+  switch (default on).
+- [ ] **Hang on close right after a story video skip** (game behaviour, 2026-12-12 videokeys2): WM_CLOSE within ~0.5 s
+  of the skip hangs the game in its shutdown, with the game's own pad B skip (DS2Fix's keys off) as with DS2Fix's
+  Space skip: main thread in `while (game+0x38 object busy) Sleep(100)` (0x1409EB6C8, called from 0x1401324E4; game
+  singleton 0x141FF3210), no frame for minutes. A close 2 min after the skip is clean. Not tried without DS2Fix at
+  all. Look at what that object waits for (post-load streaming?) and whether DS2Fix can let the close go on.
 - [x] **Enemy name while aiming**: enemy name / level keep the lock-on size while aiming a gun. Done 2026-12-12:
   switch removed after the on/off game test (Redemption at the Z2_MD2_Rm14 mummies; dev `sw=aimscale=0`).
 - [x] **Legendary sacrifice question**: the game's sacrifice question also before a legendary. Done 2026-12-12:

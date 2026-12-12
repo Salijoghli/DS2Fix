@@ -6,7 +6,7 @@
 // watched: the skip prompt shown, a skip, the video ended, the pause menu) with one line and a "SHOT p<n>_<mode>_<key>"
 // line per key. Modes: vanilla = the game's own (none of DS2Fix's scene input), on = DS2Fix's keys, both as a dry run
 // (a skip, the game's or DS2Fix's, is logged and the prompt taken down; the video goes on), real = DS2Fix's keys for
-// real (its skip ends the video). Before a key the prompt is taken down, except for a key written ~key (pressed while
+// real (its skip ends the video), gamereal = the game's own for real (DS2Fix's keys off). Before a key the prompt is taken down, except for a key written ~key (pressed while
 // it is up). Keys: esc, w, enter, space, click, pada, padb, padstart (pad keys need DS2Fix_padtest at launch).
 // Content: phases=<mode>:<key>,<key>...;<mode>:...   default on:esc,w,~enter;real:space
 // "VideoKeysTest: RESULT PASS|FAIL|SKIP": the on / real phases checked (Esc, W, a fresh Enter, pad A / Start show the
