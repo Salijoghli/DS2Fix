@@ -74,7 +74,7 @@
 // Enemies too, when the gear under Soul Splitter is Deathgrip. A creature in reach fills the record's type but not the
 // valid flag (the conditional's contextual pull ignores it), while the active gear's own Deathgrip (its state's enter
 // runs the same targeting pass) pulls to it: next to a large enemy (Samael's arena, 2026-12-09 report) the click
-// split instead (splitterclicklogic.h EnemyTarget). F2 Dev > Testing "Splitter: Deathgrip enemy targets win".
+// split instead (splitterclicklogic.h EnemyTarget). Always on (dev sw=enemywins=0 for comparisons).
 // Not while split: the record then holds type 3 / valid 0 (a moment after every split, cleared at the rejoin), and the
 // rejoin press went to Deathgrip whenever the other body was in view (regression launches 2026-12-11).
 //
@@ -298,8 +298,7 @@ using IsCarrying_t = bool(__fastcall*)(void* character);
 IsCarrying_t g_isCarrying = nullptr;
 std::atomic<bool> g_carryWins{true};
 std::atomic<bool> g_carrying{false};  // game thread -> probe
-// Deathgrip enemy targets win over Soul Splitter when Deathgrip is the gear under it (F2 Dev > Testing "Splitter:
-// Deathgrip enemy targets win").
+// Deathgrip enemy targets win over Soul Splitter when Deathgrip is the gear under it (always on; dev sw=enemywins=0).
 std::atomic<bool> g_enemyWins{true};
 std::atomic<unsigned> g_splitterClicksTotal{0};  // middle clicks that used Soul Splitter (probe)
 // The controller's gear button uses Soul Splitter.
@@ -1285,7 +1284,7 @@ bool MoveState(void** state, void** desc) {
 bool EnemyWins() { return g_enemyWins.load(); }
 void SetEnemyWins(bool on) {
     if (g_enemyWins.exchange(on) != on)
-        logger::Info("GearScroll: with Deathgrip under Soul Splitter, an enemy in Deathgrip's reach {} (F2 Dev > Testing)",
+        logger::Info("GearScroll: with Deathgrip under Soul Splitter, an enemy in Deathgrip's reach {} (test switch)",
                      on ? "gets the middle click (Deathgrip)" : "doesn't change the middle click (Soul Splitter)");
 }
 bool SplitStill() { return g_splitStill.load(); }
