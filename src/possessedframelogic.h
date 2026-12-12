@@ -5,10 +5,10 @@
 // updateAfterStateChange sends three child clips to the frame `rarity + 2` of the item's rarity: m_Frame
 // (ui_IconFrameMC, sprite 251: the tile's outline, one shape per frame, all cut from the same texture), m_HL (the
 // hover glow) and m_Equipped (the equipped item's border). Frames: 1 blank, 2 common, 3 enchanted, 4 rare, 5 elite,
-// 6 legendary, 7 possessed. The possessed outline (frame 7) is the same gold as the legendary one (frame 6), so DS2Fix
-// tints the m_Frame and m_Equipped clips of a tile on frame 7 with a colour transform (multipliers) that turns that
-// gold into the possessed red of the names (itemhelplogic::PossessedNameColour), and takes it off again when the
-// tile shows another item. The hover glow already has its own orange-red for possessed (HighLightMC frame 7).
+// 6 legendary, 7 possessed. The possessed outline (frame 7) is a pale grey-green, so DS2Fix tints the m_Frame clip
+// of a tile on frame 7 with a colour transform (multipliers) that turns it into the possessed red of the names
+// (itemhelplogic::PossessedNameColour), and m_Equipped (the equipped border, orange for possessed) into the same red,
+// and takes both off again when the tile shows another item. The hover glow already has its own orange-red for possessed (HighLightMC frame 7).
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -35,14 +35,28 @@ inline Rgb ParseHex(const std::string& s) {
             static_cast<double>(v & 0xFF)};
 }
 
-// The frame texture's gold, the median of the outline pixels of the possessed and legendary tiles in the inventory
-// grid (a screenshot of the game's own grid at 1080p, 2026-12-12; both frames are the same colour).
-constexpr Rgb kFrameGold{172, 134, 31};
-// Multipliers are capped: a channel the texture hardly has (blue) would otherwise blow its noise up.
+// A colour transform as Scaleform applies it: out = clamp(in * mult + off) per channel.
+struct Ct {
+    Rgb mult{1, 1, 1};
+    Rgb off{0, 0, 0};
+};
+inline Rgb Apply(Rgb c, const Ct& t) {
+    auto a = [](double v, double k, double o) {
+        double x = v * k + o;
+        return x < 0 ? 0.0 : x > 255 ? 255.0 : x;
+    };
+    return {a(c.r, t.mult.r, t.off.r), a(c.g, t.mult.g, t.off.g), a(c.b, t.mult.b, t.off.b)};
+}
+
+// m_Frame's possessed art (frame 7, shape 250: its own region of ui_IconFrame.dds, not the legendary one's) is a pale
+// grey-green, not the legendary gold: median of the outline pixels with no transform (in-game grid, 2560x1440,
+// 2026-12-12). Multipliers made for gold (1.48/0.47/2.03) turned it pink; from this colour they give the names' red.
+constexpr Rgb kPossessedArt{175, 167, 131};
+// Multipliers are capped: a channel the texture hardly has would otherwise blow its noise up.
 constexpr double kMaxMultiplier = 4.0;
 
 // The colour transform multipliers that turn `base` into `target` (per channel target / base, 0..kMaxMultiplier; a
-// channel with no base keeps 1). Offsets stay 0, so the texture's shading stays.
+// channel with no base keeps 1).
 inline Rgb Multipliers(Rgb target, Rgb base) {
     auto m = [](double t, double b) {
         if (b <= 0) return 1.0;
@@ -52,14 +66,16 @@ inline Rgb Multipliers(Rgb target, Rgb base) {
     return {m(target.r, base.r), m(target.g, base.g), m(target.b, base.b)};
 }
 
-// A colour after a multiplier-only colour transform (as the renderer does it: clamped to 0..255).
-inline Rgb Apply(Rgb c, Rgb mult) {
-    auto a = [](double v, double k) {
-        double x = v * k;
-        return x < 0 ? 0.0 : x > 255 ? 255.0 : x;
-    };
-    return {a(c.r, mult.r), a(c.g, mult.g), a(c.b, mult.b)};
+// m_Frame's transform on a possessed tile: the art's colour -> the names' red, multipliers only (shading stays).
+inline Ct FrameCt(Rgb target) { return {Multipliers(target, kPossessedArt), {0, 0, 0}}; }
+
+// m_Equipped (sprite 244) draws its border flat: its child is placed with multipliers 0 and offsets (possessed
+// 255, 102, 0). A transform on m_Equipped works on that colour, so multipliers 1/0/0 and offsets for green and blue
+// give exactly the target (red channel: 255 stays 255).
+inline Ct EquippedCt(Rgb target) {
+    return {{target.r / 255.0, 0, 0}, {0, target.g, target.b}};
 }
+constexpr Rgb kEquippedPossessed{255, 102, 0};
 
 // A tile's tint as DS2Fix knows it: not known yet (a movie found again after a window switch may still have tinted
 // clips), plain (no transform from DS2Fix) or red.

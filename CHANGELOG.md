@@ -15,7 +15,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### New
 - **Possessed weapons' frames in red**: in the inventory grid (and its overview of equipped items), the possessed
   weapon's sacrifice list and the merchant lists, a possessed weapon's tile frame (and its equipped border) is now
-  the same red as its name, no longer the gold of legendaries. F2 Testing switch "Inventory: possessed frames in
+  the same red as its name (no pink), instead of the game's pale frame. F2 Testing switch "Inventory: possessed frames in
   red", on.
 - **Game version notice**: on a game version DS2Fix isn't made for (such as Steam's publicbeta branch), Mod Settings >
   General starts with a **Game version** row that says which features are off and how to get the right version back
