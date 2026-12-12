@@ -35,6 +35,12 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   quick taps 0 of 3 -> 3 of 3 runs. Check in game at a low cap (`[FrameLimiter] MaxFps` 20-30): quick taps of jump /
   Death Grip register, a Death Grip chain works with quick presses, nothing feels held longer, menus and typing as
   before. F2: "Input: keep short presses".
+- [ ] **High-FPS white overlay after a menu (#17)** (2026-12-12, branch work/loadfreeze): cause candidate found
+  statically (MenuTransitionOut defines its start call in root frame 2; a call in the first 1/30 s is lost, the
+  wipe's white first frame stays); not reproduced here at up to ~400 FPS (70 menu closes, 7 loads). Wait for a
+  `Transition: ... function MISSING` or `still up after 5 s` line in a player's log before turning the F2 switch
+  "Menus: hold the transition call" on. Guess: a faster PC loads the HUD category under 33 ms.
+
 - [ ] **Faster loading screens** (2026-12-11, branch work/loadfast): zlib-ng unpacks the archives, and a load's
   frame-counted start (~110 frames before the loader unpacks) runs at 240 FPS. Measured in a test session (same
   loads, switches off / on): travel 5.27-5.55 s -> 3.26-3.38 s, other world 4.48 -> 2.65 s, Restart from checkpoint

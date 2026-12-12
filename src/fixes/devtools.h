@@ -58,6 +58,9 @@
 //   envvolume=<0|1>              the F2 Testing switch "Shadows: ambient volume around the camera" (darkening checks)
 //   possframe=<0|1>              the F2 Testing switch "Inventory: possessed frames in red" (runs in menus too)
 //   possct=<rm>,<gm>,<bm>[,<ro>,<go>,<bo>]  the possessed tile frame's colour transform, live (empty: built-in; menus too)
+//   transfix=<0|1>               the F2 Testing switch "Menus: hold the transition call" (and its counts)
+//   safecap=<fps>                test only: loading / paused frames capped at fps instead of 60 / 30 / the fast start
+//                                (0 = uncapped, -1 = back); for the high-FPS menu / loading freeze (#17)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
 // "DevTest: RESULT PASS|FAIL". `bosscases=1` adds god mode and a few bosses (Archon, Gharn, Wailing Host, Bheithir,
 // scenes skipped), each until it is registered, then travels back. `travelcases=1` adds every kind of travel (another world, a dungeon room in the same

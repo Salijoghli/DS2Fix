@@ -60,6 +60,7 @@
 #include "fixes/resolution.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
+#include "fixes/transition.h"
 #include "gfx.h"
 #include "log.h"
 #include "memory.h"
@@ -1001,6 +1002,16 @@ void Execute(void* movie, const std::string& raw) {
             p = e + 1;
         }
         return Note(possessedframe::SetDevFrameCt(v, n));
+    }
+    if (cmd == "transfix") {  // the F2 Testing switch "Menus: hold the transition call" (comparisons)
+        transition::SetEnabled(arg != "0");
+        auto c = transition::Stats();
+        return Note(std::format("transfix {} (calls {}, missing {}, held {}, stuck {})", transition::Enabled() ? "on" : "off",
+                                c.calls, c.missing, c.held, c.stuck));
+    }
+    if (cmd == "safecap") {  // test only: loading / paused cap override (fps, 0 = none, -1 = the shipped caps)
+        framelimiter::SetTestSafeCap(std::atof(arg.c_str()));
+        return Note("safecap " + arg);
     }
     if (cmd == "polejump") {  // polejump=<A><B>: the F2 Testing switches "Pole jump: ..." (e.g. 11, 10, 01, 00)
         if (arg.size() != 2) return Fail("polejump " + arg + ": needs two digits <stick away + Jump><Jump alone>");

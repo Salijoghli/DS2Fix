@@ -4215,6 +4215,40 @@ after the travel 4.91 -> 2.92 s, again in place 4.77 -> 2.88 s.
 The LoadTimes line has `| unpacking: <MB> in <s> (zlib-ng | the game's zlib)` and the phases `first read`, `first
 unpack` (the loader's first inflate) and `(start at 240 FPS)`. Both are always on (no switch or dev command any more).
 
+## Research: the high-FPS menu / loading freeze (#17, #33; 2026-12-12, work/loadfreeze)
+
+What players see (Steam threads in #17): after leaving the inventory, map or pause menu, a white textured panel covers
+~80% of the screen from the left, the game shows on the right, nothing responds; a 60-120 FPS driver cap stops it.
+
+Static cause candidate (data: scripts.obsp, the dumped SWFs in the UI movie dumps, AS2 decompiled with FFDec):
+- Closing a character / Chronicle menu swaps in `ui_core/transitionscreenOut` (travel: `transitionscreenteleportout`,
+  Vulgrim: `transitionscreenvulgrimout`), class `ui_core/transitionscreenbase`, movie `ui_core/MenuTransitionOut`.
+  Its script waits for two things: `onEnterUICategory(cat)` for its `desiredUICategory` (then it calls the movie's
+  `onDesiredUICategoryLoaded` through the flash control's `invoke`, sets `desiredUICategoryLoaded`) and the movie's
+  ANIMATIONDONE (`fscommand("uievent", "0,80085")` -> `onAnimationDone`); with both it calls `changeWindow`.
+- MenuTransitionOut.swf: 30 fps, 2 root frames. **`onDesiredUICategoryLoaded` is defined in root frame 2's actions**
+  (it plays the 15-frame wipe `m_Background`, whose last frame sends ANIMATIONDONE). The wipe's first frame (stopped)
+  is a white brush stroke. A call before the root reaches frame 2 (the first 1/30 s) finds no function and is lost:
+  no wipe, no ANIMATIONDONE, the window never changes. That is exactly the reported picture. The other transition
+  movies (MenuTransition, Menu_BG_Loading: the "in" side and loading screens) define their handlers in frame 1.
+Measured (one launch, NG+ save, 70 menu closes and 7 travels incl. another world; dev `safecap=0` + MaxFps 0 for
+loading / paused / gameplay uncapped, then 240, 500, 60): the race **never fired**. The call came 74-89 ms after
+the window at 60 FPS and 44 ms at ~400 FPS (menu at 400 FPS, the transition window itself only ~60-90 FPS: it is
+paused at its start and does the HUD category's load), always at root frame 2/2; no lost call, no stuck window, no
+HANG, all loading screens uncapped finished. So the category load is mostly wall time, not frame-counted; the margin
+over the 33 ms shrinks with the frame rate (44 ms left 11 ms at 400 FPS) and a faster CPU / disk cache would cross it.
+Unconfirmed as the players' cause until a log shows it.
+
+What's in the build: `src/fixes/transition.cpp` logs every lost call (`Transition: game calls onDesiredUICategoryLoaded
+... function MISSING`) and a transition window still up after 5 s (with the movie's root / wipe frames), so a player
+report would show it; F2 Testing "Menus: hold the transition call" (off) holds the call until the function exists (max
+1 s; `transitionlogic.h`, tests/test_transition.cpp). Flag file `DS2Fix_transtest` traces every handshake and
+transition window (`rescue=1`: calls it again on a stuck window). Dev commands `safecap=<fps>` (test only: loading /
+paused cap, 0 = none, -1 = back) and `transfix=0|1`.
+Fast start (240 FPS until the first unpack): runs only while a loading screen window is in front, before any out
+transition, and the loading screen's movie defines its handlers in frame 1; uncapped loads here never hung. No
+mechanism found that 240 FPS there could trigger.
+
 ## Research: the first frame after a loading screen (2026-12-10)
 
 What the game does in the first frames after a load, measured with the probe `DS2Fix_loadfaulttest`
@@ -4551,7 +4585,7 @@ MaxFps = 120` (or 60) is the workaround.
 
 | # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
 |---|---|---|---|---|---|
-| 17 | Freeze / white overlay after leaving a menu | Leaving inventory, map or pause menu freezes the game or leaves a white panel over 80% of the screen | wide (10+ threads); S/563661399292682471, S/492378806378859971, S/617710833111355939, S/654855914502976358, S/2995422855905115410, S/3034851135424730465, S/574931289648444257, S/590685961608877438, S/685240629822960994, S/685241970578388902, S/757304275016882937, S/677355325413733602 (2025-2026) | **fixed** (High-FPS menu/loading freeze: menus and loading screens held at 60 FPS, `framelimiter.cpp`) | |
+| 17 | Freeze / white overlay after leaving a menu | Leaving inventory, map or pause menu freezes the game or leaves a white panel over 80% of the screen | wide (10+ threads); S/563661399292682471, S/492378806378859971, S/617710833111355939, S/654855914502976358, S/2995422855905115410, S/3034851135424730465, S/574931289648444257, S/590685961608877438, S/685240629822960994, S/685241970578388902, S/757304275016882937, S/677355325413733602 (2025-2026) | **fixed** (High-FPS menu/loading freeze: menus and loading screens held at 60 FPS, `framelimiter.cpp`) | Cause candidate (static, not reproduced at up to ~400 FPS): MenuTransitionOut defines `onDesiredUICategoryLoaded` in root frame 2, a call in the movie's first 1/30 s is lost and the window stays on the wipe's white first frame. See Research: the high-FPS menu / loading freeze; logged by `transition.cpp`, F2 "Menus: hold the transition call". |
 | 18 | Can't move after opening two menus at once | Opening a second menu as the first opens leaves the first invisible and Death frozen until restart | PCGW-DE | fixed (verified in game) | The first window stays the WindowManager's active window (+0x50, gets the input) but draws nothing. `src/fixes/menustuck.cpp`: the active window is a menu (not ui_hud/hud*) with Scaleform movie controls (its UIFlashControl children, movie +0x188) of which none drew (MovieImpl::SetViewport, every visible control every frame) for 1 s while the gameplay HUD's movie did, outside loading, scenes and videos. Closed first with the window's own script onExit (what Back / Esc calls: the game's transition back to the HUD, which loads the Hud UI category again and unpauses); popWindow (0x140232DF8) only when the window has no exit or is still hidden a second later, and only back to the HUD with its movies loaded (popWindow onto a HUD whose UI category the character menu unloaded crashed the game, session 2026-12-06-2); at most 10 closes a session; logged `MenuStuck: ...` with the window names. Which menu pair causes it is still unknown: `DS2Fix_menustucktest mode=race` tries the character + Chronicle keys at gaps of 0-250 ms (test-recipes.md). F2 Dev > Testing "Hidden menu: close it". |
 | 19 | Stuck at the end of the Guardian scene | After the "weapon received" screen the scene sometimes never ends | PCGW-DE, S/1471967615855310870 (objective stays) | fixed (verified in game) | The Guardian is the Heart of the Mountain boss (construct_boss, Z1_OS_03, `boss=guardian`). Its death chain (BossLoad_VSM): Cutscene 9 (Z1_OS_03_Construct_Cinema9), then Cutscene 9.1 (Z1_Boss_Corruption_Cinematic, Z1_OS_03_Cinema_9_1_VSM); only that scene's complete output runs "Cutscene9.1 Done": control back, Z1_LD_BossDead, the reward script (RewardPlayerForDefeatingBoss: objective Z1MQ6_obj4_kill_heart_of_mountain complete, quest MQ7, the Fool tarot card, autosave). A scene that never ends leaves exactly the reported state (objective stays). Every scene ends within a frame of its length, so `cutsceneskip.cpp` now finishes a main scene that still runs after 5 s at its end with no popup or menu window up (a popup resets the wait), through the skip's normal-finish path (module gets onCinematicComplete); logged `CutsceneSkip: scene ... stuck at its end`. Not reproduced: why it hangs (a popup's close event, a track waiting) is unknown; the log line "sits at its end" names the scene in a player's log. F2 Dev > Testing "Stuck scene: finish it"; probe DS2Fix_scenestucktest. |
 | 20 | Ultrawide minimap | Minimap icons drawn outside the minimap above 16:9 ("placed off to the right") | several; S/598514698788281455, S/572669961863164758, S/4702412621944779370 | **fixed** (`src/fixes/minimap.cpp`; verified in game) | Cause: HudMinimap's init (0x1402893C8) turns MapOffset / MapRadius / RadiusOffset into pixels for a stage scaled to the window's width (k = W / 1280, centred vertically), but the hudcanvas movie that draws the minimap is shown whole and centred (scaled to the height above 16:9). The marker pass (HudMinimap draw 0x140289688, canvas +0x1C8 / +0x1CC, ring +0x1C4 / +0x1A0) is then 4/3 too large and ~250 px right at 2560x1080, twice the size at 32:9. DS2Fix gives the draw the ShowAll values; 16:9 and narrower keep the game's (unit tests; probe DS2Fix_minimaptest). |

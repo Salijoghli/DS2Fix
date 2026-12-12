@@ -13,6 +13,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Menu-close freeze diagnostics**: the log names a menu-close transition that lost its start call or stayed up
+  5 s (the high-FPS white overlay after leaving a menu). F2 Testing switch "Menus: hold the transition call", off.
 - **Possessed weapons' frames in red**: in the inventory grid (and its overview of equipped items), the possessed
   weapon's sacrifice list and the merchant lists, a possessed weapon's tile frame (and its equipped border) is now
   the same red as its name (no pink), instead of the game's pale frame. F2 Testing switch "Inventory: possessed frames in

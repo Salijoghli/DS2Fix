@@ -41,6 +41,7 @@
 #include "fixes/savebackup.h"
 #include "fixes/subtitles.h"
 #include "fixes/worldmap.h"
+#include "fixes/transition.h"
 #include "log.h"
 
 namespace menu::devmenu {
@@ -290,6 +291,10 @@ void Testing() {
     if (ImGui::Checkbox("Inventory: possessed frames in red", &possFrame)) fixes::possessedframe::SetEnabled(possFrame);
     ImGui::SameLine();
     ImGui::TextDisabled("on: possessed weapons' tile frames in the names' red (inventory, sacrifice, merchants); off: gold as legendaries");
+    bool transFix = fixes::transition::Enabled();
+    if (ImGui::Checkbox("Menus: hold the transition call", &transFix)) fixes::transition::SetEnabled(transFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: leaving a menu at high FPS can't leave the white wipe stuck on screen (#17); off: as the game");
     bool dustFix = fixes::dust::Enabled();
     if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
     ImGui::SameLine();
