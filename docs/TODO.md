@@ -297,19 +297,24 @@ Built for v0.6.1 (CHANGELOG.md):
   switch removed after the on/off game test (Redemption at the Z2_MD2_Rm14 mummies; dev `sw=aimscale=0`).
 - [x] **Legendary sacrifice question**: the game's sacrifice question also before a legendary. Done 2026-12-12:
   switch removed after sacrificetest's question checks passed (dev `sw=sacwarn=0`).
-- [ ] **Jump camera hold** (off by default, 2026-12-05: still needs work): rework, then check jumps, combos, slams and
-  landings. F2: "Jump camera: hold through jumps", "Jump camera: skip the landing shake".
-  2026-12-12 measured (`DS2Fix_jumpcamtest`, meadow, 2 rounds, off / hold / hold+shake; numbers from
-  `tools/jumpcam.py`): the game's camera doesn't move on a standing jump (0.1 units), so the hold changes nothing
-  there. Air combo: off = 13-31 units / 33-35 deg of camera travel and a 6-7 deg one-frame pitch snap at landing; hold
-  = 1.2 units, max 0.56 deg per frame, no snaps. Evade in the air (Fall - Quick): off = 3.5-8.6 deg per-frame pitch
-  steps; hold none. But every held landing leaves the view off the game's (air combo 21 deg, secondary air combo
-  15 deg, running jump 9-11 units + 5-10 deg) and the release blends it out over ~5 s ("landing release over after
-  4.8-5.1 s"): 2-6 deg / 6 units still off 3-4 s after landing. Ground roll: never held (OK). "Skip the landing
-  shake": 0 shakes skipped in 16 held landings; normal landings have no game shake (0.1 units / 0.02 deg), the
-  heavy one is excluded by design: the switch does nothing measurable. Not reached: double jump (2nd press at 0.35 s
-  gave no second jump), air slam (the save's secondary is light melee: Air Combo 1-3 only). Rework idea: a faster
-  release (catch-up within ~1 s) instead of the 4 s blend.
+- [ ] **Jump camera hold** (off by default, 2026-12-05: still needs work): the user judges the feel. F2: "Jump camera:
+  hold through jumps". 2026-12-12 rework: the landing release catches up with the game's camera within about a second
+  (critically damped ease; the game's own settle toward the held view is taken out instead of shown; pitch at most
+  45 deg/s) instead of the 4 s blend; "skip the landing shake" removed (normal landings have no game shake).
+  Measured after it (`DS2Fix_jumpcamtest`, meadow + RN06c ledge, off / hold, driven with the virtual pad; numbers from
+  `tools/jumpcam.py --table`): running jump hold: landing offset 11.4 units / 4.3 deg, caught up (within 2 units /
+  1 deg) after 0.58 s, largest step after landing 0.08 deg / 0.6 units; air combo: 11 deg off, caught up 0.83 s, step
+  0.12 deg; real air slam (hell maul, Heavy - Air Slam Start / Fall / Strike): 47 units / 16 deg off, caught up 0.90 s,
+  step 0.45 deg / 1.3 units; air evade: 14 deg off, caught up 0.79 s, step 0.31 deg. In the air the hold stays still
+  (0.00 deg steps; one 1.1 deg framing turn in an air evade, KeepInFrame) where the game snaps 4-8 deg per frame (off:
+  air combo 7.3 deg at landing, slam 5.0 deg, air evade 7.7 deg). Standing jump: no change (the game's camera doesn't
+  move); ground roll: never held; double jump: none on foot (second presses do nothing, as documented). Not measured
+  with the hold: the ledge walk-off (Z2_OS_RN06c 6592,-3100,-1900 facing +y: the off run fell 660 units into a "Land -
+  Heavy", the three later runs didn't move Death off the platform) and run / air combo in round 1 (input lost, see
+  below). Probe: in a launch with DS2Fix_padtest the probe's keyboard / mouse input doesn't reach the game (pad mode),
+  so the camera alignment and the keys do nothing; this session drove the cases with the pad from a log-synced
+  script. TODO: a `pad=1` mode in jumpcamtest (A jump, X attack, Y secondary, RB evade, left stick forward, right
+  stick for the camera alignment).
 - [ ] **Griffon flight skip** (2026-12-01): only on inside `DS2Fix_ridetest`; from a save before Cutscene 15.1
   check the RideTest RESULT, a normal landing at Z3_LD_Rm01 and the autosave, then switch it on always.
 

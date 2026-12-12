@@ -289,11 +289,7 @@ void Testing() {
     bool jumpHold = fixes::camera::JumpHoldEnabled();
     if (ImGui::Checkbox("Jump camera: hold through jumps", &jumpHold)) fixes::camera::SetJumpHold(jumpHold);
     ImGui::SameLine();
-    ImGui::TextDisabled("on: the view stays still in a jump and catches up after the landing; off: the game's camera");
-    bool shakeSkip = fixes::camera::LandingShakeSkip();
-    if (ImGui::Checkbox("Jump camera: skip the landing shake", &shakeSkip)) fixes::camera::SetLandingShakeSkip(shakeSkip);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a normal jump landing doesn't shake the camera (falls, heavy landings still do)");
+    ImGui::TextDisabled("on: the view stays still in a jump and catches up within a second of landing; off: the game's camera");
     bool gearRefresh = fixes::gearscroll::GearRefresh();
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();

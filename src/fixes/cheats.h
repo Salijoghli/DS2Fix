@@ -36,6 +36,9 @@ void* Player();                                   // the player character, null 
 int GiveItem(const char* classPath, int count);  // items given through Inventory::addItem (-1 = no player / not ready)
 int Level();                                      // -1 = no player
 int Holds(const char* classPath);                 // items of that class in the inventory (-1 = no player / unknown)
+// Equips an item of that class (the item's equipExclusive, as a script's item.equipExclusive()), giving one first if
+// none is held. 1 = equipped, 0 = not an item class / failed, -1 = no player / not ready.
+int EquipItem(const char* classPath);
 bool AddXp(int xp);                               // the game's addExperience (not scaled, never held for a scene)
 int LevelUpTo(int level);                         // levels up (as Level up) until `level` or the cap; the level after
 bool Heal();                                      // health (and wrath) to full

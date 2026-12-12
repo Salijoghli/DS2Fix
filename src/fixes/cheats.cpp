@@ -1586,6 +1586,47 @@ int Holds(const char* classPath) {
     return n;
 }
 
+namespace {
+constexpr int kEquipExclusive = 0x538;  // item vtable: equipExclusive() (cutweapons.cpp)
+
+void* FindHeld(void* inventory, const char* path) {
+    void* name[2] = {};
+    void* item = nullptr;
+    __try {
+        g_nameCtor(name, path, false);
+        g_findItem(inventory, &item, name);
+        g_nameDtor(name);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        item = nullptr;
+    }
+    return item;
+}
+
+bool CallEquip(void* item) {
+    __try {
+        VFunc<void(__fastcall*)(void*)>(item, kEquipExclusive)(item);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+}  // namespace
+
+int EquipItem(const char* classPath) {
+    void* p = FindPlayer(false);
+    if (!p || !g_findItem || !g_nameCtor || !g_nameDtor || !g_findClass || !g_classRegistry || !g_invAdd || !g_castItem)
+        return -1;
+    void* inv = GetInventory(p);
+    if (!inv) return -1;
+    void* item = FindHeld(inv, classPath);
+    if (!item && GiveOne(inv, classPath)) item = FindHeld(inv, classPath);
+    Release(inv);
+    if (!item) return 0;
+    bool ok = CallEquip(item);
+    Release(item);
+    return ok ? 1 : 0;
+}
+
 bool AddXp(int xp) {
     void* p = FindPlayer(false);
     if (!p || !g_haveXp) return false;

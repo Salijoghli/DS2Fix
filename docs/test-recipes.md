@@ -68,15 +68,25 @@ takes them: `<tag>_jump_r<round>_<nn>`), `JumpTest: RESULT PASS 7 of 7 rounds pa
 ```
 DS2Fix_devtest:      god=1
                      goto=Z1_OS_03/12956,-4499,13042
+                     equip=weapons/weapon_hammer_hell_maul
 DS2Fix_jumpcamtest:  delay=3
                      weaponkey=0x2
                      rounds=2
+                     ledge=Z2_OS_RN06c/6592,-3100,-1900
+                     ledgeface=6592,-1504,-1900
+DS2Fix_padtest:      (empty; the NG+ save's story video is skipped with the pad)
 ```
-~6 min after the goto: 8 cases (stand, run, double, aircombo, slam, dodge, airdodge, fall) x off / hold / hold+skip
-shake, Death put back with pos= before each. Rows in `DS2Fix_jumpcam.csv` (restore moves it into the work dir), then
-`python -I tools/jumpcam.py <csv> <out.md>`. The watcher's SHOT screenshots lag 1-2 s behind the cues: use the CSV for
-timing. The fall case starts with a teleport 600 up, which the hold reads as a jump (not a real ledge fall). Dev
-`sw=jumphold=0|1`, `sw=landshake=0|1` flip the two F2 switches.
+~6 min after the goto: 7 meadow cases (stand, run, double, aircombo, slam, dodge, airdodge) x off / hold, each run
+from the same spot, heading and camera yaw / pitch (pos=, face=, mouse moves: `JumpCamTest: camera yaw ... aligned`),
+then a travel to the RN06c platform and the ledge case (W held until Death walks off the edge: `W let go at ... Death
+dropped off the edge`). `equip=` puts a heavy secondary in hand so the slam case is a real air slam (`Heavy - Air Slam`
+move states). Rows in `DS2Fix_jumpcam.csv` (restore moves it into the work dir), then
+`python -I tools/jumpcam.py <csv> <out.md> --table` (landing offset, catch-up time, largest one-frame steps). The
+watcher's SHOT screenshots lag 1-2 s behind the cues: use the CSV for timing. Dev `sw=jumphold=0|1` flips the F2
+switch. Death has no on-foot double jump (docs/development.md): the double case should match stand.
+With `DS2Fix_padtest` (needed to skip the NG+ story video) the probe's keys and mouse moves don't reach the game: drive
+the cases with the virtual pad (A jump, X attack, Y secondary, RB evade, left stick forward) from a script that
+watches the log for `JumpCamTest: case ... starts` (2026-12-12), until the probe has a pad mode (TODO).
 
 ## Black bars (barstest)
 

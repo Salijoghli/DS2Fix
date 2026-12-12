@@ -196,110 +196,143 @@ TEST_CASE("jump camera: move state names") {
 }
 
 namespace {
-// Runs a release at 60 FPS with the game's camera settling from (z0, p0) by (dZ, dP) over `settle` s after landing;
-// returns the largest move of the rendered camera (game + correction) against landing in the first 0.5 s, and how
-// long the release lasted.
+// Runs a release at `fps` from a held camera (heldDz / heldDp off the game's at landing) while the game's camera moves
+// as `game(t, z, p)` says; returns the largest one-frame step of the rendered pitch / height, when the rendered camera
+// came within 1 deg / 2 units of the game's for good, whether the correction ever changed sign, and when it ended.
 struct ReleaseRun {
-    float maxDz = 0, maxDp = 0;
-    double length = 0;
+    float maxStepP = 0, maxStepZ = 0;
+    double caught = 0, length = -1;
+    bool crossed = false;
 };
-ReleaseRun RunRelease(float dZ, float dP, double settle, float heldDz = 0.0f, float heldDp = 0.0f) {
-    const float z0 = 100.0f, p0 = -15.0f;
+template <class Game>
+ReleaseRun RunRelease(float heldDz, float heldDp, Game game, double fps = 60.0) {
+    float gz = 100.0f, gp = -15.0f;
+    game(0.0, gz, gp);
     Release r;
-    r.Begin(0.0, z0 + heldDz, p0 + heldDp, z0, p0);
+    r.Begin(0.0, gz + heldDz, gp + heldDp, gz, gp);
     ReleaseRun out;
-    for (int i = 1; i < 600; ++i) {
-        double t = i / 60.0;
-        float k = settle > 0 ? static_cast<float>(std::min(1.0, t / settle)) : 1.0f;
-        float gz = z0 + dZ * k, gp = p0 + dP * k;
-        if (!r.Step(t, gz, gp)) {
+    float lastZ = gz + heldDz, lastP = gp + heldDp;
+    for (int i = 1; i < static_cast<int>(fps * 5); ++i) {
+        double t = i / fps;
+        game(t, gz, gp);
+        bool on = r.Step(t, gz, gp);
+        float z = gz + r.dz, p = gp + r.dp;
+        out.maxStepP = std::max(out.maxStepP, std::fabs(p - lastP));
+        out.maxStepZ = std::max(out.maxStepZ, std::fabs(z - lastZ));
+        if (r.dp * heldDp < 0.0f || r.dz * heldDz < 0.0f) out.crossed = true;
+        if (std::fabs(r.dp) > 1.0f || std::fabs(r.dz) > 2.0f) out.caught = t;
+        lastZ = z;
+        lastP = p;
+        if (!on) {
             out.length = t;
             break;
-        }
-        if (t <= 0.5) {
-            out.maxDz = std::max(out.maxDz, std::fabs(gz + r.dz - (z0 + heldDz)));
-            out.maxDp = std::max(out.maxDp, std::fabs(gp + r.dp - (p0 + heldDp)));
         }
     }
     return out;
 }
+auto Still = [](double, float&, float&) {};
 }  // namespace
 
-TEST_CASE("jump camera: the release keeps the view still while the game's camera settles after landing") {
-    for (double settle : {0.1, 0.2, 0.3, 0.45}) {  // the game's camera turns 7 degrees and drops 4 after landing
-        ReleaseRun r = RunRelease(-4.0f, 7.0f, settle);
-        CHECK(r.maxDz < 1.0f);
-        CHECK(r.maxDp < 0.5f);
-        CHECK(r.length > 0.0);  // it ends (blended out)
-        CHECK(r.length < Release::kStillMax + Release::kResidualBlend + Release::kRampIn + 0.1);
-    }
-    // A correction still held at landing (held 6 above, 3 degrees down) is released the same way.
-    ReleaseRun r = RunRelease(2.0f, -5.0f, 0.3, 6.0f, -3.0f);
-    CHECK(r.maxDz < 1.0f);
-    CHECK(r.maxDp < 0.5f);
+TEST_CASE("jump camera: the release catches up within a second, without a step") {
+    // Landing offsets measured 2026-12-12 with the old release: air combo 21 deg, slam 15, running jump 10 units + 10 deg.
+    for (float dp : {-21.0f, -15.0f, 10.0f, 5.0f, 1.0f})
+        for (float dz : {0.0f, -10.0f, 12.0f, 45.0f}) {
+            for (double fps : {60.0, 30.0}) {
+                ReleaseRun r = RunRelease(dz, dp, Still, fps);
+                CAPTURE(dp);
+                CAPTURE(dz);
+                CAPTURE(fps);
+                CHECK(r.caught <= 1.0);
+                CHECK(r.length > 0.0);   // it ends
+                CHECK(r.length < 2.0);  // over once under 0.02 deg / 0.05 units
+                CHECK_FALSE(r.crossed);  // no overshoot
+                CHECK(r.maxStepP <= Release::kMaxRate / fps + 1e-3f);
+                CHECK(r.maxStepZ < 100.0f / fps);  // 45 units: under 1.7 units a frame at 60 fps
+            }
+        }
+    ReleaseRun r = RunRelease(0.0f, -21.0f, Still);
+    CHECK(r.maxStepP < 0.8f);  // well under the game's own snaps (3.5-8.6 deg per frame)
 }
 
-TEST_CASE("jump camera: the release starts blending at once when the game's camera goes far (view turned)") {
-    Release r;
-    r.Begin(0.0, 100.0f, -15.0f, 100.0f, -15.0f);
-    float gp = -15.0f;
-    double t = 0;
-    for (int i = 1; i < 30 && !r.blending; ++i) {  // the player turns the view up fast (90 degrees / s)
-        t = i / 60.0;
-        gp += 1.5f;
-        r.Step(t, 100.0f, gp);
-    }
-    CHECK(r.blending);
-    CHECK(std::fabs(r.dp) == doctest::Approx(Release::kMaxP).epsilon(0.2));  // handed over where it then was
-    float before = gp + r.dp;
-    r.Step(t + 1.0 / 60.0, 100.0f, gp);
-    CHECK(std::fabs(gp + r.dp - before) < 0.1f);  // no step when blending starts
-}
-
-TEST_CASE("jump camera: landing out of an air attack (game camera far from the held one) stays still") {
-    // run35 round 2: the game's camera 45 units above and 23 degrees off the held view at landing, then settling
-    // 7.6 degrees; round 4 (slam): 12 degrees, settling; round 3: 14 degrees turned toward Death, game still.
-    struct Case {
-        float heldDz, heldDp, settleDz, settleDp;
-        double settle;
-    };
-    for (Case c : {Case{-45.0f, -23.0f, -0.2f, 7.6f, 0.3}, Case{-4.0f, -12.0f, 3.0f, 10.0f, 0.4},
-                   Case{0.0f, 14.0f, 0.0f, 0.0f, 0.0}, Case{-20.0f, 15.0f, 2.0f, -6.0f, 0.15}}) {
-        ReleaseRun r = RunRelease(c.settleDz, c.settleDp, c.settle, c.heldDz, c.heldDp);
-        CHECK(r.maxDz < 1.0f);
-        CHECK(r.maxDp < 0.5f);
-        CHECK(r.length > 0.0);
-    }
-}
-
-TEST_CASE("jump camera: the release's rest goes along with the view's own turning and travel") {
-    Release r;
-    r.Begin(0.0, 80.0f, -5.0f, 100.0f, -15.0f);  // held 20 below, 10 up
-    double t = 0;
-    for (int i = 1; i <= 40; ++i) {  // settles (game still)
-        t = i / 60.0;
-        r.Step(t, 100.0f, -15.0f);
-    }
-    REQUIRE(r.blending);
-    float yaw = 0;
-    for (int i = 0; i < 30 && r.active; ++i) {  // the player turns the view 2 degrees per frame
-        t += 1.0 / 60.0;
-        yaw += 2.0f;
-        r.Step(t, 100.0f, -15.0f, yaw);
-    }
-    CHECK_FALSE(r.active);  // absorbed within the turn (40 degrees), long before the slow blend would end
-    CHECK(t < 1.4);
+TEST_CASE("jump camera: the game's settle toward the held view is taken out, not shown") {
+    // Air combo (2026-12-12): the game's camera 21 deg above the held one at landing, then a 7 deg one-frame snap and a
+    // 6 deg settle toward it over 0.3 s. The rendered view only moves toward the game's, never back.
+    auto settle = [](double t, float&, float& p) { p = -15.0f + (t >= 1.0 / 60 ? -7.0f : 0.0f) - 6.0f * static_cast<float>(std::min(t, 0.3) / 0.3); };
+    ReleaseRun r = RunRelease(0.0f, -21.0f, settle);
+    CHECK(r.maxStepP < 0.8f);
+    CHECK(r.caught < 0.9);  // the settle did part of the way
+    CHECK_FALSE(r.crossed);
+    // Rendered pitch: from -36 up to -28, monotonic.
     Release m;
-    m.Begin(0.0, 80.0f, -5.0f, 100.0f, -15.0f);
-    for (int i = 1; i <= 40; ++i) m.Step(i / 60.0, 100.0f, -15.0f);
-    float x = 0;
-    t = 40 / 60.0;
-    for (int i = 0; i < 60 && m.active; ++i) {  // Death runs: the camera travels 6 units per frame
-        t += 1.0 / 60.0;
-        x += 6.0f;
-        m.Step(t, 100.0f, -15.0f, 0.0f, x, 0.0f);
+    m.Begin(0.0, 100.0f, -36.0f, 100.0f, -15.0f);
+    float last = -36.0f, gp = -15.0f;
+    for (int i = 1; i < 120; ++i) {
+        double t = i / 60.0;
+        float unusedZ = 100.0f;
+        settle(t, unusedZ, gp);
+        if (!m.Step(t, 100.0f, gp)) break;
+        float p = gp + m.dp;
+        CHECK(p >= last - 1e-4f);
+        last = p;
     }
-    CHECK_FALSE(m.active);
+}
+
+TEST_CASE("jump camera: a game snap away from the view is spread over frames") {
+    auto snap = [](double t, float&, float& p) { p = t >= 0.2 ? -5.0f : -15.0f; };  // 10 deg up in one frame
+    ReleaseRun r = RunRelease(0.0f, -3.0f, snap);
+    CHECK(r.maxStepP <= Release::kMaxRate / 60.0f + 1e-3f);
+    CHECK(r.length > 0.0);
+    CHECK(r.length < 2.0);
+}
+
+TEST_CASE("jump camera: the player's own view turns pass during the release") {
+    // The player turns the view up at 20 deg/s and Death walks down a slope (the game's camera drops 60 units/s): the
+    // rendered camera follows those moves at once (away from the held view) and the release still ends in time.
+    auto turn = [](double t, float& z, float& p) {
+        p = -15.0f + 20.0f * static_cast<float>(std::min(t, 1.0));
+        z = 100.0f - 60.0f * static_cast<float>(std::min(t, 1.0));
+    };
+    Release r;
+    r.Begin(0.0, 110.0f, -25.0f, 100.0f, -15.0f);  // held 10 above, 10 deg down
+    float gz = 100.0f, gp = -15.0f, lastP = -25.0f, lastZ = 110.0f;
+    double end = -1;
+    for (int i = 1; i < 180; ++i) {
+        double t = i / 60.0;
+        turn(t, gz, gp);
+        bool on = r.Step(t, gz, gp);
+        float p = gp + r.dp, z = gz + r.dz;
+        if (t > 0.1 && t < 0.9) {
+            CHECK(p > lastP);  // turns up with the player's turn
+            CHECK(z < lastZ);  // goes down with Death
+        }
+        lastP = p;
+        lastZ = z;
+        if (!on) {
+            end = t;
+            break;
+        }
+    }
+    CHECK(end > 0.0);
+    CHECK(end < 2.0);
+}
+
+TEST_CASE("jump camera: the release starts at rest and ends on the game's camera") {
+    Release r;
+    r.Begin(0.0, 90.0f, -30.0f, 100.0f, -15.0f);
+    r.Step(1.0 / 60, 100.0f, -15.0f);
+    CHECK(std::fabs(r.dp + 15.0f) < 0.1f);  // the first frame barely moves
+    CHECK(std::fabs(r.dz + 10.0f) < 0.1f);
+    double t = 1.0 / 60;
+    while (r.Step(t += 1.0 / 60, 100.0f, -15.0f)) {}
+    CHECK(r.dz == 0.0f);
+    CHECK(r.dp == 0.0f);
+    CHECK_FALSE(r.Step(t + 0.1, 100.0f, -15.0f));
+    // A long frame (hitch) doesn't blow up the ease.
+    Release h;
+    h.Begin(0.0, 100.0f, -35.0f, 100.0f, -15.0f);
+    h.Step(1.3, 100.0f, -15.0f);
+    CHECK(std::fabs(h.dp) <= 20.0f);
+    CHECK(h.dp <= 0.0f);
 }
 
 TEST_CASE("jump camera: a launch's first frames on the take-off ground don't lift the camera") {
