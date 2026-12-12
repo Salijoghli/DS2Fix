@@ -23,7 +23,7 @@ namespace fixes::pausestill {
 namespace {
 namespace fl = fixes::framelimiter;
 
-std::atomic<bool> g_enabled{true};  // F2 Testing switch
+std::atomic<bool> g_enabled{true};  // test probes switch it off for comparisons
 std::atomic<bool> g_want{false};    // game thread: the pause menu alone in front
 std::atomic<uint32_t> g_presents{0};
 

@@ -6,9 +6,6 @@
 namespace fixes::hud {
 void Install();
 void Reload();  // re-read settings (menu)
-// HealthSide = Right: flip the medallion glyph back so it is not mirrored (on by default; F2 Dev > Testing).
-void SetKeepMedallion(bool on);
-bool KeepMedallion();
 // Camera editor: -1 = the HUD follows [HUD] HideAll and the toggle key again, 1 = hidden, 0 = shown, whatever those
 // say (the toggle key is ignored meanwhile). Applied at the next HUD update. Any thread.
 void SetEditorOverride(int mode);

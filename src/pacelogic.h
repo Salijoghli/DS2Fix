@@ -110,9 +110,9 @@ struct Stats {
     }
 };
 
-// Pause menu cap (F2 Testing "Frame limiter: pause menu at 30 FPS"). In the pause menu the game still renders the whole
+// Pause menu cap (always on; cputest's pauseab switches it for comparisons). In the pause menu the game still renders the whole
 // (frozen) world every frame: the 2026-12-09 CPU probe measured the render thread at 45 % and the driver's thread at 48 %
-// of a core there at 60 fps, as much as in gameplay. With the switch on, the pause menu window (ui_core/pausemenu, not
+// of a core there at 60 fps, as much as in gameplay. With the cap, the pause menu window (ui_core/pausemenu, not
 // its sub-screens, not the radial menu, photo mode or the camera editor's freeze) is paced at kPauseMenuFps, unless the
 // DS2Fix overlay (F2) is open on top. `cap` = the paused cap otherwise in use (0 = none).
 constexpr double kPauseMenuFps = 30.0;

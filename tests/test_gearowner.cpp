@@ -86,4 +86,7 @@ TEST_CASE("gearowner: an owner being taken apart is not read") {
     CHECK(ComponentsIntact(12, true));    // a live body
     CHECK_FALSE(ComponentsIntact(12, false));  // seen in game: count kept, list gone (getComponent read address 0)
     CHECK(ComponentsIntact(-1, false));
+    CHECK_FALSE(ComponentsIntact(1065353216, true));  // seen in game: list / count overwritten with 1.0f floats
+    CHECK(ComponentsIntact(gearowner::kMaxComponents, true));
+    CHECK_FALSE(gearowner::CountPlausible(gearowner::kMaxComponents + 1));
 }

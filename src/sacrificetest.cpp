@@ -141,6 +141,22 @@ void Run() {
         }
     }
     if (!data && !script) return Finish("SKIP", "the possessed weapon already has every carry-over ability in the inventory");
+    std::string fails, done;
+    auto check = [&](bool ok, const std::string& what) {
+        logger::Info("SacrificeTest:   {} {}", ok ? "ok  " : "FAIL", what);
+        if (!ok) fails += (fails.empty() ? "" : "; ") + what;
+    };
+    // The question before a sacrifice: DS2Fix's text for the legendaries, the game's own for possessed weapons. Before
+    // the row limit's SKIP below: the question doesn't depend on free rows.
+    {
+        std::string warn = sac::WarnFor(p, sources[0].item);
+        logger::Info("SacrificeTest: sacrifice question for {}: \"{}\"", sac::ClassName(sources[0].item), warn);
+        check(warn.find("legendary") != std::string::npos && warn.find("Sacrifice it?") != std::string::npos,
+              "a legendary gets the sacrifice question");
+        bool possessedText = false;
+        for (void* q : possessed) possessedText = possessedText || !sac::WarnFor(p, q).empty();
+        check(!possessedText, "possessed weapons keep the game's own question");
+    }
     if (sac::RowCount(p) >= sacrificelogic::kMaxRows) {
         const Src* src = data ? data : script;
         logger::Info("SacrificeTest: panel note \"{}\"", sac::NoteFor(p, src->item));
@@ -149,15 +165,11 @@ void Run() {
             sac::RemoveCopiedAbility(p, copy);
             return Finish("FAIL", "an ability was added to a weapon with 4 attribute rows (removed again)");
         }
-        return Finish("SKIP", "every possessed weapon already shows 4 attribute rows; checked that nothing is added and "
-                              "the note says so");
+        if (!fails.empty()) return Finish("FAIL", fails);
+        return Finish("SKIP", "every possessed weapon already shows 4 attribute rows; checked that nothing is added, "
+                              "the note says so and the sacrifice questions");
     }
 
-    std::string fails, done;
-    auto check = [&](bool ok, const std::string& what) {
-        logger::Info("SacrificeTest:   {} {}", ok ? "ok  " : "FAIL", what);
-        if (!ok) fails += (fails.empty() ? "" : "; ") + what;
-    };
     // The sacrifice list: the game's canFeed (through DS2Fix's hook) must offer the special ability weapons (vanilla
     // leaves every legendary out) and never a possessed weapon.
     {
@@ -186,14 +198,6 @@ void Run() {
         logger::Info("SacrificeTest: sacrifice list: {} of {} possessed weapons offered (the game's own rule)",
                      offeredPossessed, possessed.size());
         check(same, "possessed weapons: the sacrifice list keeps the game's own answer");
-        // The question before a sacrifice: DS2Fix's text for the legendaries, the game's own for possessed weapons.
-        std::string warn = sac::WarnFor(p, sources[0].item);
-        logger::Info("SacrificeTest: sacrifice question for {}: \"{}\"", sac::ClassName(sources[0].item), warn);
-        check(warn.find("legendary") != std::string::npos && warn.find("Sacrifice it?") != std::string::npos,
-              "a legendary gets the sacrifice question");
-        bool possessedText = false;
-        for (void* q : possessed) possessedText = possessedText || !sac::WarnFor(p, q).empty();
-        check(!possessedText, "possessed weapons keep the game's own question");
     }
     auto countClass = [&](const char* cls) {
         int c = 0, m = CollectRaw(items, 2048);

@@ -49,6 +49,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **No error report after a travel while split**: travelling right after Soul Splitter could make DS2Fix's gun
+  key check read the body the game was taking apart, which wrote a crash dump (the game went on). That body is no
+  longer read.
 - **Faster start of every load**: after a travel or Restart from checkpoint the game waits about 110 frames before it
   starts loading, which at the 60 FPS loading cap was 1.7-1.9 s of a loading screen with nothing happening. DS2Fix now
   runs those frames at 240 FPS (about 0.5 s), then the loading screen goes back to 60. Together with the faster
@@ -80,6 +83,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   unpacking, Soul Splitter on the controller and Soul Splitter on the Use Gear key: always on.
 - **No more F2 Testing switches** for control back after a scene skip (no late scripted walk), the gear wheel with
   one lock-on target and the speaker name of Absalom's shared fight lines: always on.
+- **No more F2 Testing switches** for the frame limiter's timer wait, the pause menu at 30 FPS, the still picture
+  behind the pause menu and the unmirrored medallion with the health bars at the top right: always on.
+- **No more F2 Testing switch** for quick presses at low frame rates (a press let go before the next frame still
+  counts): always on.
 
 ## v0.7.2 (2026-12-11)
 
