@@ -282,7 +282,7 @@ bool IsMouseVk(int vk) {
 }
 
 // ---- Esc / Start after any scene (escguardlogic.h; see the top of this file)
-std::atomic<bool> g_endGuardOn{true};  // F2 Dev > Testing switch (until confirmed in game)
+std::atomic<bool> g_endGuardOn{true};  // always on (game test 2026-12-12); dev sw=endguard for tests
 std::atomic<bool> g_sceneOn{false};    // a scene runs (game thread; read by the keyboard and pad filters)
 std::atomic<int64_t> g_sceneEndMs{-1000000};  // a main scene's update said it is over
 std::atomic<unsigned> g_endKept{0};           // presses / releases kept from the game (probe)

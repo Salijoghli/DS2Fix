@@ -1102,6 +1102,8 @@ void ApplyJumpHold(float* m) {
     HoldStats(game, m, held, frameTurn);
 }
 
+std::atomic<TraceFn> g_trace{nullptr};  // test only (jumpcamtest): every gameplay matrix before / after the jump hold
+
 float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     float* m = g_matrixHook.call<float*>(world, out);
     g_world.store(world, std::memory_order_relaxed);
@@ -1163,7 +1165,12 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     float game[16];
     if (m && editor) std::memcpy(game, m, sizeof game);
-    if (m && gameplayCam && !rail && !ScriptedCamera(world)) ApplyJumpHold(m);
+    const bool holdCam = m && gameplayCam && !rail && !ScriptedCamera(world);
+    float pre[16];
+    TraceFn trace = g_trace.load(std::memory_order_relaxed);
+    if (holdCam && trace) std::memcpy(pre, m, sizeof pre);
+    if (holdCam) ApplyJumpHold(m);
+    if (holdCam && trace) trace(pre, m, g_jhRendering, g_easeAt >= 0);
     ApplyOffset(world, cam, m, rail && g_railNoOffset.load(std::memory_order_relaxed));
     if (m && gameplayCam) g_freeze.Rendered(m);
     if (!m || !gameplayCam || ScriptedCamera(world)) return m;
@@ -1785,6 +1792,7 @@ EditorProbe Probe() {
 }
 
 bool JumpHoldEnabled() { return g_jumpHold.load(std::memory_order_relaxed); }
+void SetTrace(TraceFn fn) { g_trace.store(fn, std::memory_order_relaxed); }
 
 bool HorseGameAimOn() { return g_horseGameAim.load(std::memory_order_relaxed); }
 void SetHorseGameAim(bool on) {
@@ -1807,6 +1815,9 @@ void SetLiftJumpGame(bool on) {
                      on ? "keeps the game's camera" : "gets the jump camera hold like any jump");
 }
 bool RailNoOffset() { return g_railNoOffset.load(std::memory_order_relaxed); }
+void TestOffsetNow(float& height, float& side, bool& rail) {
+    height = g_curHeight, side = g_curSide, rail = g_stateRail;
+}
 void SetRailNoOffset(bool on) {
     if (g_railNoOffset.exchange(on) != on)
         logger::Info("Camera: rail cameras (elevator rides, TrackCameraState) {} (F2 Dev > Testing)",

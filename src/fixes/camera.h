@@ -106,7 +106,15 @@ bool LiftJumpGame();
 void SetLiftJumpGame(bool on);
 bool RailNoOffset();
 void SetRailNoOffset(bool on);
+// Test only (dev toolkit camoff): the height / side offset applied to the view now, and whether the active camera state
+// is a rail camera (TrackCameraState). Read from another thread: a snapshot, good enough for a log line.
+void TestOffsetNow(float& height, float& side, bool& rail);
 void SetJumpHold(bool on);
+// Test only (jumpcamtest): called for every gameplay platform camera matrix (render thread) with the game's matrix
+// and the one after the jump hold (before the height / side offset), whether the hold acts and whether the landing
+// release is running. nullptr = off.
+using TraceFn = void (*)(const float* game, const float* held, bool holding, bool releasing);
+void SetTrace(TraceFn fn);
 // F2 Dev > Testing switch (session only, off by default, with the jump camera hold): a normal jump landing's camera
 // shake is skipped.
 bool LandingShakeSkip();
