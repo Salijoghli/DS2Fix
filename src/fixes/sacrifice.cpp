@@ -547,7 +547,7 @@ struct Warn {
     std::string text;  // "" = no warning (not a legendary, or a possessed weapon: the game asks itself)
     std::string what;  // class name, for the log
 } g_warn;
-std::atomic<bool> g_warnOn{true};  // F2 Dev > Testing "Sacrifice: ask before a legendary" (session only)
+std::atomic<bool> g_warnOn{true};  // always on; dev sw=sacwarn=0 for comparisons (session only)
 int g_warnLogs = 0;
 bool g_gameTextLogged = false;
 
@@ -1028,7 +1028,7 @@ std::string WarnFor(void* possessed, void* candidate) {
 bool WarnLegendary() { return g_warnOn.load(); }
 void SetWarnLegendary(bool on) {
     if (g_warnOn.exchange(on) != on)
-        logger::Info("Sacrifice: question before a legendary is sacrificed {} (F2 Dev > Testing)", on ? "on" : "off");
+        logger::Info("Sacrifice: question before a legendary is sacrificed {} (test switch)", on ? "on" : "off");
 }
 
 void* SacrificeAbility(void* possessed, const Ability& ability, bool forceWin, bool ignoreLimit) {

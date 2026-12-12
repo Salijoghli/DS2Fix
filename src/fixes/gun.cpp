@@ -149,7 +149,7 @@ std::atomic<int> g_circle{kCircle};
 std::atomic<bool> g_logRecoil{false}, g_logScatter{false};
 test::AimInfo g_aim;                   // game thread: the last aim camera reticle step
 std::atomic<double> g_aimT{-10};       // timing::Seconds of the last aim camera reticle step
-std::atomic<bool> g_targetScale1{true};  // F2 Dev > Testing "Aim: target name at lock-on size"
+std::atomic<bool> g_targetScale1{true};  // always on; dev sw=aimscale=0 for comparisons
 test::SplitAimStats g_splitAim;        // game thread: aim key with Soul Splitter selected (probe)
 
 test::Stats g_stats;  // game thread
@@ -610,7 +610,7 @@ bool AimingNow() { return timing::Seconds() - g_aimT.load(std::memory_order_rela
 bool AimTargetScaleFix() { return g_targetScale1.load(); }
 void SetAimTargetScaleFix(bool on) {
     if (g_targetScale1.exchange(on) != on)
-        logger::Info("Gun: aim target name / level {} (F2 Dev > Testing)",
+        logger::Info("Gun: aim target name / level {} (test switch)",
                      on ? "at the lock-on size" : "at the game's aim size");
 }
 

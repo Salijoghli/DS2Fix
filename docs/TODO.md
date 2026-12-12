@@ -11,6 +11,9 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   in a group of enemies, Teleport Slash goes to the locked enemy (docs/development.md "How Teleport Slash picks its
   target"). Check in game: several casts at a group (some enemies higher / lower), log `TpSlash: ... moved first`,
   the hit on the locked enemy; switch off for comparison. F2: "Teleport Slash: lock-on target first".
+  2026-12-12 (Z2_MD2_Rm14 mummies, key 6 = ABILITY4): ~10 locked casts (floor, during jumps, from a bone-pile slope
+  ~70 units up) all took the direct path (no `TpSlash: search found` line); the height-fail case needs a spot with
+  the locked enemy 50+ units above / below and still in reach (dev `sw=tpslash=0` for the off side).
 - [ ] **Cut weapons in chests** (2026-12-11, branch work/cutweapons): chest rolls, share, panels checked in game
   (docs/development.md "Cut weapons in chests"). Equipped and swung in hand: done (all five). Open: a fight with an enemy that
   really spawns (boss=gharn/skip didn't start Gharn) and damage numbers landing; then the user opens a few chests at 17-30 with
@@ -130,13 +133,13 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   changes (1-2 frames off screen each). Check in game: Continue and a death reload with Compact and with Custom.
   Always on (no switch).
 
-- [ ] **Deathgrip under Soul Splitter pulls to enemies** (2026-12-09 report, branch work/gripenemy): checked by probe
+- [x] **Deathgrip under Soul Splitter pulls to enemies** (2026-12-09 report, branch work/gripenemy): checked by probe
   2026-12-10 (session s1210 B, griptest `pull=12` at `boss=samael/skip`): with Soul Splitter selected over Deathgrip and
   the camera on Samael, 5 of 5 middle clicks zipped to him (`GripTest: pull N result DEATHGRIP`, shots
   B_grip_pull_3/4/6/7/8), facing away the click split (A: `middle click used Soul Splitter`). The Swarm's encounter
   isn't reachable (done in the test save); its record is the same as Samael's. For the user: the feel in a fight (the
-  split needs the camera off the enemy while Deathgrip is under Soul Splitter). F2: "Splitter: Deathgrip enemy targets
-  win".
+  split needs the camera off the enemy while Deathgrip is under Soul Splitter). Done 2026-12-12: switch removed after
+  the on/off game test at normal enemies (Z2_MD2_Rm14 mummies: on = Deathgrip, off = split; dev `sw=enemywins=0`).
 - [ ] **Sound captions redesign** (2026-12-08, user; branch work/captions2; `[Captions] Enabled` on for the checks):
   enemy captions now come from the game's AI, only for actors it counts as hostile to Death (isEnemy); no enemy sound
   names; one fixed place at the bottom centre in the menu font. Check in game:
@@ -269,10 +272,10 @@ Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Scene skips**: Esc / Start that skip a scene don't open the pause menu; no slow scripted walk after a skip
   (Samael's intro, recipe "Samael's intro"). F2: "Esc / Start after a scene". Control back after a skip is always on
   (2026-12-12, `cutlate=1`: on ended the late walk 3.7 s after the skip, off left Death walking; switch removed).
-- [ ] **Enemy name while aiming**: enemy name / level keep the lock-on size while aiming a gun. F2: "Aim: target name
-  at lock-on size".
-- [ ] **Legendary sacrifice question**: the game's sacrifice question also before a legendary. F2: "Sacrifice: ask
-  before a legendary".
+- [x] **Enemy name while aiming**: enemy name / level keep the lock-on size while aiming a gun. Done 2026-12-12:
+  switch removed after the on/off game test (Redemption at the Z2_MD2_Rm14 mummies; dev `sw=aimscale=0`).
+- [x] **Legendary sacrifice question**: the game's sacrifice question also before a legendary. Done 2026-12-12:
+  switch removed after sacrificetest's question checks passed (dev `sw=sacwarn=0`).
 - [ ] **Jump camera hold** (off by default, 2026-12-05: still needs work): rework, then check jumps, combos, slams and
   landings. F2: "Jump camera: hold through jumps", "Jump camera: skip the landing shake".
 - [ ] **Griffon flight skip** (2026-12-01): only on inside `DS2Fix_ridetest`; from a save before Cutscene 15.1

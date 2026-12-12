@@ -369,8 +369,8 @@ The conditional needs type and valid; a creature candidate leaves valid clear. S
 Deathgrip next to a large enemy (report 2026-12-09, Samael's arena Z4_LD_08Pst: the log never said "Deathgrip target
 in reach") DS2Fix took the click for Soul Splitter although the gear under it would have pulled. Now
 `splitterclick::EnemyTarget`: Deathgrip under Soul Splitter (the real active gear's radial slot) and a record type
-with valid clear give the click to the game (`kEnemyTarget`, F2 Dev > Testing "Splitter: Deathgrip enemy targets
-win"). GearScroll logs the record (type, valid, Deathgrip under it) on every change while Soul Splitter is selected.
+with valid clear give the click to the game (`kEnemyTarget`; always on since 2026-12-12, dev `sw=enemywins=0` for
+comparisons: at the Z2_MD2_Rm14 mummies on = `GhostHook - Grab`, off = split with the same type 4 record). GearScroll logs the record (type, valid, Deathgrip under it) on every change while Soul Splitter is selected.
 Seen in game 2026-12-10 (session s1210 B, `boss=samael/skip`, griptest `pull=12`): at Samael the record is type 4,
 valid 0, objects samael/samael + PhantomBody, the same values as the Swarm. It fills only while the camera faces him
 within Deathgrip's reach (the targeting pass looks along the camera) and clears within ~0.5 s when it turns away. With
@@ -1020,8 +1020,8 @@ for it (ExternalInterface filter; `gfx::SetExternalResult`, the AS2 MovieRoot's 
 slot 0xE0: GFx clears the return value before the handler runs and hands it to ActionScript after, 0x140C85643 /
 0x140C85671) and asks the native menu to show its text in place of `$UI.FeedItem.Confirmation` for that one popup
 (`menu::native::SetPopupText`; the popup is fitted to the text as the other game popups). Title, buttons and the Yes
-path stay the game's. The game's own text is logged once (`Sacrifice: the game's sacrifice question: ...`). F2 Dev >
-Testing "Sacrifice: ask before a legendary" switches it off for comparison.
+path stay the game's. The game's own text is logged once (`Sacrifice: the game's sacrifice question: ...`). Always on
+since 2026-12-12 (sacrificetest's question checks); dev `sw=sacwarn=0` switches it off for comparison.
 
 Developer test: an empty file `DS2Fix_sacrificetest` in the game folder makes DS2Fix check the copy once in gameplay
 (with the roll forced to win) on a possessed weapon, for a data ability and a script ability from the inventory (for

@@ -39,7 +39,7 @@ std::string NoteFor(void* possessed, void* candidate);  // the sacrifice panel l
 // The text of the game's sacrifice question when `candidate` is a legendary (a special ability, not possessed), ""
 // when DS2Fix leaves the question to the game (sacrificelogic::WarnBeforeSacrifice / WarnText).
 std::string WarnFor(void* possessed, void* candidate);
-bool WarnLegendary();  // F2 Dev > Testing: the game's sacrifice question also before a legendary (session only)
+bool WarnLegendary();  // the game's sacrifice question also before a legendary: always on; dev sw=sacwarn=0 (session only)
 void SetWarnLegendary(bool on);
 // The sacrifice decision and copy, exactly as a sacrifice runs them, with the roll forced to win. Returns the copied
 // modifier now attached to `possessed`, or nullptr (verdict logged).

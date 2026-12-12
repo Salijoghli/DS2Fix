@@ -26,8 +26,6 @@
 #include "fixes/devtools.h"
 #include "fixes/dollrotate.h"
 #include "fixes/gearscroll.h"
-#include "fixes/gun.h"
-#include "fixes/sacrifice.h"
 #include "fixes/shop.h"
 #include "fixes/possessedframe.h"
 #include "fixes/framelimiter.h"
@@ -299,14 +297,6 @@ void Testing() {
     if (ImGui::Checkbox("Move: stuck check per time", &moveFix)) fixes::climb::SetMoveFix(moveFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: walking / falling / ledges / portal flights the same at any FPS; off: the game's per-frame check");
-    bool warn = fixes::sacrifice::WarnLegendary();
-    if (ImGui::Checkbox("Sacrifice: ask before a legendary", &warn)) fixes::sacrifice::SetWarnLegendary(warn);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the game's sacrifice question (as for possessed weapons) also for legendaries; off: none");
-    bool targetScale = fixes::gun::AimTargetScaleFix();
-    if (ImGui::Checkbox("Aim: target name at lock-on size", &targetScale)) fixes::gun::SetAimTargetScaleFix(targetScale);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: while aiming, the target's name / level keep their lock-on size; off: the game's aim scale");
     // Jump camera changes: off by default (the game's jump camera) until they are finished.
     bool jumpHold = fixes::camera::JumpHoldEnabled();
     if (ImGui::Checkbox("Jump camera: hold through jumps", &jumpHold)) fixes::camera::SetJumpHold(jumpHold);
@@ -324,10 +314,6 @@ void Testing() {
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();
     ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
-    bool enemyWins = fixes::gearscroll::EnemyWins();
-    if (ImGui::Checkbox("Splitter: Deathgrip enemy targets win", &enemyWins)) fixes::gearscroll::SetEnemyWins(enemyWins);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: Deathgrip under Soul Splitter and an enemy in its reach: middle click Deathgrips");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
