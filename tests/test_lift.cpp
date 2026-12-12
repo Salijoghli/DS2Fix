@@ -201,3 +201,18 @@ TEST_CASE("Lift: a contact is ground when its normal is nearly vertical") {
     CHECK_FALSE(liftlogic::GroundNormal(wall));
     CHECK_FALSE(liftlogic::GroundNormal(steep));
 }
+
+TEST_CASE("Lift: hold takes the offsets from before the lift moved and steps toward them") {
+    liftlogic::Hold h;
+    CHECK_FALSE(h.Start(1.0));
+    for (int i = 0; i <= 120; ++i) h.Record(i * kFrame, i < 60 ? 80.0f : 80.0f - (i - 60), 40.0f);
+    REQUIRE(h.Start(59 * kFrame));  // the lift started at frame 59: the drift after it is not taken
+    CHECK(h.CamRel() == doctest::Approx(80.0f));
+    CHECK(h.LookRel() == doctest::Approx(40.0f));
+    REQUIRE(h.Start(-5.0));  // older than the history: the oldest entry
+    CHECK(h.CamRel() == doctest::Approx(80.0f));
+    // Step: the lift's step plus the catch-up rate at most, never past the target.
+    CHECK(liftlogic::Hold::Step(0.0f, 100.0f, 2.0f, 0.01) == doctest::Approx(6.0f));
+    CHECK(liftlogic::Hold::Step(0.0f, -100.0f, -2.0f, 0.01) == doctest::Approx(-6.0f));
+    CHECK(liftlogic::Hold::Step(0.0f, 3.0f, 2.0f, 0.01) == doctest::Approx(3.0f));
+}

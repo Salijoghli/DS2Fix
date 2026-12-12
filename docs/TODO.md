@@ -259,12 +259,8 @@ controller rows in the Controller tab, greyed out until Controller remapping is 
 Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Pause menu rows** (2026-12-02): Mod Settings / Restart / Photo mode still there after Vulgrim's Sell list;
   the Sell list and the tome open without a crash (item panel search is off there).
-- [ ] **Elevator / lift camera** (2026-11-28): a jump on a moving lift, then an elevator ride with Height 28
-  (recipe "Lift camera"). F2: "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail cameras: no
-  height/side offset". 2026-12-12 (pre-NG+ save, Height 28 / Side 16): the Z2_MD3 Rm10 lift rode up and down
-  (crystal hit with `pos=` + `face=` + attack), but the fix never saw a ride: `Camera: Death moves up 1380 units in
-  12.5 s with no lift ride: ground object none (stale, no position)`, and the shots lost Death (camera left behind).
-  The ride detection needs Death's ground object on this lift first. Rail: the Z2_MD2 Rm03 chain elevator didn't
+- [ ] **Rail camera** (2026-11-28): an elevator ride with Height 28 (recipe "Lift camera"). F2: "Rail cameras: no
+  height/side offset". The lift camera itself is done (2026-12-12, switches removed). Rail: the Z2_MD2 Rm03 chain elevator didn't
   start (`event=` found no `Z2_MD2_Rm03_Elevator_PlayerOnSwitch` object; attacks at the top platform's crystal missed).
 - [ ] **Abyssal Forge balls** (#42, #43): `DS2Fix_balltest` "stuck=1" passes; does a put-back ball roll again (recipe
   "Abyssal Forge balls"). F2: "Ball: Shadow Helm bridge", "Ball: Abyssal Forge stuck balls".

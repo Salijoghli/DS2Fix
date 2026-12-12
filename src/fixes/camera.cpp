@@ -45,12 +45,13 @@
 //           whose object is an actor is his ground object that frame (static level
 //           geometry has no object, so stairs and slopes never count; in the air there is none). The game's own record
 //           (component +0xA0) only takes actors of type 0x40 and never saw the Z2_MD3 room 10 lift (2026-12-12).
-//           Each platform camera frame (in the follow hook, before the follow step and the distance clamp) the object's height change since the last frame (its position getter, vtbl[0x70])
-//           is added to the camera position, and in the aerial hook to the look-at point: the clamp, collision and
-//           the look-at spring then see everything where it was relative to Death, so height and pitch stay as
-//           before the ride. The platform's own motion is the step, so starting and stopping are as smooth as the
-//           lift. A ride starts after 0.25 s of one-way motion (at least 10 units, 30 units/s; the travel until then is
-//           carried in over 0.2 s), so physics props jiggling under Death (breakable benches, barrels, chairs:
+//           Each platform camera frame of a ride (in the follow hook, before the follow step and the distance clamp)
+//           the camera height is set back to Death's height plus its offset from before the lift moved, and in the
+//           aerial hook the look-at likewise (liftlogic::Hold; at most the lift's step plus 400 units/s, so drift from
+//           before the ride was confirmed is taken in smoothly). Adding the platform's step instead overshot by
+//           230..310 units, as the game's follow and clamp move the camera too. The object's height comes from its
+//           position getter (vtbl[0x70]). A ride starts after 0.25 s of one-way motion (at least 10 units, 30 units/s),
+//           so physics props jiggling under Death (breakable benches, barrels, chairs:
 //           2026-12-04) never count, and ends when Death steps off or jumps (no ground object
 //           for 3 frames), stands on another object, or the platform stood still for 0.5 s; both are logged
 //           ("Camera: moving platform ride ..."). Rail cameras and cinematics don't run the platform camera, so
@@ -60,8 +61,8 @@
 //           camera at its take-off height in the world while the lift keeps moving Death, so on a lift going down a
 //           jump left the camera high above him (2026-12-02; liftlogic::LiftJump). Logged "Camera: jump on a moving
 //           lift ...".
-//           F2 Dev > Testing: "Lift: camera rides along", "Lift: jumps keep the game's camera" and "Rail cameras: no
-//           height/side offset" (all on; off = as before each fix).
+//           Ride and lift jump are always on (confirmed by the lifttest session 2026-12-12; dev `sw=liftride=0` /
+//           `sw=liftjump=0` turn them off for comparisons). F2 Dev > Testing: "Rail cameras: no height/side offset".
 // Aim       TargetCameraState (aiming Redemption, Deathgrip, a pickup gun, ...) eases its side / up offset, distance
 //           and FOV toward its desc values in one function. Around that call the desc values are replaced by the
 //           on-foot camera's (last seen platform distance and FOV, no side / up offset) and restored right after; the
@@ -902,9 +903,9 @@ void ApplyFree(float* m) {
     g_freeApplied.fetch_add(1, std::memory_order_relaxed);
 }
 
-// ---- Elevator / lift switches (F2 Dev > Testing, session only, all on; see "Moving platforms" and "Height / side")
-std::atomic<bool> g_liftRide{true};      // "Lift: camera rides along": the on-foot camera carried with a moving lift
-std::atomic<bool> g_liftJump{true};      // "Lift: jumps keep the game's camera": no jump hold on a moving lift
+// ---- Elevator / lift switches (lift: always on, dev sw for comparisons; rail: F2 Dev > Testing; see "Moving platforms")
+std::atomic<bool> g_liftRide{true};      // the on-foot camera held with a moving lift (always on; dev sw for comparisons)
+std::atomic<bool> g_liftJump{true};      // no jump hold on a moving lift (always on; dev sw for comparisons)
 std::atomic<bool> g_railNoOffset{true};  // "Rail cameras: no height/side offset"
 std::atomic<double> g_lastRideAt{-1e9};  // CamSeconds of the last frame a lift ride was active
 
@@ -1185,7 +1186,11 @@ bool g_riding = false;                    // a ride is logged as started (the de
 double g_rideStart = 0;
 float g_rideTotal = 0;                    // height the camera was carried this ride
 unsigned g_rideFrames = 0;
-float g_rideDz = 0;                       // this frame's carry, for the look-at (OnAerialUpdate)
+float g_rideDz = 0;                       // this frame's lift step, for the look-at (OnAerialUpdate)
+float g_rideLookTarget = 0;               // ... the look-at height to hold (Death + the pre-ride offset)
+double g_rideDt = 0;                      // ... and the frame time
+liftlogic::Hold g_hold;                   // camera / look-at offsets above Death before the ride
+double g_holdPrevT = 0;
 uintptr_t g_rideDzState = 0;
 uint64_t g_rideDzFrame = 0;
 std::atomic<bool> g_ridingPub{false};
@@ -1306,11 +1311,11 @@ void EndRide(const char* why) {
 }
 
 // Each platform camera frame, before the follow step and the distance clamp: while Death's ground object moves up or
-// down, the camera position moves with it by the same amount, so the clamp and everything after it see the camera
-// where it was relative to Death (height and pitch kept); the look-at gets the same step in OnAerialUpdate.
+// down, the camera height is held at Death's height plus its offset from before the ride (liftlogic::Hold), so the
+// clamp and everything after it see the camera where it was relative to Death; the look-at likewise in OnAerialUpdate.
 void RideStep(uintptr_t state, uintptr_t chr, float* m) {
     g_rideChr.store(chr, std::memory_order_relaxed);
-    if (!g_liftRide.load(std::memory_order_relaxed)) {  // F2 Dev > Testing switch off: the game's camera
+    if (!g_liftRide.load(std::memory_order_relaxed)) {  // dev sw=liftride=0 (comparisons): the game's camera
         if (g_ride.Riding()) g_ride.Stop();
         EndRide("switched off");
         return;
@@ -1365,12 +1370,34 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
                      name, r.travel > 0 ? "up" : "down", std::fabs(r.travel),
                      r.speed > 0 ? std::fabs(r.travel) / r.speed : 0.0f, r.speed);
     }
-    if (r.carry == 0.0f || !m) return;
-    m[14] += r.carry;  // camera position (row 3) along world Z
-    g_rideTotal += r.carry;
+    float deathZ = 0;
+    const bool haveDeath = m && ObjectZ(chr, &deathZ);
+    const double dt = now > g_holdPrevT && now - g_holdPrevT < 0.2 ? now - g_holdPrevT : 0.0;
+    g_holdPrevT = now;
+    if (!haveDeath) return;
+    float* look = reinterpret_cast<float*>(state + 0x150);
+    if (!g_ride.Riding()) {
+        g_hold.Record(now, m[14] - deathZ, look[2] - deathZ);
+        return;
+    }
+    if (r.event == liftlogic::Ride::Event::Started) {
+        const double run = r.speed > 0 ? std::fabs(r.travel) / r.speed : 0.0;
+        if (!g_hold.Start(now - run - 1.0 / 60.0)) g_hold.Record(now, m[14] - deathZ, look[2] - deathZ), g_hold.Start(now);
+        logger::Info("Camera: moving platform ride holds the camera {:+.0f} and the look-at {:+.0f} above Death "
+                     "(now {:+.0f} / {:+.0f})",
+                     g_hold.CamRel(), g_hold.LookRel(), m[14] - deathZ, look[2] - deathZ);
+    }
+    // Before the game's follow step and clamp: the camera back at Death's height plus the pre-ride offset (the game
+    // then only adds its sideways follow); the look-at the same way in OnAerialUpdate.
+    const float camZ = liftlogic::Hold::Step(m[14], deathZ + g_hold.CamRel(), r.dz, dt);
+    const float carry = camZ - m[14];
+    m[14] = camZ;
+    g_rideTotal += carry;
     ++g_rideFrames;
     g_rideTotalPub.store(g_rideTotal, std::memory_order_relaxed);
-    g_rideDz = r.carry;
+    g_rideDz = r.dz;
+    g_rideDt = dt;
+    g_rideLookTarget = deathZ + g_hold.LookRel();
     g_rideDzState = state;
     g_rideDzFrame = frame;
 }
@@ -1559,10 +1586,11 @@ void Record(uintptr_t ms, uintptr_t desc, uint16_t flags, float focus, bool slam
 }
 
 void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, rsi = focus character
-    // Moving platform ride: the look-at (+0x150, still last frame's height here) gets the camera's carry too, so the
-    // height step starts from where it was relative to Death.
+    // Moving platform ride: the look-at (+0x150, still last frame's height here) is held at its pre-ride height above
+    // Death too (liftlogic::Hold), so the pitch stays.
     if (g_rideDzFrame == framelimiter::Frame() && g_rideDzState == ctx.rdi) {
-        reinterpret_cast<float*>(ctx.rdi + 0x150)[2] += g_rideDz;
+        float* look = reinterpret_cast<float*>(ctx.rdi + 0x150);
+        look[2] = liftlogic::Hold::Step(look[2], g_rideLookTarget, g_rideDz, g_rideDt);
         g_rideDzFrame = 0;
     }
     uintptr_t state = ctx.rdi;
@@ -1769,13 +1797,13 @@ void SetHorseGameAim(bool on) {
 bool LiftRide() { return g_liftRide.load(std::memory_order_relaxed); }
 void SetLiftRide(bool on) {
     if (g_liftRide.exchange(on) != on)
-        logger::Info("Camera: on a moving lift the camera {} (F2 Dev > Testing)",
+        logger::Info("Camera: on a moving lift the camera {} (dev sw)",
                      on ? "rides along" : "is the game's (follows only through the distance clamp)");
 }
 bool LiftJumpGame() { return g_liftJump.load(std::memory_order_relaxed); }
 void SetLiftJumpGame(bool on) {
     if (g_liftJump.exchange(on) != on)
-        logger::Info("Camera: a jump on a moving lift {} (F2 Dev > Testing)",
+        logger::Info("Camera: a jump on a moving lift {} (dev sw)",
                      on ? "keeps the game's camera" : "gets the jump camera hold like any jump");
 }
 bool RailNoOffset() { return g_railNoOffset.load(std::memory_order_relaxed); }

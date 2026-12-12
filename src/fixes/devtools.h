@@ -63,9 +63,9 @@
 //                                (enemywins), "Aim: target name at lock-on size" (aimscale), "Middle-click split: stop
 //                                first" (splitstill), "Captions: log sound event names" (captionlog), "Climb: / Move:
 //                                stuck check per time" (climbfix, movefix); shortpresses: the always-on short-press
-//                                latch off for comparisons; dust, liftride, liftjump, railoffset: "Dust: back to Death
-//                                when frozen", "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail
-//                                cameras: no height/side offset"
+//                                latch off for comparisons; dust, railoffset: "Dust: back to Death when frozen", "Rail
+//                                cameras: no height/side offset"; liftride, liftjump: the always-on lift camera ride /
+//                                lift jump without the jump hold off for comparisons
 //   face=<x>,<y>,<z>             test only: turn Death toward that point (e.g. a crystal switch before an attack)
 //   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
 //                                skip still comes (Samael's intro walk; checks the control-back watch)

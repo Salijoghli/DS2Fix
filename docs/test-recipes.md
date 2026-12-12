@@ -390,8 +390,7 @@ arrival (flags read: `Z2_MD3_Rm10_Corruption_Removed` True, `Z2_MD3_Rm10_Elevato
 moving up|down`, `LiftTest: ride 1 ended ...`, on ride 2 `Camera: jump on a moving lift: the jump camera hold is left
 out`, then `Camera: moving platform ride ended (...)` and `LiftTest: RESULT PASS` (camera-to-Death height within 6
 units; the jump ride may read FAIL in the probe's sample: what counts there is the log line and that the camera stays
-with Death in the shots). Off-switch comparison: F2 Dev > Testing "Lift: camera rides along" / "Lift: jumps keep the
-game's camera" off, ride again: the camera drifts (needs the game's Camera Autocenter off) / stays high on a jump.
+with Death in the shots). Off comparison: dev `sw=liftride=0` / `sw=liftjump=0`, ride again: the camera drifts (needs the game's Camera Autocenter off) / stays high on a jump.
 Session 2026-12-02: the Low waypoint is on the platform (confirmed); the switches above are from the level data, not
 ridden yet.
 

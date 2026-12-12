@@ -49,8 +49,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
-- **Lift camera finds the lift**: the camera now checks everything Death stands on, so lifts the old check never
-  saw (the Kingdom of the Dead dungeon lift) can carry it too. F2 Testing switch "Lift: camera rides along", on.
+- **Camera on lifts**: on a moving lift the camera now keeps its height and angle to Death, going up and going down,
+  instead of ending far above him looking down or below him looking up (the Kingdom of the Dead dungeon lift).
 - **No error report after a travel while split**: travelling right after Soul Splitter could make DS2Fix's gun
   key check read the body the game was taking apart, which wrote a crash dump (the game went on). That body is no
   longer read.

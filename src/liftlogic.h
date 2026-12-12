@@ -123,6 +123,59 @@ private:
     bool riding_ = false;
 };
 
+// What the camera keeps during a ride: its height and its look-at height relative to Death, as they were before the
+// lift started moving. Adding the platform's step to the camera (the first version) overshot by 230..310 units
+// (2026-12-12): the game's own follow and distance clamp move the camera too. Instead, before the game's step each
+// frame the camera and look-at are put back to Death's height plus the pre-ride offsets (rate limited, so a drift
+// that built up before the ride was confirmed is taken in smoothly); the game then only adds its sideways follow.
+class Hold {
+public:
+    static constexpr int kSize = 256;            // frames of history (about 4 s at 60 fps)
+    static constexpr float kCatchRate = 400.0f;  // units / s on top of the lift's own step
+
+    // Every frame while no ride is active: the camera's and the look-at's height above Death's feet.
+    void Record(double now, float camRel, float lookRel) {
+        hist_[head_] = {now, camRel, lookRel};
+        head_ = (head_ + 1) % kSize;
+        if (count_ < kSize) ++count_;
+    }
+    // A ride starts; the lift started moving at `since`: the offsets recorded last at or before it (the oldest if
+    // none is that old). False with no history.
+    bool Start(double since) {
+        if (!count_) return false;
+        int best = -1;
+        for (int i = 0; i < count_; ++i) {
+            int k = (head_ - 1 - i + kSize) % kSize;
+            best = k;
+            if (hist_[k].t <= since) break;
+        }
+        camRel_ = hist_[best].cam;
+        lookRel_ = hist_[best].look;
+        return true;
+    }
+    void Clear() { count_ = 0; head_ = 0; }
+    float CamRel() const { return camRel_; }
+    float LookRel() const { return lookRel_; }
+
+    // Moves `current` toward `target` by at most |liftStep| + kCatchRate * dt.
+    static float Step(float current, float target, float liftStep, double dt) {
+        float maxStep = std::fabs(liftStep) + kCatchRate * static_cast<float>(dt);
+        float d = target - current;
+        if (d > maxStep) d = maxStep;
+        if (d < -maxStep) d = -maxStep;
+        return current + d;
+    }
+
+private:
+    struct Entry {
+        double t;
+        float cam, look;
+    };
+    Entry hist_[kSize] = {};
+    int head_ = 0, count_ = 0;
+    float camRel_ = 0.0f, lookRel_ = 0.0f;
+};
+
 // Which of the objects under Death's feet counts as his ground object in a frame. The character physics hands over
 // every contact each step; more than one can be under the feet (the lift platform and a switch or prop riding on
 // it). The first one in a frame is taken, but the object picked in the previous frame wins whenever it is offered

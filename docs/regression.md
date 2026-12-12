@@ -196,7 +196,7 @@ and the known-bugs table (fixed / verified).
 | Aim higher, aim view, circle size | test_aimpitch; aimpitchtest | code + game | U | aimpitchtest not in R (needs Redemption selected; gear= can open a popup that halts the toolkit) |
 | Horse aim | test_horseaim; horsetest | code + game | U | horsetest not in R (summons Despair, ~45 s) |
 | Camera behind the pause menu | test_campause | code | U | - |
-| Lift / rail cameras, wobbling props | test_lift | code | U | lifttest needs a save past the Kingdom of the Dead and hand steering |
+| Lift / rail cameras, wobbling props, lift hold | test_lift | code | U | lifttest needs a save past the Kingdom of the Dead and hand steering |
 | Quick presses at low frame rates (the short-press latch) | test_inputlatch; swingtest `tap=1` (the gear press down and up in one frame at 20 FPS, RN02a: a zip per tap; dev `sw=shortpresses=0`: none) | code + game | U | swingtest not in R (needs the RN02a hook chain) |
 | Climbing at high FPS (#32, #33) | test_climb | code | U | climbtest needs a wall (recipe "not walked yet"; 2026-12-12: the recipe's spot is over a kill pit, see test-recipes.md) |
 | Smooth keyboard movement | test_smoothmove | code | U | - |

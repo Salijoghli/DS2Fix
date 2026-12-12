@@ -855,8 +855,8 @@ character got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripw
   is carried with Death's moving ground object (the character physics' contact under his feet); a jump that takes off
   during a ride or within 0.5 s of one gets no jump camera hold (the hold is an F2 Dev > Testing switch, off by default: jumps use the game's camera), because the hold keeps the camera at its take-off
   height in the world while the lift goes on moving Death. Rail cameras (`TrackCameraState`, elevator rides) get no
-  height / side offset. F2 Dev > Testing: "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail
-  cameras: no height/side offset". Check: `DS2Fix_lifttest` (docs/test-recipes.md).
+  height / side offset. Ride and lift jump are always on (dev `sw=liftride=0` / `sw=liftjump=0` for comparisons);
+  F2 Dev > Testing: "Rail cameras: no height/side offset". Check: `DS2Fix_lifttest` (docs/test-recipes.md).
   Ground detection (2026-12-12): the game's own ground record (physics component +0xA0, set in the contact handler
   0x140735A9C) only takes actors of type vtbl[0x258] == 0x40 whose normal points against the caller's cast
   direction; on the Z2_MD3 room 10 lift it never fired (`ground object none`, 1380 units ridden). A session with a
@@ -865,11 +865,13 @@ character got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripw
   (`camera.groundContact`) now takes any actor contact with a nearly vertical normal (|z| >= 0.75, sign not pinned
   down; the log line `Camera: Death stands on <class> (body kind, normal z ...)` shows it, once per object). Not yet
   Ridden 2026-12-12: detection works (`Death stands on zone02_md3_rm10/z2_md3_rm10_elevator (normal z +1.00, actor)`;
-  the floor contact normal is +z; the switch crystals riding on the platform are offered first and picked), but the
-  carry overshoots: LiftTest off by 312 (up) / 230 (down) units, the camera ends far above Death going up (as with
-  the switch off: the game's distance clamp already follows) and sinks below him going down. The carry has to make
-  up only what the game's follow misses (e.g. hold the camera-to-Death height after the clamp), not add the full
-  platform step.
+  the floor normal is +z; the switch crystals riding on the platform are offered first and picked, same motion).
+  Adding the platform's step overshot (LiftTest off by 312 up / 230 down): the game's follow and clamp move the
+  camera too. Now `liftlogic::Hold`: before the game's step the camera and look-at are set back to Death's height plus
+  their offsets from before the lift moved (history ring, rate limited). Session liftcam3: ride down off by 4.3
+  (pitch 1.7 deg); ride up ended at the pre-ride offset (LiftTest's 28 is against its start sample, taken after
+  1.2 s of drift: `holds the camera +59 ... (now +93)`); shots keep a level view, the off run (`sw=liftride=0`)
+  ends top-down going up and looking up from below going down.
 - **Aiming on Despair** (`camera.cpp` "Aim on the horse", `src/horseaimlogic.h`, unit tested): the horse aims with the
   same `TargetCameraState` as on foot. Centred behind Death (the on-foot aim view: no side offset) the reticle's aim ray
   ran through Death into the horse (2026-12-02), so while the gear owner's mounted flag is set (`gearscroll::Riding()`)
