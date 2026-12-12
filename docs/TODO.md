@@ -355,7 +355,12 @@ Released in v0.6.0, F2 test switches still in:
   2026-12-12: on, W held, the split came ~50 ms after the click ("used after the move stick was held at rest"), off at
   once; the loop itself not measured (the captions event log names each event once): needs a repeat count (idletest).
   Probe `DS2Fix_splitsteptest` (tries=5, delay=12; recipe: devtest god=1, gear=soulsplitter,
-  goto=Z1_OS_03/12956,-4499,13042) built; first run 2026-12-12 cut short before the first try (NG+ intro + travel), no numbers yet. The gear wheel with
+  goto=Z1_OS_03/12956,-4499,13042) run 2026-12-12 (devtest also gear=deathgrip, so Soul Splitter is a
+  DS2Fix selection; DS2Fix_padtest): 5 off / 5 on splits mid-run, all split. Not reproduced by this signal: every 3 s window
+  (off, on, from standing) had the same 3 x armor_base_foley_walk, the no-split control 1; the only "other" trigger object
+  fired in the control too (not a split body); no trigger from a left-behind body in any try. Split delay off 38-50 ms, on
+  313-317 ms (the 0.25 s fallback, not the 3 still reads: the virtual pad was plugged in). Needs another signal (per-emitter
+  Wwise game object, or the left soul's animation state) or the user's ear. The gear wheel with
   one lock-on target is always on (2026-12-12 at Samael: on stepped the gear, off left the wheel to the game).
 
 Accessibility (picture), work/acc-visual:
