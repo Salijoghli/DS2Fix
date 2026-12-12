@@ -25,6 +25,8 @@
 //   objective=<quest>/<objective>=<locked|active|done|complete>   (complete = quantity, as quest scripts count);
 //                                objective=<quest>/<objective> reads it; quest=<quest> reads the quest's status
 //   give=<item class>[*<n>]      e.g. give=gear_ghosthook/death_ghosthook
+//   equip=<item class>           test only: equip that item (its equipExclusive), given first if not held, e.g.
+//                                equip=weapons/weapon_hammer_hell_maul (a heavy secondary for air slams)
 //   gear=<deathgrip|voidwalker|redemption|interdiction|soulsplitter|all>
 //   level=<n> / xp=<n> / heal / god=<0|1>
 //   script=<Object>.<function>(<arg>, ...)   a global script object's function, as the movies call them ("#n" = number)
@@ -66,8 +68,7 @@
 //                                shortpresses (short-press latch), dust, liftride, liftjump (lift camera ride / lift
 //                                jump without the jump hold), enemywins (Deathgrip enemy targets win over Soul
 //                                Splitter), aimscale (aim target name at lock-on size), sacwarn (question before a
-//                                legendary is sacrificed), jumphold / landshake ("Jump camera: hold through jumps" /
-//                                "skip the landing shake")
+//                                legendary is sacrificed), jumphold ("Jump camera: hold through jumps")
 //   face=<x>,<y>,<z>             test only: turn Death toward that point (e.g. a crystal switch before an attack)
 //   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
 //                                skip still comes (Samael's intro walk; checks the control-back watch)
