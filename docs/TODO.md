@@ -14,6 +14,10 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   2026-12-12 (Z2_MD2_Rm14 mummies, key 6 = ABILITY4): ~10 locked casts (floor, during jumps, from a bone-pile slope
   ~70 units up) all took the direct path (no `TpSlash: search found` line); the height-fail case needs a spot with
   the locked enemy 50+ units above / below and still in reach (dev `sw=tpslash=0` for the off side).
+  2026-12-12 work/f2bundle (NG+ save, Rm14, `tools/session/f2bundle.py tpslash`: dev `tpcast=<dz>` raises Death and
+  presses 6, `tpland` names the target the dash went to): no Teleport Slash search and no dash in 16 casts; the run
+  was spoiled by a leftover swingtest round that started in the middle (it teleported Death to RN02a's coordinates
+  inside Rm14 and logged a first-chance AV at exe+0x446e7f, dump kept in the session folder). Not checked yet.
 - [ ] **Cut weapons in chests** (2026-12-11, branch work/cutweapons): chest rolls, share, panels checked in game
   (docs/development.md "Cut weapons in chests"). Equipped and swung in hand: done (all five). Open: a fight with an enemy that
   really spawns (boss=gharn/skip didn't start Gharn) and damage numbers landing; then the user opens a few chests at 17-30 with
@@ -37,6 +41,10 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   one frame count". 2026-12-12 swingtest RN02a 20 FPS `hitch=100,300,500 hitchat=pregrab,grab` (hitch at hook 1):
   no hang off or on (Grab Ceiling 0.43-0.60 s in all 12 tries): those moments don't hit the release window; needs a
   hitch on grab frames 13-15.
+  2026-12-12 work/f2bundle: dev `winhitch=150` makes exactly that hitch (a 150 ms frame when the release
+  transition's time is in 0.400-0.433, so the next 0.1 s step lands past 0.5). Not measured: on the NG+ save at RN02a
+  (25 FPS, pad and keyboard rounds) Death never zipped (0 zips in 16 tries, gear button pressed with a target in
+  reach, `selgear=1` after `gear=deathgrip`): check which gear is active first (pre-NG+ save, or the right selgear).
 - [ ] **Quick presses at low frame rates** (2026-12-11, branch work/gripfps; Death Grip swings at 20-40 FPS, seventh
   pass in docs/development.md): the game drops a press let go before its next once-per-frame input read; DS2Fix keeps
   it for one frame (keyboard, mouse, controller). Measured: 20 FPS taps 1-5 of 6 -> 6 of 6, RN02a hook chain with
@@ -265,6 +273,10 @@ Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Rail camera** (2026-11-28): an elevator ride with Height 28 (recipe "Lift camera"). F2: "Rail cameras: no
   height/side offset". The lift camera itself is done (2026-12-12, switches removed). Rail: the Z2_MD2 Rm03 chain elevator didn't
   start (`event=` found no `Z2_MD2_Rm03_Elevator_PlayerOnSwitch` object; attacks at the top platform's crystal missed).
+  2026-12-12 work/f2bundle: PASS. Rm03 walkway rail (`Z2_MD2_Rm03_FocusCam_VSM`, trigger TrgReg_01 at 6611,-6894;
+  `pos=6500,-6950,-6105`, `walk=6800,-6750,-6105/1.0`, then the same walk held: no ground there), Height 28 / Side 20:
+  `TrackCameraState` entered; applied offset (dev `camoff`) switch on 0 / 0, off +28 / +20, on again 0 / 0; free
+  camera before +28 / +20. No lift ride line meanwhile. The switch can go.
 - [ ] **Abyssal Forge balls** (#42, #43): `DS2Fix_balltest` "stuck=1" passes; does a put-back ball roll again (recipe
   "Abyssal Forge balls"). F2: "Ball: Shadow Helm bridge", "Ball: Abyssal Forge stuck balls".
 - [ ] **Phasewalker after Lilith** (#48): `DS2Fix_gearswaptest` (recipe); a save before her scene for the real check.
@@ -272,6 +284,15 @@ Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Scene skips**: Esc / Start that skip a scene don't open the pause menu; no slow scripted walk after a skip
   (Samael's intro, recipe "Samael's intro"). F2: "Esc / Start after a scene". Control back after a skip is always on
   (2026-12-12, `cutlate=1`: on ended the late walk 3.7 s after the skip, off left Death walking; switch removed).
+  2026-12-12 work/f2bundle (`f2bundle.py guardpad`, scene Z2_MD2_Rm14_Cine, key held from 5.5 s to 1.5 s after the
+  end): PASS. Pad Start off: pause menu; on: none (`controller 0 Start released after the scene ... kept`); a fresh
+  Start after it: pause menu. Esc the same (off pause, on kept, fresh Esc pauses). Space still skips (2.0 of 8.0 s).
+  One pad A press only shows the prompt (as designed: a second press confirms). The switch can go.
+- [ ] **NG+ / new game story video: nothing pauses** (2026-12-12, work/f2bundle, one key at a time during the video,
+  log + screenshot): Esc nothing (no pause, no skip), Space nothing, Enter nothing, left click nothing, pad Start and
+  pad A show the game's "Skip" prompt with the B icon. Against the Esc rule (Esc pauses, never skips). Also: the test
+  driver's skip (pad A + Enter) didn't skip it, both launches sat out the whole ~125 s video; the prompt's button
+  is B.
 - [x] **Enemy name while aiming**: enemy name / level keep the lock-on size while aiming a gun. Done 2026-12-12:
   switch removed after the on/off game test (Redemption at the Z2_MD2_Rm14 mummies; dev `sw=aimscale=0`).
 - [x] **Legendary sacrifice question**: the game's sacrifice question also before a legendary. Done 2026-12-12:

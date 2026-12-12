@@ -41,6 +41,9 @@ SafetyHookMid g_sampleHook, g_fireHook;
 std::atomic<bool> g_on{true};
 std::atomic<unsigned> g_crossed{0}, g_applied{0};
 ::animwindow::Cache g_cache;  // game thread only
+std::atomic<int> g_testHitchMs{0};       // test only (winhitch)
+std::atomic<unsigned> g_testHitches{0};
+uint64_t g_testHitchTick = 0;            // game thread: when the last one was (GetTickCount64)
 
 template <class T>
 bool Read(uintptr_t a, T& out) {
@@ -67,6 +70,15 @@ void OnFire(safetyhook::Context& ctx) {
     if (!Read(win + kWinTrans, tr) || !Read(win + kWinStart, s) || !Read(win + kWinEnd, e) || !Read(win + kWinFire, f))
         return;
     const float t = ctx.xmm6.f32[0], lo = tr / kFrames, hi = f / kFrames;
+    if (int ms = g_testHitchMs.load(std::memory_order_relaxed); ms > 0 && tr == 13 && f == 15 && s == 0 && e == 15 &&
+        t > 0.4005f && t < lo) {  // test only: the next frame (dt 0.1) lands past the fire frame
+        if (GetTickCount64() - g_testHitchTick > 300) {
+            unsigned n = ++g_testHitches;
+            if (n <= 40) logger::Info("AnimWindow: test hitch #{} of {} ms at time {:.3f} (transition frames 13..15)", n, ms, t);
+            Sleep(static_cast<DWORD>(ms));
+            g_testHitchTick = GetTickCount64();
+        }
+    }
     if (!g_cache.Step(reinterpret_cast<const void*>(cond), t, FrameNow(), lo, hi, true)) return;
     unsigned n = ++g_crossed;
     const bool on = g_on.load(std::memory_order_relaxed);
@@ -88,6 +100,8 @@ void SetEnabled(bool on) {
 }
 unsigned Crossed() { return g_crossed.load(); }
 unsigned Applied() { return g_applied.load(); }
+void SetTestHitch(int ms) { g_testHitchMs = ms; }
+unsigned TestHitches() { return g_testHitches.load(); }
 
 void Install() {
     uintptr_t a = memory::Resolve(patches::kAnimWindowSample), b = memory::Resolve(patches::kAnimWindowFire);

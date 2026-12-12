@@ -1815,6 +1815,9 @@ void SetLiftJumpGame(bool on) {
                      on ? "keeps the game's camera" : "gets the jump camera hold like any jump");
 }
 bool RailNoOffset() { return g_railNoOffset.load(std::memory_order_relaxed); }
+void TestOffsetNow(float& height, float& side, bool& rail) {
+    height = g_curHeight, side = g_curSide, rail = g_stateRail;
+}
 void SetRailNoOffset(bool on) {
     if (g_railNoOffset.exchange(on) != on)
         logger::Info("Camera: rail cameras (elevator rides, TrackCameraState) {} (F2 Dev > Testing)",

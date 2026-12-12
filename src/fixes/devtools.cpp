@@ -431,6 +431,7 @@ int PlaySceneRaw(void* obj) {
 
 // ---- game state
 
+int g_tpVk = '6';  // test only: the tpcast key
 void* Player() { return cheats::dev::Player(); }
 
 void* PlayerWorld() { return WorldOf(Player()); }
@@ -1082,14 +1083,55 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "liftjump") camera::SetLiftJumpGame(on);
         else if (name == "railoffset") camera::SetRailNoOffset(on);
         else if (name == "tpslash") tpslash::SetEnabled(on);
+        else if (name == "endguard") cutsceneskip::SetEndGuard(on);
         else if (name == "sacwarn") sacrifice::SetWarnLegendary(on);
         else if (name == "possframe") possessedframe::SetEnabled(on);
         else if (name == "headroom") dollrotate::SetHeadroom(on);
         else if (name == "jumphold") camera::SetJumpHold(on);
         else if (name == "landshake") camera::SetLandingShakeSkip(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump, railoffset, tpslash, sacwarn, possframe, headroom, jumphold or landshake");
+                         "dust, liftride, liftjump, railoffset, tpslash, endguard, sacwarn, possframe, headroom, jumphold or landshake");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
+    }
+    if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down
+        auto p = Split(arg, ',');
+        float dz = p.empty() ? 0.f : static_cast<float>(std::atof(p[0].c_str()));
+        int vk = p.size() > 1 ? static_cast<int>(std::strtol(p[1].c_str(), nullptr, 0)) : '6';
+        void* pl = Player();
+        float at[4] = {};
+        if (!pl || !GetPos(pl, at)) return Fail("tpcast: no player");
+        float to[3] = {at[0], at[1], at[2] + dz};
+        std::string r;
+        if (dz != 0.f && !SetPlayerPos(to, r)) return Fail("tpcast: " + r);
+        INPUT in{};
+        in.type = INPUT_KEYBOARD;
+        in.ki.wVk = static_cast<WORD>(vk);
+        bool sent = ::input::Send(in);
+        g_tpVk = vk;
+        return Note(std::format("tpcast dz {:+.0f}: Death {} {}, key {:#x} down {}", dz, Vec(at), r, vk, sent ? "sent" : "NOT sent"));
+    }
+    if (cmd == "tpup") {  // test only: the tpcast key up
+        INPUT in{};
+        in.type = INPUT_KEYBOARD;
+        in.ki.wVk = static_cast<WORD>(g_tpVk);
+        in.ki.dwFlags = KEYEVENTF_KEYUP;
+        return ::input::Send(in) ? Note("tpup") : Fail("tpup: not sent");
+    }
+    if (cmd == "tpland") return Note("tpland: " + tpslash::TestLand());  // test only: where the last dash went
+    if (cmd == "camoff") {  // test only: the camera offset applied now (rail cameras)
+        float h = 0, sd = 0;
+        bool rail = false;
+        camera::TestOffsetNow(h, sd, rail);
+        return Note(std::format("camoff: height {:+.1f} side {:+.1f} rail camera {} (switch {})", h, sd, rail ? "yes" : "no",
+                                camera::RailNoOffset() ? "on" : "off"));
+    }
+    if (cmd == "winhitch") {  // test only: winhitch=<ms>: a long frame just before the hook release window (0 = off)
+        animwindow::SetTestHitch(std::atoi(arg.c_str()));
+        return Note(std::format("winhitch {} ms (hitches so far {}, stepped over {}, taken {})", std::atoi(arg.c_str()),
+                                animwindow::TestHitches(), animwindow::Crossed(), animwindow::Applied()));
+    }
+    if (cmd == "endguard") {  // test only: the Esc / Start guard's count of kept presses / releases
+        return Note(std::format("endguard {} (kept {})", cutsceneskip::EndGuard() ? "on" : "off", cutsceneskip::EndGuardKept()));
     }
     if (cmd == "cutlate") {  // test only: skips without the delay run / hold (the late scripted walk comes back)
         cutsceneskip::SetTestLateSkip(arg != "0");
