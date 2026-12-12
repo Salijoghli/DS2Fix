@@ -130,26 +130,37 @@ void NoteHold(double now) {
     }
 }
 
-// Dust from the attachment map (he is in it while perched on Death). The game sometimes makes a new crow object in the
-// same world (seen 2026-12-10): the one perched last is the one kept.
+// Takes over `dust` (an owned reference) as the Dust to watch.
+void Adopt(void* dust, void* player, const char* how) {
+    if (g_dust) {  // the same world: released as the game releases its objects
+        EndHold("another crow object", timing::Seconds());
+        scriptvm::Release(g_dust);
+    }
+    g_dust = dust;
+    g_watch = {};
+    g_world = WorldOf(player);
+    if (!g_loggedReady) {
+        g_loggedReady = true;
+        logger::Info("Dust: found ({}); frozen-in-the-air check on", how);
+    }
+}
+
+// Dust: Death's script member Crow (set as soon as Death is in a world, 2026-12-12: also while Dust is frozen in the
+// air right after a load or a fast travel, before he ever perched), else the attachment map (he is in it while perched
+// on Death). The game sometimes makes a new crow object in the same world (seen 2026-12-10): the newest one is kept.
 void Scan(void* player) {
+    bool hasCrow = false, crowNull = true;
+    if (void* crow = scriptvm::MemberObject(player, "Crow", &hasCrow, &crowNull)) {
+        if (crow != g_dust && scriptvm::ClassName(crow) == "dust/dust") return Adopt(crow, player, "Death's crow");
+        scriptvm::Release(crow);
+        if (crow == g_dust) return;
+    }
     int n = fixes::appearance::AttachmentPairs(player, g_pairs, 1024);
     for (int i = 0; i < n; ++i) {
         void* child = g_pairs[i][0];
         if (child == g_dust || scriptvm::ClassName(child) != "dust/dust") continue;
         scriptvm::AddRef(child);
-        if (g_dust) {  // the same world: released as the game releases its objects
-            EndHold("another crow object", timing::Seconds());
-            scriptvm::Release(g_dust);
-        }
-        g_dust = child;
-        g_watch = {};
-        g_world = WorldOf(player);
-        if (!g_loggedReady) {
-            g_loggedReady = true;
-            logger::Info("Dust: found (perched on Death); frozen-in-the-air check on");
-        }
-        return;
+        return Adopt(child, player, "perched on Death");
     }
 }
 

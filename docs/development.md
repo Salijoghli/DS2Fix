@@ -2446,9 +2446,19 @@ then the Crow native teleportTo 0x1405549E0 moves him; `Behavior._shouldTeleport
 holds the "TakeOff Player" pose at one point in mid-air until Death comes within range of one (2026-12-10, Z1_OS_06
 16238,275,12737 on Despair, game MCP tracks every frame: frozen 1.0 s and 1.4 s while riding on, over 10 s with Death
 stopped after 0.7 s of riding).
-**The fix** (src/fixes/dust.cpp, decision src/dustlogic.h, unit tests tests/test_dust.cpp): Dust is found when he
-perches on Death (a dust/dust child in the world attachment map, appearance::AttachmentPairs; the one perched last is
-kept, a reference held while Death stays in that world). Every 0.1 s in gameplay his getScriptState and his Behavior's
+**The fix** (src/fixes/dust.cpp, decision src/dustlogic.h, unit tests tests/test_dust.cpp): Dust is Death's script
+member `Crow` (class dust/dust, set as soon as Death is in a world); without it, the dust/dust child of Death in the
+world attachment map once he perches (appearance::AttachmentPairs). A reference is held while Death stays in that
+world. Until 2026-12-12 only the perch found him, so right after a load, fast travel or goto (Dust frozen in
+TravelToTarget with a null Target: 27 s on foot, 28 s 114 units from Death on Despair, until the 30 s idle timer sent
+him to Death) the fix didn't see him; with `Crow` he is found at once and sent back after 1.1 s.
+**The Dust call** (GAMEPLAY_WATCHER, Z / LS click; dust/dust onGuidanceButtonDown -> his GuidanceBehavior
+dust/DustQuestObjectiveBehavior, whose validate resolves the nearest quest waypoint of its Filter
+(getNearestQuestWaypoint); none -> onFindWaypointFailed: the UI_Error sound, he doesn't fly): 2026-12-12, pre-NG+
+save, dusttest call=1: at Z1_OS_06 UI_Call_Crow + UI_Error with the fix on and off (no quest waypoint for him there at
+that point of the story), in Z5_WS_Rm01 Death's "Go." / "Dust - what do you see?" and dust_teleport, fix on and off.
+"Dust never came" there was the game's own answer. The probe's key press must be held ~0.6 s (0.15 s was not taken).
+Every 0.1 s in gameplay his getScriptState and his Behavior's
 Target are read through the script VM (src/scriptvm.cpp: patches.h kScriptExternalA / kScriptCallArgs, the Name
 constructor, the function lookup, the argument stack of the movies' ExternalInterface call). Three rules:
 - **Hold him on Death** (2026-12-11): while he is on Death (PerchOnOwnerIdle / PerchOnOwnerFlip / ForceLandOnOwner /

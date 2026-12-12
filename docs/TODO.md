@@ -342,7 +342,11 @@ Open decisions:
   16238,275,12737; screenshots, reports 14-12-09 / 14-12-24): fix built, waiting for the user's confirmation (F2 Dev >
   Testing "Dust: back to Death when frozen"); then drop the switch and add a regression check. 2026-12-12: dusttest
   at the user's spot on Despair (pre-NG+ save) found no Dust in 90 s (`RESULT SKIP Dust never perched on Death`),
-  as the user's "Dust never came" when calling him.
+  as the user's "Dust never came" when calling him. Checked 2026-12-12 (dusttest call=1, pre-NG+ save): after the
+  goto Dust hung in TravelToTarget with a null Target (27 s on foot, 28 s 114 units from Death on Despair) and the fix
+  never saw him, as it found him only once he perched: now found as Death's script member Crow at once (sent back
+  after 1.1 s). The call itself: the game answers with UI_Call_Crow + UI_Error (no quest waypoint for Dust's
+  guidance at that point of the save), fix on and off alike: game state, not DS2Fix.
   Cause (game MCP tracks, 2026-12-10): after the take-off from Death his wander behavior (Filter e.g.
   OS_06_Wander_A) finds no waypoint of its filter near Death (getValidTargets empty, Behavior.Target null), so he holds
   his take-off pose at one spot in mid-air (TravelToTarget): 1.0 s / 1.4 s while Death rode into range, over 10 s
