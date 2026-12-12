@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drv  # noqa: E402
 
 # Seconds to wait after a SHOT line before grabbing, per probe (the frame the probe set up must be on screen).
-DELAY = {'JumpTest': 0.0, 'BarsTest': 0.8}
+DELAY = {'JumpTest': 0.0, 'JumpCamTest': 0.0, 'BarsTest': 0.8}
 DEFAULT_DELAY = 0.5
 
 

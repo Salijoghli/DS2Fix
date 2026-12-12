@@ -278,6 +278,17 @@ Built for v0.6.1 (CHANGELOG.md):
   switch removed after sacrificetest's question checks passed (dev `sw=sacwarn=0`).
 - [ ] **Jump camera hold** (off by default, 2026-12-05: still needs work): rework, then check jumps, combos, slams and
   landings. F2: "Jump camera: hold through jumps", "Jump camera: skip the landing shake".
+  2026-12-12 measured (`DS2Fix_jumpcamtest`, meadow, 2 rounds, off / hold / hold+shake; numbers from
+  `tools/jumpcam.py`): the game's camera doesn't move on a standing jump (0.1 units), so the hold changes nothing
+  there. Air combo: off = 13-31 units / 33-35 deg of camera travel and a 6-7 deg one-frame pitch snap at landing; hold
+  = 1.2 units, max 0.56 deg per frame, no snaps. Evade in the air (Fall - Quick): off = 3.5-8.6 deg per-frame pitch
+  steps; hold none. But every held landing leaves the view off the game's (air combo 21 deg, secondary air combo
+  15 deg, running jump 9-11 units + 5-10 deg) and the release blends it out over ~5 s ("landing release over after
+  4.8-5.1 s"): 2-6 deg / 6 units still off 3-4 s after landing. Ground roll: never held (OK). "Skip the landing
+  shake": 0 shakes skipped in 16 held landings; normal landings have no game shake (0.1 units / 0.02 deg), the
+  heavy one is excluded by design: the switch does nothing measurable. Not reached: double jump (2nd press at 0.35 s
+  gave no second jump), air slam (the save's secondary is light melee: Air Combo 1-3 only). Rework idea: a faster
+  release (catch-up within ~1 s) instead of the 4 s blend.
 - [ ] **Griffon flight skip** (2026-12-01): only on inside `DS2Fix_ridetest`; from a save before Cutscene 15.1
   check the RideTest RESULT, a normal landing at Z3_LD_Rm01 and the autosave, then switch it on always.
 

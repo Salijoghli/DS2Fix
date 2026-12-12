@@ -63,6 +63,21 @@ class", fix the class here), `JumpTest: keys (VK): ... secondary 0x2 ...`, per r
 takes them: `<tag>_jump_r<round>_<nn>`), `JumpTest: RESULT PASS 7 of 7 rounds passed`. A round dropped for a menu logs
 `JumpTest: paused` and reruns.
 
+## Jump camera measurements (jumpcamtest)
+
+```
+DS2Fix_devtest:      god=1
+                     goto=Z1_OS_03/12956,-4499,13042
+DS2Fix_jumpcamtest:  delay=3
+                     weaponkey=0x2
+                     rounds=2
+```
+~6 min after the goto: 8 cases (stand, run, double, aircombo, slam, dodge, airdodge, fall) x off / hold / hold+skip
+shake, Death put back with pos= before each. Rows in `DS2Fix_jumpcam.csv` (restore moves it into the work dir), then
+`python -I tools/jumpcam.py <csv> <out.md>`. The watcher's SHOT screenshots lag 1-2 s behind the cues: use the CSV for
+timing. The fall case starts with a teleport 600 up, which the hold reads as a jump (not a real ledge fall). Dev
+`sw=jumphold=0|1`, `sw=landshake=0|1` flip the two F2 switches.
+
 ## Black bars (barstest)
 
 ```

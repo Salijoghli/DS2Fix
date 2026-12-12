@@ -1085,8 +1085,10 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "sacwarn") sacrifice::SetWarnLegendary(on);
         else if (name == "possframe") possessedframe::SetEnabled(on);
         else if (name == "headroom") dollrotate::SetHeadroom(on);
+        else if (name == "jumphold") camera::SetJumpHold(on);
+        else if (name == "landshake") camera::SetLandingShakeSkip(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump, railoffset, tpslash, sacwarn, possframe or headroom");
+                         "dust, liftride, liftjump, railoffset, tpslash, sacwarn, possframe, headroom, jumphold or landshake");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "cutlate") {  // test only: skips without the delay run / hold (the late scripted walk comes back)

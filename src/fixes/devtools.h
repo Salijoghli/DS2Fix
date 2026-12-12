@@ -66,7 +66,8 @@
 //                                shortpresses (short-press latch), dust, liftride, liftjump (lift camera ride / lift
 //                                jump without the jump hold), enemywins (Deathgrip enemy targets win over Soul
 //                                Splitter), aimscale (aim target name at lock-on size), sacwarn (question before a
-//                                legendary is sacrificed)
+//                                legendary is sacrificed), jumphold / landshake ("Jump camera: hold through jumps" /
+//                                "skip the landing shake")
 //   face=<x>,<y>,<z>             test only: turn Death toward that point (e.g. a crystal switch before an attack)
 //   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
 //                                skip still comes (Samael's intro walk; checks the control-back watch)

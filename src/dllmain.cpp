@@ -42,6 +42,7 @@
 #include "shoptest.h"
 #include "itemtexttest.h"
 #include "jumptest.h"
+#include "jumpcamtest.h"
 #include "lifttest.h"
 #include "movetest.h"
 #include "possessedtest.h"
@@ -267,6 +268,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     dusttest::Install(g_dir);   // Dust while riding Despair; nothing without the flag file
     combotest::Install(g_dir);  // key combo modifier test; nothing without the flag file
     jumptest::Install(g_dir);   // jump camera hold test; nothing without the flag file
+    jumpcamtest::Install(g_dir);  // jump camera measuring probe; nothing without the flag file
     lifttest::Install(g_dir);   // moving platform camera test; nothing without the flag file
     cheattest::Install(g_dir);  // cheats test; nothing without the flag file
     earthguntest::Install(g_dir);  // pickup gun (Earth) probe; nothing without the flag file
