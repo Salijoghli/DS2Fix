@@ -49,6 +49,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **Climbing a pole no longer stalls on Jump**: holding the stick away from the pole (climbing) and then pressing
+  Jump stopped the climb for a moment and did nothing else; now the climb goes on as in the original game. Stick away
+  and Jump pressed together still jump off.
 - **Wall run off a pole works again** (0.7.2 could get stuck in the intro): on a pole or pillar beside a wall, holding
   the stick toward the side and pressing Jump runs along the wall again as in the original game. 0.7.2's easier jump off
   poles hid that sideways stick when it also pointed away from the pole, so Death only leaned and the wall run never came.

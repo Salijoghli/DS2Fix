@@ -1050,13 +1050,15 @@ void Execute(void* movie, const std::string& raw) {
         framelimiter::SetTestSafeCap(std::atof(arg.c_str()));
         return Note("safecap " + arg);
     }
-    if (cmd == "polejump") {  // polejump=<A><B>: the F2 Testing switches "Pole jump: ..." (e.g. 11, 10, 01, 00)
-        if (arg.size() != 2) return Fail("polejump " + arg + ": needs two digits <stick away + Jump><Jump alone>");
-        polejump::SetBlockEnabled(arg[0] != '0');
-        polejump::SetFeedEnabled(arg[1] != '0');
-        return Note(std::format("polejump block {} feed {} (presses {}, feeds {}, blocked frames {})",
+    if (cmd == "polejump") {  // polejump=<A><B>[/<lead ms>]: the F2 Testing switches "Pole jump: ..." (e.g. 11, 10, 01, 00)
+        std::string ab = arg.substr(0, arg.find('/'));
+        if (ab.size() != 2) return Fail("polejump " + arg + ": needs two digits <stick away + Jump><Jump alone>[/<lead ms>]");
+        if (ab.size() < arg.size()) polejump::SetLeadMs(std::atoi(arg.c_str() + ab.size() + 1));
+        polejump::SetBlockEnabled(ab[0] != '0');
+        polejump::SetFeedEnabled(ab[1] != '0');
+        return Note(std::format("polejump block {} feed {} lead {} ms (presses {}, feeds {}, blocked frames {})",
                                 polejump::BlockEnabled() ? "on" : "off", polejump::FeedEnabled() ? "on" : "off",
-                                polejump::Presses(), polejump::Feeds(), polejump::Blocks()));
+                                polejump::LeadMs(), polejump::Presses(), polejump::Feeds(), polejump::Blocks()));
     }
     if (cmd == "animwindow") {  // the F2 Testing switch "Moves: windows crossed in one frame count" (comparisons)
         animwindow::SetEnabled(arg != "0");

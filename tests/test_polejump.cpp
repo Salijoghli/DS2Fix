@@ -159,3 +159,32 @@ TEST_CASE("polejump: a camera axis made horizontal") {
     const float down[3] = {0, 0, -1};
     CHECK_FALSE(Horizontal(down, out));
 }
+
+TEST_CASE("polejump: a stick held away before Jump (already climbing) keeps the game's move") {
+    State s;
+    Step(s, Frame(1.0, false, false));                     // at rest
+    Step(s, Frame(1.02, false, false, 0.f, -1.f, kAway));   // stick away: the game climbs
+    Step(s, Frame(1.30, false, false, 0.f, -1.f, kAway));
+    Out o = Step(s, Frame(1.52, true, false, 0.f, -1.f, kAway));  // Jump 0.5 s later
+    CHECK(o.press);
+    CHECK_FALSE(o.blockClimb);  // 2026-12-12: blocking here only stopped the climb for 0.25 s, no jump
+    State t;  // one frame of stick before the press already climbs (2026-12-12: 16 ms -> no JumpBack): the game's move
+    Step(t, Frame(2.0, false, false));
+    Step(t, Frame(2.016, false, false, 0.f, -1.f, kAway));
+    CHECK_FALSE(Step(t, Frame(2.033, true, false, 0.f, -1.f, kAway)).blockClimb);
+    State t2;  // stick and Jump in the same frame: blocked, the JumpBack fires
+    Step(t2, Frame(2.5, false, false));
+    CHECK(Step(t2, Frame(2.516, true, false, 0.f, -1.f, kAway)).blockClimb);
+    State u;  // Jump first, the stick after it within the window
+    Step(u, Frame(3.0, true, false));
+    CHECK(Step(u, Frame(3.1, true, true, 0.f, -1.f, kAway)).blockClimb);
+    State v;  // a custom lead (dev)
+    Step(v, Frame(4.0, false, false, 0.f, -1.f, kAway));
+    In in = Frame(4.2, true, false, 0.f, -1.f, kAway);
+    in.lead = 0.3;
+    CHECK(Step(v, in).blockClimb);
+    State w;  // stick back to rest and away again: the new push counts
+    Step(w, Frame(5.0, false, false, 0.f, -1.f, kAway));
+    Step(w, Frame(5.5, false, false));
+    CHECK(Step(w, Frame(5.55, true, false, 0.f, -1.f, kAway)).blockClimb);
+}

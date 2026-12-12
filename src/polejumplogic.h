@@ -11,6 +11,11 @@
 //               own Jump moves win (the wall run off a pole beside a wall: LeanLeft / LeanRight + Jump; v0.7.2 hid the
 //               whole stick and that wall run never came, the intro's Z0_CF_Rm04 pillar). Every other stick direction
 //               keeps the game's moves (the side jumps need quadrants 1 / 2).
+//               Only for a stick that left rest in the press frame or after it (`lead`, kLead = 0): one frame of stick
+//               before the press already starts a climb (MoveUp / MoveDown), the game's JumpBack is not reachable from
+//               a climb, and the block only stopped the climb for kWindow (game test 2026-12-12, RN02a pillar, block
+//               forced for any lead: stick 0 ms before Jump -> JumpBack; 16-50 ms and 0.5 s -> MoveUp > Idle >
+//               MoveUp or the climb, never a jump); there the game's own move stays.
 //   B (feed):   Jump pressed with the stick at rest feeds a full stick pointing away from the pole for as long as Jump
 //               stays held within kWindow (and the stick stays at rest); the pole update sees none of the fed stick
 //               (no climb, no lean): with the stick at rest no game move needs it.
@@ -20,10 +25,13 @@ namespace polejumplogic {
 constexpr double kWindow = 0.25;   // seconds after a Jump press that count as "with Jump"
 constexpr float kRest = 0.2f;      // dead-zoned stick length below this = at rest
 constexpr int kAway = 3;           // the controller's stick quadrant "behind Death" (135..225 degrees)
+constexpr double kLead = 0.0;      // A: the stick may leave rest at most this long before the Jump press
 
 struct State {
     double pressAt = -1e9;  // time of the last Jump press on the pole
     bool feeding = false;   // B: this press feeds the away stick
+    double offAt = -1e9;    // when the stick last left rest (on this pole)
+    bool off = false;       // the stick was off rest in the last frame
 };
 
 struct In {
@@ -34,6 +42,7 @@ struct In {
     int quadrant = 0;           // the game's stick quadrant this frame
     double now = 0;
     bool helpA = true, helpB = true;
+    double lead = kLead;        // A: see kLead
 };
 
 struct Out {
@@ -52,6 +61,8 @@ inline Out Step(State& s, const In& in) {
         return o;
     }
     const bool rest = AtRest(in.stickX, in.stickY);
+    if (!rest && !s.off) s.offAt = in.now;
+    s.off = !rest;
     if (in.jumpDown && !in.jumpPrevDown) {
         o.press = true;
         s.pressAt = in.now;
@@ -61,7 +72,8 @@ inline Out Step(State& s, const In& in) {
     if (s.feeding && !(fresh && in.jumpDown && rest)) s.feeding = false;
     o.feed = s.feeding;
     const int quadrant = o.feed ? kAway : in.quadrant;
-    o.blockClimb = fresh && quadrant == kAway && (o.feed || (in.helpA && !rest));
+    const bool withJump = s.offAt >= s.pressAt - in.lead;  // the stick left rest with the press, not long before
+    o.blockClimb = fresh && quadrant == kAway && (o.feed || (in.helpA && !rest && withJump));
     o.blockSide = o.blockClimb && o.feed;
     return o;
 }

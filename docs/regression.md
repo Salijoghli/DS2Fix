@@ -191,6 +191,7 @@ and the known-bugs table (fixed / verified).
 
 | Fix | Check | Kind | Suite | Gap |
 |---|---|---|---|---|
+| Pole jump help: Jump alone and stick away + Jump (same frame) jump off; every other pole move as in the game (climb, turn, lean, wall run off a pole, side jumps, stick held before Jump) | test_polejump (incl. the stick-before-Jump lead); `tools/session/polematrix.py rn1,rn2 --devs kb` / `rm04 --devs pad` in a session (00 vs 11 per move, `polematrix.txt`, clips of differing pairs) | code + game | U | polematrix not in R (a driver, not a flag-file probe; pad and keyboard need separate launches, ~8 min each) |
 | Camera options, editor | camedtest | game | - | not in R (~1 min, opens the editor through the pause menu) |
 | Camera editor / Appearance... from Mod Settings without the pause menu on the way (direct closing) | test_menuclose (hide from the request on, Back once the keys are up, Esc fallback, one user at a time); camedtest (Esc way vs direct: 0 visible pause list frames) | code + game | U | camedtest not in R (~1 min) |
 | Aim higher, aim view, circle size | test_aimpitch; aimpitchtest | code + game | U | aimpitchtest not in R (needs Redemption selected; gear= can open a popup that halts the toolkit) |

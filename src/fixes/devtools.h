@@ -53,7 +53,7 @@
 //   movieset=<swf>|<path>=<n>    set a number there (e.g. movieset=npcdialog|_root.m_PageMC._alpha=0). UI only.
 //   saves=allow                  switch the save guard off again (menu only; logged)
 //   report=prompt                Mod Settings' Export problem report: the note prompt, then the export (diag.h)
-//   polejump=<AB>                the F2 Testing switches "Pole jump: stick away + Jump jumps" (A) and "Jump alone jumps off" (B), 0/1 each
+//   polejump=<AB>                the F2 Testing switches "Pole jump: stick away + Jump jumps" (A) and "Jump alone jumps off" (B), 0/1 each, /<ms>: the stick may leave rest that long before Jump (A; default 0 = the press frame)
 //   animwindow=0|1               the F2 Testing switch "Moves: windows crossed in one frame count" (and its counts)
 //   envvolume=<0|1>              the F2 Testing switch "Shadows: ambient volume around the camera" (darkening checks)
 //   possframe=<0|1>              the F2 Testing switch "Inventory: possessed frames in red" (runs in menus too)

@@ -11,6 +11,8 @@ void SetBlockEnabled(bool on);
 bool FeedEnabled();
 void SetFeedEnabled(bool on);
 // Counts this session (checks): Jump presses on a pole, presses that fed the away stick, frames the climb was blocked.
+int LeadMs();       // dev: how long before the Jump press the stick may leave rest (stick away + Jump)
+void SetLeadMs(int ms);
 unsigned Presses();
 unsigned Feeds();
 unsigned Blocks();
