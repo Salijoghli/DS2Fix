@@ -5,7 +5,7 @@
 // range) and sends him back to Death after 1 s if he is in the air without a target anyway. See dust.cpp; decision in src/dustlogic.h.
 namespace fixes::dust {
 void Install();
-// F2 Testing switch until the user has confirmed it (on by default; not saved).
+// Always on; off only for comparisons in test sessions (dev sw=dust=0; not saved).
 bool Enabled();
 void SetEnabled(bool on);
 // Times Dust was sent back to Death this session (checks).

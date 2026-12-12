@@ -2501,8 +2501,8 @@ virtual pad's LB+RB summoned Despair in the test sessions):
   range edge, not the loop. The landing from afar is held too since then (two fallback take-off restarts 0.23 s after
   such a landing in run 2, none in run 3).
 0.7.1 measurements: sent back 1.1 s after the freeze began and perched at once; switch off: frozen 5.9 s until the
-track ended; meadow ride-off: TeleportStart -> TeleportEnd as before, nothing sent. F2 Dev > Testing "Dust: back to
-Death when frozen" (on, not saved; both rules) until the user confirms it.
+track ended; meadow ride-off: TeleportStart -> TeleportEnd as before, nothing sent. Always on since 2026-12-12 (the F2 switch
+was dropped after the automated on/off comparison, dusttest call=1); dev `sw=dust=0` turns it off for comparisons.
 
 ## How the stuck puzzle rescues work (push balls, Karn)
 

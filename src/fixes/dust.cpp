@@ -249,7 +249,7 @@ void Install() {
 bool Enabled() { return g_on.load(); }
 void SetEnabled(bool on) {
     g_on = on;
-    logger::Info("Dust: frozen-in-the-air fix {} (F2 Testing)", on ? "on" : "off");
+    logger::Info("Dust: frozen-in-the-air fix {} (test switch)", on ? "on" : "off");
 }
 unsigned Sends() { return g_sends.load(); }
 unsigned Keeps() { return g_keeps.load(); }

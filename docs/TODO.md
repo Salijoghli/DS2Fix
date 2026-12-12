@@ -338,9 +338,9 @@ Open decisions:
   replay it frame by frame to reach a spot as the user did (the Despair ride to Vulgrim got stuck by teleports).
 - Not supported: Steam's publicbeta branch (2026-12-11, the user). The game version notice stays; no fixes for it.
 
-- [ ] **Dust frozen in the air when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near
-  16238,275,12737; screenshots, reports 14-12-09 / 14-12-24): fix built, waiting for the user's confirmation (F2 Dev >
-  Testing "Dust: back to Death when frozen"); then drop the switch and add a regression check. 2026-12-12: dusttest
+- [x] **Dust frozen in the air when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near
+  16238,275,12737; screenshots, reports 14-12-09 / 14-12-24): done 2026-12-12, the F2 switch dropped after the
+  automated on/off comparison (dusttest call=1; regression row in docs/regression.md). 2026-12-12: dusttest
   at the user's spot on Despair (pre-NG+ save) found no Dust in 90 s (`RESULT SKIP Dust never perched on Death`),
   as the user's "Dust never came" when calling him. Checked 2026-12-12 (dusttest call=1, pre-NG+ save): after the
   goto Dust hung in TravelToTarget with a null Target (27 s on foot, 28 s 114 units from Death on Despair) and the fix
