@@ -6,10 +6,14 @@
 // stick in the same frame and starts a climb (vertical stick over 0.5) or a move around the pole (sideways over 0.9),
 // which wins over the jump. Jump with the stick at rest does nothing at all.
 //   A (block):  while a Jump press is fresh (the press frame and kWindow after it) and the stick points away from the
-//               pole (quadrant 3), the pole update sees the stick at rest: no climb / move around, the jump fires.
-//               Every other stick direction keeps the game's moves (the side jumps need quadrants 1 / 2).
+//               pole (quadrant 3), the pole update sees the stick's vertical part at rest: no climb, the jump fires.
+//               Its sideways part stays: sideways over 0.9 leans / moves around the pole, and from a lean the game's
+//               own Jump moves win (the wall run off a pole beside a wall: LeanLeft / LeanRight + Jump; v0.7.2 hid the
+//               whole stick and that wall run never came, the intro's Z0_CF_Rm04 pillar). Every other stick direction
+//               keeps the game's moves (the side jumps need quadrants 1 / 2).
 //   B (feed):   Jump pressed with the stick at rest feeds a full stick pointing away from the pole for as long as Jump
-//               stays held within kWindow (and the stick stays at rest); A's block applies to the fed stick too.
+//               stays held within kWindow (and the stick stays at rest); the pole update sees none of the fed stick
+//               (no climb, no lean): with the stick at rest no game move needs it.
 #include <cmath>
 
 namespace polejumplogic {
@@ -34,7 +38,8 @@ struct In {
 
 struct Out {
     bool feed = false;        // B: write the away stick into this frame's controller state
-    bool blockClimb = false;  // A: the pole update sees the stick at rest this frame
+    bool blockClimb = false;  // A / B: the pole update sees the stick's vertical part at rest this frame
+    bool blockSide = false;   // B: ... and its sideways part (the fed stick; a real stick keeps it)
     bool press = false;       // a Jump press on the pole this frame
 };
 
@@ -57,6 +62,7 @@ inline Out Step(State& s, const In& in) {
     o.feed = s.feeding;
     const int quadrant = o.feed ? kAway : in.quadrant;
     o.blockClimb = fresh && quadrant == kAway && (o.feed || (in.helpA && !rest));
+    o.blockSide = o.blockClimb && o.feed;
     return o;
 }
 

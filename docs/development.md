@@ -712,6 +712,14 @@ rendered camera's axes. Not checked in game: the keyboard (the test layer's keys
 virtual pad was plugged in, not even Space on the ground; the keyboard map fills the same controller state, so the
 same hooks see it), and pillar 2 / other poles.
 
+v0.7.2 softlock (player report, 2026-12-12: "no way to jump to the wallrun" in the intro, keyboard and controller):
+the wall run off a pole beside a wall is the game's lean: sideways stick over 0.9 in the pole update gives `Traversal
+PoleClimb LeanLeft / LeanRight`, and Jump from the lean gives `Traversal WallRunL / WallRunR From Pole Start` (Z0_CF_Rm04,
+the 768 pillar at (21568, 4300), catch with `pos=21568,4330,-10200`; the pole camera there is fixed at yaw ~260, so stick
+left = quadrant 3 = away). A zeroed x as well as y in the press frame: the lean fell back to `Idle` and nothing fired
+(pre-held stick left + Jump: `polejump=10` and `11` -> LeanLeft, Idle; `00` and `01` -> WallRunL; same camera, same
+quadrant 3). Fix: A hides only y (the climb); x stays, so a lean keeps its own Jump move. B's fed stick still hides both.
+
 ### Seventh pass: jitter, tap loss, long swings, measured per frame (2026-12-11, work/gripfps)
 
 Player report (same player, 20-40 fps with drops): "every single swing except when it's small", wall runs, Death
