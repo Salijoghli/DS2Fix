@@ -969,6 +969,13 @@ void Execute(void* movie, const std::string& raw) {
         }
         return;
     }
+    if (cmd == "equip") {  // test only: equip=<item class> (given first if not held)
+        Guard("equip");
+        int r = cheats::dev::EquipItem(arg.c_str());
+        return r < 0 ? Fail("equip " + arg + ": no player / inventory")
+                     : r == 0 ? Fail("equip " + arg + ": not an item class (or equipExclusive failed)")
+                              : Note("equipped " + arg);
+    }
     if (cmd == "level") {
         int want = std::atoi(arg.c_str()), from = cheats::dev::Level();
         Guard("level");
@@ -1088,9 +1095,8 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "possframe") possessedframe::SetEnabled(on);
         else if (name == "headroom") dollrotate::SetHeadroom(on);
         else if (name == "jumphold") camera::SetJumpHold(on);
-        else if (name == "landshake") camera::SetLandingShakeSkip(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump, railoffset, tpslash, endguard, sacwarn, possframe, headroom, jumphold or landshake");
+                         "dust, liftride, liftjump, railoffset, tpslash, endguard, sacwarn, possframe, headroom or jumphold");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down

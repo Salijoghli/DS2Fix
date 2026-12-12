@@ -37,6 +37,7 @@ constexpr double kPress = 0.08, kSettle = 1.2, kComboFrom = 0.2,
                  kComboGap = 0.25, kMinRound = 1.0, kQuiet = 0.6, kTimeout = 8.0;
 constexpr int kComboPresses = 6;
 constexpr float kMaxDz = 2.0f, kMaxDpitch = 0.5f;  // rendered camera change allowed while held (units, degrees)
+constexpr float kMaxStepDz = 3.0f, kMaxStepDpitch = 1.0f;  // one-frame change allowed in the catch-up after landing
 constexpr float kMinRise = 20.0f;                  // Death must rise this much for the round to count
 constexpr float kBackDz = 0.5f, kBackDpitch = 0.05f;  // at the end: correction gone (camera back on the game's)
 
@@ -189,8 +190,10 @@ void Judge(int round, const cam::AerialStats& s, bool timedOut) {
                      s.framedMatrices, s.maxFrameTurn);
     if (s.landings)
         logger::Info("JumpTest:   0.5 s after landing: the rendered camera moved {:.2f} up/down, {:.3f} deg pitch "
-                     "(limits {:.0f} / {:.1f}); the game's own {:.2f} / {:.3f} deg; {} landing shake(s) skipped",
-                     s.landDz, s.landDpitch, kMaxDz, kMaxDpitch, s.landGameDz, s.landGameDpitch, s.landShakesSkipped);
+                     "(catching up); the game's own {:.2f} / {:.3f} deg; largest one-frame step in the 1.5 s after "
+                     "landing {:.2f} / {:.3f} deg (limits {:.0f} / {:.1f})",
+                     s.landDz, s.landDpitch, s.landGameDz, s.landGameDpitch, s.landStepDz, s.landStepDpitch,
+                     kMaxStepDz, kMaxStepDpitch);
     LogMoves(s);
     char buf[200];
     auto problem = [&](const char* what) {
@@ -311,9 +314,9 @@ void Judge(int round, const cam::AerialStats& s, bool timedOut) {
             bad = true;
         }
     }
-    if (s.landings && (s.landDz >= kMaxDz || s.landDpitch >= kMaxDpitch)) {
-        std::snprintf(buf, sizeof buf, "the camera moved %.1f / %.2f deg in the 0.5 s after landing (game %.1f / %.2f)",
-                      s.landDz, s.landDpitch, s.landGameDz, s.landGameDpitch);
+    if (s.landings && (s.landStepDz >= kMaxStepDz || s.landStepDpitch >= kMaxStepDpitch)) {
+        std::snprintf(buf, sizeof buf, "the catch-up after landing stepped %.1f / %.2f deg in one frame",
+                      s.landStepDz, s.landStepDpitch);
         problem(buf);
         bad = true;
     }

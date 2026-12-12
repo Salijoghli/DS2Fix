@@ -24,8 +24,8 @@
 // did in the same frames. Each round logs Death's rise, the held updates / matrices, the game's and the rendered
 // camera's up/down and pitch change, the sideways follow, the correction left at the end, and every move state Death
 // went through (name, flags, frames), and for the 0.5 s after each landing how far the rendered camera moved against
-// the last held one (FAIL from 2 units / 0.5 deg: landings must be still) next to the game's own camera, and the
-// landing shakes skipped. "JumpTest: RESULT PASS|FAIL|SKIP": PASS needs, in every round, the hold acting
+// the last held one (the catch-up) next to the game's own camera, and the largest one-frame step of the rendered
+// camera in the 1.5 s after landing (FAIL from 3 units / 1 deg: the catch-up must not step). "JumpTest: RESULT PASS|FAIL|SKIP": PASS needs, in every round, the hold acting
 // (5+ held matrices), the rendered camera within 2 units and 0.5 degrees of take-off while held, and back on the
 // game's camera (correction under 0.5 / 0.05 deg) after landing. A round is SKIP when Death rose less than 20 units
 // (no jump came out), in rounds 2-4 no AirAttack move state showed up, or in round 4 no slam move state (no
