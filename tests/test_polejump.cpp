@@ -62,6 +62,34 @@ TEST_CASE("polejump: stick away + Jump blocks the climb; other directions keep t
     CHECK_FALSE(Step(t, Frame(3.2, false, true, 0.f, -1.f, 0)).blockClimb);
 }
 
+TEST_CASE("polejump: a real stick away keeps its sideways part (the lean's wall run off a pole wins)") {
+    // Z0_CF_Rm04 pillar beside a wall, camera 260: stick left = quadrant 3; held, it leans (LeanLeft) and Jump
+    // wall-runs. Only the climb (vertical) may be hidden, never the sideways part.
+    State s;
+    Out o = Step(s, Frame(1.0, true, false, -1.f, 0.f, kAway));
+    CHECK(o.blockClimb);
+    CHECK_FALSE(o.blockSide);
+    CHECK_FALSE(o.feed);
+    o = Step(s, Frame(1.1, true, true, -1.f, 0.f, kAway));
+    CHECK_FALSE(o.blockSide);
+    State t;  // A off: nothing at all
+    In off = Frame(2.0, true, false, -1.f, 0.f, kAway);
+    off.helpA = false;
+    o = Step(t, off);
+    CHECK_FALSE(o.blockClimb);
+    CHECK_FALSE(o.blockSide);
+}
+
+TEST_CASE("polejump: the fed stick is hidden whole (no lean, no climb)") {
+    State s;
+    Out o = Step(s, Frame(1.0, true, false));
+    CHECK(o.feed);
+    CHECK(o.blockClimb);
+    CHECK(o.blockSide);
+    o = Step(s, Frame(1.03, false, true));  // released: nothing blocked
+    CHECK_FALSE(o.blockSide);
+}
+
 TEST_CASE("polejump: the stick alone (no Jump) is never touched") {
     State s;
     for (int i = 0; i < 30; ++i) {
