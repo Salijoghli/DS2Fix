@@ -565,6 +565,7 @@ def ingame(timeout=150):
     """Taps Space (intros, Continue, loading screen) only until DS2Fix logs 'HUD: in world'. 0 ok, 4 crash, 5 never."""
     t0 = time.time()
     last = 0
+    video = False
     while time.time() - t0 < timeout:
         t = logtext()
         if 'HUD: in world' in t:
@@ -574,7 +575,20 @@ def ingame(timeout=150):
             note('ingame: CRASH')
             return 4
         if time.time() - last > 1.5:
-            tap('space', 120)
+            wins = re.findall(r'GameState: menu window: (\S+)', t)
+            if wins and wins[-1] == 'ui_core/videosubtitles':
+                # A story video (NG+ / new game opening, ~2 min): Space doesn't skip it. The game's prompt: a
+                # pad press shows Skip, a second confirms (pad needs DS2Fix_padtest); Enter / click for keyboard.
+                if not video:
+                    note('ingame: story video, skipping it')
+                video = True
+                for _ in range(2):
+                    pad('a'); time.sleep(0.12); pad('')
+                    tap('enter', 120)
+                    time.sleep(0.5)
+                tap('space', 120)
+            else:
+                tap('space', 120)
             last = time.time()
         time.sleep(0.2)
     note('ingame: never got into the world')
