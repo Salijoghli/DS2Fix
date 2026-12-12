@@ -655,6 +655,8 @@ Open decisions:
   owner with a torn-down component list not read, `gearowner::ComponentsIntact`). Seen once (5 exceptions + a crash
   dump); not reproduced in 8 more travels after rejoins (4 with the build before the store change, 4 with the fix):
   check that `GearScroll: the gear owner ... is being taken apart` replaces the exceptions if it comes again.
+  2026-12-12: came again after a travel while split, through gun.cpp's input context detour (it read
+  `gearscroll::Owner()` without that guard); `Owner()` now returns null for an owner being taken apart.
 - [ ] **Cut content** (2026-12-07, a Reddit request): find out what of the unused weapons (axes, claws) and cut
   Death voice lines is still in the game files, and whether it can be made obtainable / played.
   Researched 2026-12-10 (docs/development.md "Cut content"): unused complete weapons `weapon_axe_l01`,

@@ -40,6 +40,12 @@ struct Watch {
     }
 };
 // The owner's component list (+0x40 list, +0x48 count) is intact: no components, or a readable list. An entity being
-// taken apart keeps its count with the list gone; the game's getComponent would read address 0.
-inline bool ComponentsIntact(int count, bool listReadable) { return count <= 0 || listReadable; }
+// taken apart keeps its count with the list gone; the game's getComponent would read address 0. Its memory may also be
+// overwritten already: list and count read 0x3f800000 floats (count 1065353216, 2026-12-12); a live body has about a
+// dozen components, so a count past kMaxComponents is never a live list (and isn't looked up).
+inline constexpr int kMaxComponents = 1024;
+inline bool CountPlausible(int count) { return count <= kMaxComponents; }
+inline bool ComponentsIntact(int count, bool listReadable) {
+    return count <= 0 || (CountPlausible(count) && listReadable);
+}
 }  // namespace gearowner

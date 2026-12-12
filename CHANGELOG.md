@@ -49,6 +49,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **No error report after a travel while split**: travelling right after Soul Splitter could make DS2Fix's gun
+  key check read the body the game was taking apart, which wrote a crash dump (the game went on). That body is no
+  longer read.
 - **Faster start of every load**: after a travel or Restart from checkpoint the game waits about 110 frames before it
   starts loading, which at the 60 FPS loading cap was 1.7-1.9 s of a loading screen with nothing happening. DS2Fix now
   runs those frames at 240 FPS (about 0.5 s), then the loading screen goes back to 60. Together with the faster

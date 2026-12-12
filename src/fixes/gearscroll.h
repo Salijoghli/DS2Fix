@@ -50,7 +50,7 @@ bool SplitNow();
 // Probe: middle clicks that used Soul Splitter so far; the gear owner's current move state and its desc.
 unsigned SplitterClicks();
 bool MoveState(void** state, void** desc);  // DS2Fix has instant gear (Soul Splitter) selected for middle click
-void* Owner();           // the gear owner (the player), as captured from the game's getActiveGear calls
+void* Owner();  // the gear owner (the player) from the game's getActiveGear calls; null while it is gone or taken apart
 // Game thread: radial slot of the active gear (0 Redemption, 1 Deathgrip, 2 Interdiction / Soul Splitter,
 // 3 Voidwalker), -1 none or other gear, -2 no live gear owner.
 int ActiveRadialSlot();

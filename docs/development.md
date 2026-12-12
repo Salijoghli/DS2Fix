@@ -4048,6 +4048,14 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
      is gone (`gearowner::ComponentsIntact`, unit tested) and logs it once. Not reproduced in 8 more travels right
      after rejoins (4 with the build before step 1, 4 with the fix; same steps and timing as the one that showed it),
      so neither proven nor ruled out that step 1 makes it likelier; the guard covers either case.
+     Seen again 2026-12-12 (a `boss=` dev travel started while split): five first-chance exceptions at getComponent
+     (0x14095FBAF) on an owner 0.9 s after GearScroll had logged it as taken apart (list / count overwritten with
+     1.0f floats). The dump's stack: the game's input update (0x140269FD0) -> commandDown (0x14016D418) -> the input
+     context (0x14016D30C, hooked) -> gun.cpp's InputContextDetour -> BodyHoldsGun -> the BFG item lookup
+     (0x1404A2BB4) -> getComponent on `gearscroll::Owner()`. The game's own query reads the current player and never
+     faulted; only DS2Fix's extra lookup on the stale owner did, so vanilla can't hit it. Fixed: `gearscroll::Owner()`
+     returns null for an owner being taken apart (all callers), and a component count over
+     `gearowner::kMaxComponents` counts as torn down without a memory look-up.
 
    *Step 2 (prebuilt inventory clones) not built (2026-12-09).* Measured gain 13.4 ms per split, but a stale clone
    must never reach a soul, and nothing proves one fresh: changes to Death's inventory come through the container's
