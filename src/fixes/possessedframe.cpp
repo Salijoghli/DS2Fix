@@ -3,12 +3,12 @@
 //
 // The tiles are SH_CLIK_Library's InventorySlot (sprite 253): loadFrom(data) -> updateAfterStateChange ->
 // m_Frame / m_HL / m_Equipped.gotoAndStop(data.rarity + 2). m_Frame (ui_IconFrameMC, sprite 251) has one shape per
-// rarity frame, all cut from one texture; frame 7 ("possessed") is the same gold as frame 6 ("legendary"). The movie
+// rarity frame, all cut from one texture; frame 7 ("possessed") is a pale grey-green of its own. The movie
 // gives DS2Fix no call when a tile changes its item: the CLIK lists hand their renderers new data on scrolling,
 // re-sorting and every refresh inside ActionScript. So every draw of an item tile screen reads each tile's
 // m_Frame._currentframe (one read per tile of the lists shown) and only acts when it changed against what DS2Fix
-// did to that tile: frame 7 -> its m_Frame and m_Equipped get the red colour transform
-// (`clip.transform.colorTransform = _root.ds2PossRed`, multipliers only, so the texture's shading stays), another
+// did to that tile: frame 7 -> its m_Frame gets the red colour transform (`_root.ds2PossRed`, multipliers only, so
+// the texture's shading stays) and m_Equipped its own (`_root.ds2PossRedEq`: offsets onto its flat orange), another
 // frame -> the plain transform again. The tile's clips are placed once by the slot's timeline and never moved again
 // by it, so the transform stays until DS2Fix changes it. A tile DS2Fix tinted carries m_Frame.ds2Red = true; after a
 // window switch (the same movie may come back) a tile's state is read from that marker before anything is done.
@@ -45,7 +45,8 @@ namespace fixes::possessedframe {
 namespace {
 namespace pl = possessedframelogic;
 
-constexpr const char* kRedCt = "_root.ds2PossRed";      // the red ColorTransform, kept in the movie
+constexpr const char* kRedCt = "_root.ds2PossRed";      // m_Frame's red ColorTransform, kept in the movie
+constexpr const char* kEqCt = "_root.ds2PossRedEq";     // m_Equipped's
 constexpr const char* kPlainCt = "_root.ds2PossPlain";  // identity
 constexpr int kMaxTiles = 32;
 
@@ -90,12 +91,17 @@ std::vector<ListPaths> Build(const ListDef* defs, size_t n) {
 
 std::atomic<DWORD> g_gameThread{0};
 std::atomic<bool> g_on{true};
+// The dev toolkit's live frame transform (possct=): replaces pl::FrameCt until the game closes. Game thread only.
+bool g_devCt = false;
+pl::Ct g_devFrame;
+int g_ctGen = 0;  // bumped by possct=: transforms rebuilt, red tiles tinted again
 std::vector<ListPaths> g_inv, g_merchant;
 
 struct Screen {
     void* root = nullptr;
     int serial = -1;
     bool ctReady = false, ctFailed = false;
+    int ctGen = 0;
     pl::State st[3][kMaxTiles];
     int64_t ticks = 0, maxTicks = 0;
     int draws = 0;
@@ -137,44 +143,55 @@ void Summary() {
     }
 }
 
-// The two ColorTransform objects, made once per movie from a copy of _root's (transform.colorTransform hands a new
+pl::Ct FrameCt() {
+    return g_devCt ? g_devFrame : pl::FrameCt(pl::ParseHex(itemhelplogic::PossessedNameColour()));
+}
+
+// The three ColorTransform objects, made once per movie from a copy of _root's (transform.colorTransform hands a new
 // object), as worldmap's legend tint does.
 bool MakeTransforms(void* root) {
-    pl::Rgb m = pl::Multipliers(pl::ParseHex(itemhelplogic::PossessedNameColour()), pl::kFrameGold);
-    const double red[3] = {m.r, m.g, m.b}, plain[3] = {1, 1, 1};
-    for (int k = 0; k < 2; ++k) {
-        std::string dst = k ? kPlainCt : kRedCt;
+    pl::Rgb target = pl::ParseHex(itemhelplogic::PossessedNameColour());
+    const pl::Ct cts[3] = {FrameCt(), pl::EquippedCt(target), pl::Ct{}};
+    const char* names[3] = {kRedCt, kEqCt, kPlainCt};
+    for (int k = 0; k < 3; ++k) {
+        std::string dst = names[k];
         gfx::Value ct;
         bool ok = gfx::GetValue(root, "_root.transform.colorTransform", ct) && (ct.type & 0x8F) >= 8 &&
                   gfx::SetValue(root, dst.c_str(), ct);
         gfx::ReleaseValue(ct);
         if (!ok) return false;
-        const double* v = k ? plain : red;
-        gfx::SetNumber(root, (dst + ".redMultiplier").c_str(), v[0]);
-        gfx::SetNumber(root, (dst + ".greenMultiplier").c_str(), v[1]);
-        gfx::SetNumber(root, (dst + ".blueMultiplier").c_str(), v[2]);
+        const pl::Ct& c = cts[k];
+        gfx::SetNumber(root, (dst + ".redMultiplier").c_str(), c.mult.r);
+        gfx::SetNumber(root, (dst + ".greenMultiplier").c_str(), c.mult.g);
+        gfx::SetNumber(root, (dst + ".blueMultiplier").c_str(), c.mult.b);
         gfx::SetNumber(root, (dst + ".alphaMultiplier").c_str(), 1.0);
-        for (const char* o : {".redOffset", ".greenOffset", ".blueOffset", ".alphaOffset"})
-            gfx::SetNumber(root, (dst + o).c_str(), 0.0);
+        gfx::SetNumber(root, (dst + ".redOffset").c_str(), c.off.r);
+        gfx::SetNumber(root, (dst + ".greenOffset").c_str(), c.off.g);
+        gfx::SetNumber(root, (dst + ".blueOffset").c_str(), c.off.b);
+        gfx::SetNumber(root, (dst + ".alphaOffset").c_str(), 0.0);
     }
-    double g = 0;
-    bool ok = gfx::GetNumber(root, (std::string(kRedCt) + ".greenMultiplier").c_str(), g) && std::abs(g - m.g) < 0.01;
-    static bool logged = false;
-    if (!logged || !ok) {
-        logged = true;
-        logger::Info("PossessedFrame: colour transform {} (multipliers {:.2f} {:.2f} {:.2f}: frame gold {:.0f},{:.0f},{:.0f} "
-                     "-> the names' red {})",
-                     ok ? "ready" : "FAILED (frames left gold)", m.r, m.g, m.b, pl::kFrameGold.r, pl::kFrameGold.g,
-                     pl::kFrameGold.b, itemhelplogic::PossessedNameColour());
+    const pl::Ct& f = cts[0];
+    double g = -1;
+    bool ok = gfx::GetNumber(root, (std::string(kRedCt) + ".greenMultiplier").c_str(), g) && std::abs(g - f.mult.g) < 0.01;
+    static int logs = 0;
+    if (logs < 8 || !ok) {
+        ++logs;
+        logger::Info("PossessedFrame: colour transform {}{} (frame: multipliers {:.2f} {:.2f} {:.2f}, offsets {:.0f} {:.0f} "
+                     "{:.0f}; equipped border: offsets to the names' red {})",
+                     ok ? "ready" : "FAILED (frames left as the game draws them)", g_devCt ? " (dev possct)" : "",
+                     f.mult.r, f.mult.g, f.mult.b, f.off.r, f.off.g, f.off.b, itemhelplogic::PossessedNameColour());
     }
     return ok;
 }
 
 bool SetTint(void* root, const std::string& slot, bool red) {
-    gfx::Value ct;
+    gfx::Value ct, eq;
     if (!gfx::GetValue(root, red ? kRedCt : kPlainCt, ct)) return false;
     bool ok = gfx::SetValue(root, (slot + ".m_Frame.transform.colorTransform").c_str(), ct);
-    gfx::SetValue(root, (slot + ".m_Equipped.transform.colorTransform").c_str(), ct);
+    if (gfx::GetValue(root, red ? kEqCt : kPlainCt, eq)) {
+        gfx::SetValue(root, (slot + ".m_Equipped.transform.colorTransform").c_str(), eq);
+        gfx::ReleaseValue(eq);
+    }
     gfx::ReleaseValue(ct);
     gfx::SetBool(root, (slot + ".m_Frame.ds2Red").c_str(), red);
     if (ok && red && !g_readBack) {
@@ -232,6 +249,12 @@ void Draw(void* root, const std::vector<ListPaths>& lists, const char* name) {
     }
     if (g_s.ctFailed) return;
     bool on = g_on.load(std::memory_order_relaxed);
+    if (g_s.ctReady && g_s.ctGen != g_ctGen) {  // possct=: new transform, every red tile gets it again
+        g_s.ctReady = false;
+        for (auto& l : g_s.st)
+            for (auto& t : l)
+                if (t == pl::State::Red) t = pl::State::Plain;
+    }
     if (!g_s.ctReady) {
         if (!on) return;  // nothing was ever tinted in this movie
         if (!MakeTransforms(root)) {
@@ -239,6 +262,7 @@ void Draw(void* root, const std::vector<ListPaths>& lists, const char* name) {
             return;
         }
         g_s.ctReady = true;
+        g_s.ctGen = g_ctGen;
     }
     int64_t t0 = diag::perf::Qpc();
     int possessed = 0, red = 0;
@@ -296,6 +320,20 @@ void SetEnabled(bool on) {
 }
 
 Stats GetStats() { return g_stats; }
+
+std::string SetDevFrameCt(const double* v, int n) {
+    if (n == 0) {
+        g_devCt = false;
+    } else {
+        g_devCt = true;
+        g_devFrame = {{v[0], n > 1 ? v[1] : 0, n > 2 ? v[2] : 0},
+                      {n > 3 ? v[3] : 0, n > 4 ? v[4] : 0, n > 5 ? v[5] : 0}};
+    }
+    ++g_ctGen;
+    pl::Ct f = FrameCt();
+    return std::format("possct {}: frame multipliers {:.2f} {:.2f} {:.2f}, offsets {:.0f} {:.0f} {:.0f}",
+                       g_devCt ? "dev" : "built-in", f.mult.r, f.mult.g, f.mult.b, f.off.r, f.off.g, f.off.b);
+}
 
 void Install() {
     if (!gfx::Install()) {

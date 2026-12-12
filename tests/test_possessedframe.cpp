@@ -25,19 +25,27 @@ TEST_CASE("possessedframe: hex colours") {
     CHECK(ParseHex("zzzzzz").g == 0);
 }
 
-TEST_CASE("possessedframe: the gold frame becomes the possessed names' red") {
+TEST_CASE("possessedframe: the possessed frame art becomes the names' red, never pink") {
     Rgb red = ParseHex(itemhelplogic::PossessedNameColour());
-    Rgb m = Multipliers(red, kFrameGold);
-    Rgb out = Apply(kFrameGold, m);
+    Ct t = FrameCt(red);
+    Rgb out = Apply(kPossessedArt, t);
     CHECK(out.r == doctest::Approx(red.r).epsilon(0.01));
     CHECK(out.g == doctest::Approx(red.g).epsilon(0.01));
     CHECK(out.b == doctest::Approx(red.b).epsilon(0.01));
-    // Brighter and darker parts of the texture stay red (red clearly above green and blue).
-    Rgb bright = Apply({219, 176, 25}, m), dark = Apply({110, 85, 20}, m);
-    CHECK(bright.r == 255);
-    CHECK(bright.g < 100);
-    CHECK(dark.r > 2 * dark.g);
-    CHECK(dark.r > 2 * dark.b);
+    // Brighter and darker parts of the art stay red: red clearly above green and blue (pink = blue near red).
+    for (double k : {0.4, 0.7, 1.3}) {
+        Rgb c = Apply(Rgb{kPossessedArt.r * k, kPossessedArt.g * k, kPossessedArt.b * k}, t);
+        CHECK(c.r > 2 * c.g);
+        CHECK(c.r > 2 * c.b);
+    }
+}
+
+TEST_CASE("possessedframe: the equipped border's possessed orange becomes the names' red exactly") {
+    Rgb red = ParseHex(itemhelplogic::PossessedNameColour());
+    Rgb out = Apply(kEquippedPossessed, EquippedCt(red));
+    CHECK(out.r == 255);
+    CHECK(out.g == 63);
+    CHECK(out.b == 63);
 }
 
 TEST_CASE("possessedframe: multipliers are capped and a missing channel stays") {

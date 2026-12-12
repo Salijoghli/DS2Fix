@@ -56,6 +56,7 @@
 #include "fixes/fastunpack.h"
 #include "fixes/polejump.h"
 #include "fixes/animwindow.h"
+#include "fixes/possessedframe.h"
 #include "fixes/envvolume.h"
 #include "fixes/resolution.h"
 #include "fixes/savebackup.h"
@@ -991,6 +992,21 @@ void Execute(void* movie, const std::string& raw) {
         loadtimes::SetStartBoost(arg != "0");
         return Note(std::string("faststart ") + (loadtimes::StartBoost() ? "on" : "off"));
     }
+    if (cmd == "possframe") {  // the F2 Testing switch "Inventory: possessed frames in red"
+        possessedframe::SetEnabled(arg != "0");
+        return Note(std::string("possframe ") + (possessedframe::Enabled() ? "on" : "off"));
+    }
+    if (cmd == "possct") {  // possct=<rm>,<gm>,<bm>[,<ro>,<go>,<bo>]: the possessed frame's transform, live
+        double v[6] = {};
+        int n = 0;
+        for (size_t p = 0; n < 6 && p < arg.size();) {
+            size_t e = arg.find(',', p);
+            v[n++] = std::atof(arg.substr(p, e == std::string::npos ? std::string::npos : e - p).c_str());
+            if (e == std::string::npos) break;
+            p = e + 1;
+        }
+        return Note(possessedframe::SetDevFrameCt(v, n));
+    }
     if (cmd == "fastunpack") {  // the F2 Testing switch "Loads: faster unpacking (zlib-ng)" (comparisons)
         fastunpack::SetEnabled(arg != "0");
         return Note(std::string("fastunpack ") + (fastunpack::Enabled() ? "on" : "off"));
@@ -1321,7 +1337,7 @@ void Step(void* movie, double dt) {
 // tick once the HUD has not updated for a second. Anything else waits for the HUD as before.
 bool UiOnly(const std::string& c) {
     std::string name = c.substr(0, c.find('='));
-    for (const char* u : {"movies", "movieget", "movieset", "moviecall"})
+    for (const char* u : {"movies", "movieget", "movieset", "moviecall", "possframe", "possct"})
         if (IEq(Trim(name), u)) return true;
     return false;
 }

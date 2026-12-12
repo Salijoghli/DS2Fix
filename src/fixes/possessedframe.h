@@ -23,4 +23,8 @@ struct Stats {
     std::string screen;  // the last screen handled ("inventory", "merchant")
 };
 Stats GetStats();
+
+// Dev toolkit possct=<rm>,<gm>,<bm>[,<ro>,<go>,<bo>]: m_Frame's possessed transform live (no values: the built-in one
+// again); tiles already red get it at the next draw. Game thread. Returns the note to log.
+std::string SetDevFrameCt(const double* v, int n);
 }  // namespace fixes::possessedframe
