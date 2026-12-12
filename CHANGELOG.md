@@ -83,6 +83,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   unpacking, Soul Splitter on the controller and Soul Splitter on the Use Gear key: always on.
 - **No more F2 Testing switches** for control back after a scene skip (no late scripted walk), the gear wheel with
   one lock-on target and the speaker name of Absalom's shared fight lines: always on.
+- **No more F2 Testing switches** for the frame limiter's timer wait, the pause menu at 30 FPS, the still picture
+  behind the pause menu and the unmirrored medallion with the health bars at the top right: always on.
 
 ## v0.7.2 (2026-12-11)
 

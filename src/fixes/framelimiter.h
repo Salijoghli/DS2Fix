@@ -38,12 +38,13 @@ void AddTickListener(void (*fn)(), std::source_location site = std::source_locat
 // while the limiter waits for the next frame slot, with the QPC time the wait must be over by; returns false to sleep
 // the 1 ms after all. nullptr = none.
 void SetWaitWork(bool (*fn)(int64_t untilQpc));
-// The wait: a high-resolution waitable timer (default) or the old Sleep(1) steps + 2 ms busy spin (F2 Testing switch
-// "Frame limiter: timer wait"; also when the timer isn't available, before Windows 10 1803). Any thread.
+// The wait: a high-resolution waitable timer, or the old Sleep(1) steps + 2 ms busy spin when the timer isn't
+// available (before Windows 10 1803). SetTimerWait: test probes only (cputest's sleep / timer phases). Any thread.
 bool TimerWait();
 bool TimerAvailable();
 void SetTimerWait(bool on);
-// The pause menu window at 30 fps (pacelogic::PausedCap; F2 Testing switch, on by default). Any thread.
+// The pause menu window at 30 fps (pacelogic::PausedCap; always on). SetPauseMenuCap: test probes only (cputest
+// pauseab). Any thread.
 bool PauseMenuCap();
 void SetPauseMenuCap(bool on);
 // Test probes: the timer wait's final spin in microseconds (0 = none, the default; at most 2000).

@@ -396,7 +396,6 @@ constexpr int kSoulsControlId = 5005;
 // map its content flipped only while the flip is really on the movie.
 std::atomic<bool> g_healthFlipped{false};
 std::atomic<int> g_corner{hudpresets::kTopLeft};  // [HUDLayout] HealthSide ("HUD corner"), LoadSettings
-std::atomic<bool> g_keepMedallion{true};  // flip the medallion back (F2 Dev > Testing compares)
 
 // The gem / Boatman coin counter (see the top of the file): found each HUD update (FindBoatman), moved with Souls.
 struct {
@@ -1152,7 +1151,7 @@ void ApplyHealthFlip(void* hud) {
     g_healthFlipped = g_flip.flipped;
     // The glyph flipped back: the medallion about the glyph's centre line (axis, in its parent), the frame again about
     // the same line (in the medallion), so the frame ends up as the bars: mirrored.
-    bool med = want && g_flip.haveMedallion && g_keepMedallion.load(std::memory_order_relaxed);
+    bool med = want && g_flip.haveMedallion;
     double axis = g_flip.medX + g_flip.medSX / 100 * g_flip.axisLocal;
     double fx = 0;
     bool frame = g_flip.haveFrame && GetNumber(root, kMedFrameRef + "._x", fx);
@@ -2401,9 +2400,7 @@ void AddUpdateListener(void (*fn)(void* hud, void* movie), std::source_location 
 
 void Reload() { LoadSettings(); }
 
-void SetKeepMedallion(bool on) { g_keepMedallion = on; }
 void SetShowAll(bool on) { g_showAll = on; }
-bool KeepMedallion() { return g_keepMedallion; }
 
 bool PresetLayout(int level, float (*out)[3]) {
     Snapshot snap;

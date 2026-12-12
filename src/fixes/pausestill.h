@@ -1,5 +1,5 @@
 #pragma once
-// Still picture behind the pause menu (F2 Dev > Testing "Pause menu: still picture", on while it is tried out).
+// Still picture behind the pause menu (always on).
 //
 // The pause menu draws the whole frozen world every frame: the render thread runs the renderer's view render (vtable
 // +0x98, 0x14076BD74: shadows, scene, lights, post chain) for a picture that doesn't change, and the driver and GPU
@@ -20,7 +20,7 @@ void Install();  // after framelimiter, gamestate and postfx
 bool BeforeView(IDirect3DDevice9* dev);
 void AfterView(IDirect3DDevice9* dev);
 
-// F2 Testing switch (not saved). Any thread.
+// On unless a test probe switches it off (stilltest compares against live frames, cputest stillab). Any thread.
 bool Enabled();
 void SetEnabled(bool on);
 

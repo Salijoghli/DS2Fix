@@ -287,9 +287,10 @@ Accessibility (2026-12-06, off by default):
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
   Lock held (recipe "Climbing at 60 and 144+ FPS"). F2: "Climb: stuck check per time", "Move: stuck check per time".
-- [ ] **Middle-click split stops first** (footsteps loop). F2: "Middle-click split: stop first". The gear wheel with
+- [ ] **Middle-click split stops first** (footsteps loop). F2: "Middle-click split: stop first" (dev `sw=splitstill=`).
+  2026-12-12: on, W held, the split came ~50 ms after the click ("used after the move stick was held at rest"), off at
+  once; the loop itself not measured (the captions event log names each event once): needs a repeat count (idletest). The gear wheel with
   one lock-on target is always on (2026-12-12 at Samael: on stepped the gear, off left the wheel to the game).
-- [ ] **Right-side HUD medallion**. F2: "Right side: medallion unflipped".
 
 Accessibility (picture), work/acc-visual:
 - [ ] **No blur at 0 % camera shake** (2026-12-06): Camera shake 0 % in a fight (hits, a slam, a heavy landing) and in
@@ -685,15 +686,16 @@ Open decisions:
   - menu narration
   - aim assist: built (work/acc-input)
   - one-handed play: auto-run, camera keys, layouts in features.md (work/acc-input)
-- [ ] **Less heat: frame limiter timer wait, pause menu at 30 FPS** (2026-12-09, branch work/cpuheat): F2: "Frame
-  limiter: timer wait", "Frame limiter: pause menu at 30 FPS" (both on). Check in game: play capped (MaxFps 60) and see
-  frame pacing feel the same as before; open the pause menu, move through it and resume: it should feel normal at 30.
+- [ ] **Less heat: frame limiter timer wait, pause menu at 30 FPS** (2026-12-09, branch work/cpuheat): always on
+  (2026-12-12 cputest: timer 60.01 fps, CPU in the wait 0.011 against 1.289 ms/frame; pause menu 30 fps, process CPU
+  32-36 % against 51-57 %; switches removed). Check in game: frame pacing feels the same as before; the pause menu
+  feels normal at 30.
 - [ ] **Screen-space graphics**: contact shadows, reflections, global illumination and an "Ultra RT" preset (no
   "RTX" in the name); notes in docs/development.md, "Renderers". (2026-11-28)
 
 - [ ] **Performance follow-ups** (2026-12-08, performance audit; numbers in docs/development.md, Performance):
   - **Queued next (the user, 2026-12-09), in this order:** (1) loadtimes bookkeeping off outside loads (our code,
-    measure before / after); (2) job workers measured in a heavy scene; (3) a still picture behind the pause menu: built (work/pausestill, F2 Testing "Pause menu: still picture", on;
+    measure before / after); (2) job workers measured in a heavy scene; (3) a still picture behind the pause menu: built (work/pausestill, always on since 2026-12-12;
     stilltest PASS incl. a resolution change while paused, camera editor PASS); still to check in game: Restart from
     checkpoint and Quit from the pause menu with the still on, photo mode entered from the pause menu, alt-tab in the
     pause menu (cursortest), Options / Mod Settings and back, exclusive fullscreen; (4) measure NVIDIA's threaded optimization on / off (a player

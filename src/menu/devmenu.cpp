@@ -31,7 +31,6 @@
 #include "fixes/shop.h"
 #include "fixes/possessedframe.h"
 #include "fixes/framelimiter.h"
-#include "fixes/pausestill.h"
 #include "input.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
@@ -263,25 +262,11 @@ void Testing() {
     if (ImGui::Checkbox("Captions: log sound event names", &captionLog)) fixes::captions::SetLogEvents(captionLog);
     ImGui::SameLine();
     ImGui::TextDisabled("every sound event name once in DS2Fix.log (Captions: event ...), to add captions (captionlogic.h)");
-    bool timerWait = fixes::framelimiter::TimerWait();
-    if (ImGui::Checkbox("Frame limiter: timer wait", &timerWait)) fixes::framelimiter::SetTimerWait(timerWait);
-    ImGui::SameLine();
-    ImGui::TextDisabled(fixes::framelimiter::TimerAvailable()
-                            ? "on: waits for the next frame on a high-resolution timer; off: Sleep(1) steps and a 2 ms busy spin"
-                            : "no high-resolution timer on this Windows (before 10 1803): always Sleep(1) + spin");
     bool shortPresses = input::ShortPresses();
     if (ImGui::Checkbox("Input: keep short presses", &shortPresses)) input::SetShortPresses(shortPresses);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a key / button / trigger let go before the game's next frame still counts (low FPS taps, "
                         "Deathgrip in a swing); off: the game's once-per-frame read");
-    bool pauseCap = fixes::framelimiter::PauseMenuCap();
-    if (ImGui::Checkbox("Frame limiter: pause menu at 30 FPS", &pauseCap)) fixes::framelimiter::SetPauseMenuCap(pauseCap);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the pause menu (the frozen world behind it is drawn every frame) at 30 FPS, less heat; off: 60");
-    bool still = fixes::pausestill::Enabled();
-    if (ImGui::Checkbox("Pause menu: still picture", &still)) fixes::pausestill::SetEnabled(still);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the world behind the pause menu drawn once and shown as a picture (GPU / CPU near idle); off: drawn every frame");
     bool possFrame = fixes::possessedframe::Enabled();
     if (ImGui::Checkbox("Inventory: possessed frames in red", &possFrame)) fixes::possessedframe::SetEnabled(possFrame);
     ImGui::SameLine();
@@ -361,10 +346,6 @@ void Testing() {
     if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
     ImGui::SameLine();
     ImGui::TextDisabled("on: locked on, Teleport Slash goes to that enemy if the skill accepts it; off: the game's pick");
-    bool medallion = fixes::hud::KeepMedallion();
-    if (ImGui::Checkbox("Right side: medallion unflipped", &medallion)) fixes::hud::SetKeepMedallion(medallion);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the medallion glyph reads as in the game (its frame stays mirrored); off: all mirrored");
     bool liftRide = fixes::camera::LiftRide();
     if (ImGui::Checkbox("Lift: camera rides along", &liftRide)) fixes::camera::SetLiftRide(liftRide);
     ImGui::SameLine();

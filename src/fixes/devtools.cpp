@@ -45,6 +45,7 @@
 #include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/appearance.h"
+#include "fixes/captions.h"
 #include "fixes/cheats.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/enemyinfo.h"
@@ -1034,7 +1035,9 @@ void Execute(void* movie, const std::string& raw) {
         bool on = eq == std::string::npos || Trim(arg.substr(eq + 1)) != "0";
         if (name == "enemywins") gearscroll::SetEnemyWins(on);
         else if (name == "aimscale") gun::SetAimTargetScaleFix(on);
-        else return Fail("sw " + arg + ": enemywins or aimscale");
+        else if (name == "splitstill") gearscroll::SetSplitStill(on);
+        else if (name == "captionlog") captions::SetLogEvents(on);
+        else return Fail("sw " + arg + ": enemywins, aimscale, splitstill or captionlog");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "cutlate") {  // test only: skips without the delay run / hold (the late scripted walk comes back)

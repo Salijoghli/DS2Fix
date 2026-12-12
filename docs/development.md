@@ -3798,16 +3798,16 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
 - *Frame limiter wait (changed).* The old wait (Sleep(1) steps, a busy spin for the last 2 ms) cost the game thread 1.25 ms
   of CPU per frame (7.2 ms -> 5.1 ms game thread CPU per frame with the timer, 70 s each, same spot). The wait is now
   one `CreateWaitableTimerExW(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)` wait per frame (pacelogic.h, test_pace.cpp; the
-  old wait where the timer can't be made, before Windows 10 1803; F2 Testing "Frame limiter: timer wait"). 60.00 fps in
+  old wait where the timer can't be made, before Windows 10 1803; always on, cputest's `phases=` still compare the old wait). 60.00 fps in
   both; CPU in the wait 0.010 ms/frame; the timer wakes 250 us late on average (interval spread 0.39 ms against 0.15 ms
   with the spin, invisible at 16.7 ms frames). A 200 us final spin (probe phase `timer200`) gave 0.26 ms spread for
   0.056 ms CPU: not worth it, no spin.
 - *Pause menu (changed).* The pause menu draws the whole frozen world every frame: the world thread and the driver thread
-  work as in gameplay (GPU load 81 % in the overlay against 39 % at 30 fps). With F2 Testing "Frame limiter: pause menu
-  at 30 FPS" (on) the window `ui_core/pausemenu` is paced at 30 fps (pacelogic::PausedCap: not its sub-screens, the
+  work as in gameplay (GPU load 81 % in the overlay against 39 % at 30 fps). With the pause menu cap (always on; cputest `pauseab=`
+  compares) the window `ui_core/pausemenu` is paced at 30 fps (pacelogic::PausedCap: not its sub-screens, the
   inventory, radial menu, photo mode or the camera editor, never above a lower player cap, not with F2 open): process CPU
   127-130 % -> 79-80 % of a core. The menu moves and resumes normally at 30.
-- *Pause menu still picture (new, 2026-12-09; F2 Testing "Pause menu: still picture", on while tried out).* The
+- *Pause menu still picture (new, 2026-12-09; always on since 2026-12-12, stilltest / cputest `stillab=` compare).* The
   heavy "world thread" (0x1400ffdf8 start, the one at 46-50 %) is the game's render thread: a sampling profile of it in
   the pause menu (cputest `profile=1`) has 25 % of its time in the renderer's view render (vtable +0x98,
   0x14076BD74, called from 0x1409E77E8: shadows 0x1407645E4, scene pass 0x14076B5D8, post chain) and the rest waiting
