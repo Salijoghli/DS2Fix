@@ -45,10 +45,12 @@
 #include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/appearance.h"
+#include "fixes/camera.h"
 #include "fixes/captions.h"
 #include "fixes/cheats.h"
 #include "fixes/climb.h"
 #include "fixes/cutsceneskip.h"
+#include "fixes/dust.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gearscroll.h"
@@ -255,6 +257,21 @@ bool GetPos(void* obj, float* out) {
         return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
+    }
+}
+
+// Turns a character toward the direction dir (x, y); the heading read back, NAN if not set (face=).
+using HeadingOf_t = float(__fastcall*)(const float* dir);
+float SetHeadingToward(void* chr, const float* dir, HeadingOf_t headingOf) {
+    using SetHeading_t = void(__fastcall*)(void*, float);
+    using GetHeading_t = float(__fastcall*)(void*);
+    if (!headingOf) return NAN;
+    __try {
+        void** vt = *reinterpret_cast<void***>(chr);
+        reinterpret_cast<SetHeading_t>(vt[0x270 / 8])(chr, headingOf(dir));  // Character vtable (swingtest.cpp)
+        return reinterpret_cast<GetHeading_t>(vt[0x268 / 8])(chr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return NAN;
     }
 }
 
@@ -793,6 +810,19 @@ void Execute(void* movie, const std::string& raw) {
         bool ok = SetPlayerPos(p, r);
         return ok ? Note("moved Death " + r) : Fail("move Death to " + Vec(p) + ": " + r);
     }
+    if (cmd == "face") {  // test only: face=<x>,<y>,<z>: turn Death toward that point (Character setHeading)
+        float to[3], at[4] = {};
+        void* pl = Player();
+        if (!ParseVec(arg, to)) return Fail("face " + arg + ": needs x,y,z");
+        if (!pl || !GetPos(pl, at)) return Fail("face " + arg + ": no player");
+        alignas(16) float dir[4] = {to[0] - at[0], to[1] - at[1], 0, 0};
+        static auto headingOf = reinterpret_cast<HeadingOf_t>(memory::Resolve(patches::kHeadingOfDir));
+        float h = SetHeadingToward(pl, dir, headingOf);
+        if (!std::isfinite(h)) return Fail("face " + arg + ": heading not set");
+        Guard("heading");
+        return Note(std::format("Death faces {} (heading {:.1f}, distance {:.0f})", Vec(to), h,
+                                std::sqrt(dir[0] * dir[0] + dir[1] * dir[1])));
+    }
     if (cmd == "walk") {
         float to[3];
         double secs = 0;
@@ -1042,7 +1072,12 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "shortpresses") ::input::SetShortPresses(on);
         else if (name == "climbfix") climb::SetClimbFix(on);
         else if (name == "movefix") climb::SetMoveFix(on);
-        else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix or movefix");
+        else if (name == "dust") dust::SetEnabled(on);
+        else if (name == "liftride") camera::SetLiftRide(on);
+        else if (name == "liftjump") camera::SetLiftJumpGame(on);
+        else if (name == "railoffset") camera::SetRailNoOffset(on);
+        else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
+                         "dust, liftride, liftjump or railoffset");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "cutlate") {  // test only: skips without the delay run / hold (the late scripted walk comes back)

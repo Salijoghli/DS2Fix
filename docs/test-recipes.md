@@ -377,7 +377,9 @@ north-west of the Low waypoint 11136, -33920, -2560) sends the lift to the top f
 needs: the room's corruption cleared (flag `Z2_MD3/Z2_MD3_Rm10_Corruption_Removed` True; without it switch II only
 goes to the middle floor, which is still a ride) and the lift at the bottom on arrival (flags
 `Z2_MD3_Rm10_Elevator_F1` True / `_F2` False; if it sits at the top, use `goto=Z2_MD3_Rm10/Z2_MD3_Rm10_Elevator_WP_High`
-and switch I). Ride 1: turn toward crystal II (look at the arrival shot; `do.py "move:<dx>,0"`), walk up to it
+and switch I). Works without steering (2026-12-12): `dev.py "pos=11033,-33817,-2556" "face=10976,-33760,-2548"` (80
+units from crystal II, facing it), then `do.py "click:lmb; wait:0.4; click:lmb"`: the lift rode up; at the top
+`pos=11239,-34023,-1145` + `face=11296,-34080,-1140` and the same attack rode it down. Older notes: ride 1: turn toward crystal II (look at the arrival shot; `do.py "move:<dx>,0"`), walk up to it
 (`do.py "hold:w,400"`) and attack (`do.py "click:lmb; wait:0.4; click:lmb"`); stand still for the ride. Ride 2 (down
 with switch I): jump once mid-ride (`do.py "key:space"`). The shortcut `dev.py "event=Z2_MD3_Rm10_Switch_Two/onHit"`
 does NOT work (session 2026-12-06: `Dev: executeEvent(Z2_MD3_Rm10_Switch_Two, onHit) -> false`), and `pos=` next to

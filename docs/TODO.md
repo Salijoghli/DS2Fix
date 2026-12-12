@@ -261,7 +261,11 @@ Built for v0.6.1 (CHANGELOG.md):
   the Sell list and the tome open without a crash (item panel search is off there).
 - [ ] **Elevator / lift camera** (2026-11-28): a jump on a moving lift, then an elevator ride with Height 28
   (recipe "Lift camera"). F2: "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail cameras: no
-  height/side offset".
+  height/side offset". 2026-12-12 (pre-NG+ save, Height 28 / Side 16): the Z2_MD3 Rm10 lift rode up and down
+  (crystal hit with `pos=` + `face=` + attack), but the fix never saw a ride: `Camera: Death moves up 1380 units in
+  12.5 s with no lift ride: ground object none (stale, no position)`, and the shots lost Death (camera left behind).
+  The ride detection needs Death's ground object on this lift first. Rail: the Z2_MD2 Rm03 chain elevator didn't
+  start (`event=` found no `Z2_MD2_Rm03_Elevator_PlayerOnSwitch` object; attacks at the top platform's crystal missed).
 - [ ] **Abyssal Forge balls** (#42, #43): `DS2Fix_balltest` "stuck=1" passes; does a put-back ball roll again (recipe
   "Abyssal Forge balls"). F2: "Ball: Shadow Helm bridge", "Ball: Abyssal Forge stuck balls".
 - [ ] **Phasewalker after Lilith** (#48): `DS2Fix_gearswaptest` (recipe); a save before her scene for the real check.
@@ -340,7 +344,9 @@ Open decisions:
 
 - [ ] **Dust frozen in the air when Death rides off** (2026-12-10 ~14:09-14:12, the user, Z1_OS_06 near
   16238,275,12737; screenshots, reports 14-12-09 / 14-12-24): fix built, waiting for the user's confirmation (F2 Dev >
-  Testing "Dust: back to Death when frozen"); then drop the switch and add a regression check.
+  Testing "Dust: back to Death when frozen"); then drop the switch and add a regression check. 2026-12-12: dusttest
+  at the user's spot on Despair (pre-NG+ save) found no Dust in 90 s (`RESULT SKIP Dust never perched on Death`),
+  as the user's "Dust never came" when calling him.
   Cause (game MCP tracks, 2026-12-10): after the take-off from Death his wander behavior (Filter e.g.
   OS_06_Wander_A) finds no waypoint of its filter near Death (getValidTargets empty, Behavior.Target null), so he holds
   his take-off pose at one spot in mid-air (TravelToTarget): 1.0 s / 1.4 s while Death rode into range, over 10 s
