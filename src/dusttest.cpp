@@ -19,6 +19,7 @@
 
 #include "fixes/appearance.h"
 #include "fixes/devtools.h"
+#include "fixes/dust.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
@@ -29,6 +30,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "scriptvm.h"
 #include "timing.h"
 
 namespace dusttest {
@@ -311,6 +313,151 @@ void OnTick() {
             return;
     }
 }
+
+// ---- call mode (call=1): presses the Dust call (GAMEPLAY_WATCHER) on foot and on Despair, the Dust fix on and off,
+// and logs Dust's state every 0.5 s (found through Death's script member Crow, else the attachment map).
+constexpr int kCmdWatcher = 0x0F;
+bool g_callMode = false;
+int g_cstep = 0;
+double g_ct = 0, g_clog = 0, g_cpress = -1;
+bool g_cfirst = true;
+
+void* CallDust(void* player) {
+    bool has = false, isNull = true;
+    void* crow = scriptvm::MemberObject(player, "Crow", &has, &isNull);
+    if (g_cfirst) {
+        g_cfirst = false;
+        logger::Info("DustTest: Death's member Crow: {} ({}){}", has ? "yes" : "no", crow ? scriptvm::ClassName(crow) : "",
+                     isNull ? " null" : "");
+    }
+    if (crow) {
+        if (!g_dust) {
+            g_dust = crow;  // keep the reference
+            logger::Info("DustTest: Dust {} at {} (from Death's Crow)", scriptvm::ClassName(crow), crow);
+        } else {
+            if (crow != g_dust) logger::Info("DustTest: Death's Crow is another object now: {}", crow);
+            scriptvm::Release(crow);
+        }
+    }
+    bool attached = false;
+    ScanDust(player, attached);
+    return g_dust;
+}
+
+void CallLog(void* player, const char* tag) {
+    float pd[3]{}, pc[3]{};
+    bool okD = GetPos(player, pd);
+    void* d = CallDust(player);
+    if (!d) {
+        logger::Info("DustTest: {} Dust not found; riding {}", tag, gs::Riding() ? 1 : 0);
+        return;
+    }
+    bool okC = GetPos(d, pc);
+    std::string state;
+    int rc = scriptvm::Call0(d, "getScriptState", &state);
+    bool hb = false, bn = true, ht = false, tn = true, hd = false, dn = true;
+    void* beh = scriptvm::MemberObject(d, "Behavior", &hb, &bn);
+    void* def = scriptvm::MemberObject(d, "DefaultBehavior", &hd, &dn);
+    if (beh) scriptvm::Release(scriptvm::MemberObject(beh, "Target", &ht, &tn));
+    std::string summon;
+    void* se = scriptvm::MemberValue(d, "SummonEnabled");
+    bool hs = false, sn = true;
+    void* hide = scriptvm::MemberObject(d, "InMainCinematic", &hs, &sn);
+    scriptvm::Release(hide);
+    bool attached = false;
+    void* parent = ScanDust(player, attached);
+    logger::Info("DustTest: {} state {} behavior {} target {} default {} dist {} {}; riding {} fix {}{}", tag,
+                 rc == 0 ? state : "?" + std::to_string(rc), beh ? scriptvm::ClassName(beh) : "null",
+                 !ht ? "-" : tn ? "null" : "set", def ? scriptvm::ClassName(def) : "null",
+                 okD && okC ? std::to_string(int(Dist(pd, pc))) : std::string("?"),
+                 attached ? "on " + Label(parent, player) : std::string("free"), gs::Riding() ? 1 : 0,
+                 fixes::dust::Enabled() ? "on" : "off", se ? "" : " (no SummonEnabled)");
+    scriptvm::Release(se);
+    scriptvm::Release(beh);
+    scriptvm::Release(def);
+}
+
+void PressCall(double now, const char* why) {
+    int key = fixes::keybinds::BoundKey(kCmdWatcher);
+    logger::Info("DustTest: CALL {} (key {:#x})", why, key);
+    if (key) SendVk(key, false);
+    else logger::Info("DustTest: no key bound to the Dust call");
+    g_cpress = now;
+}
+
+// Steps: 0 wait gameplay; 1 on foot, fix on: watch, call; 2 mount; 3 on Despair, fix on: call; 4 travel to the
+// second area (call2=<region>); 5 there, fix on: call; 6 there, fix off: call; 8 done. The call key is held 0.6 s.
+std::string g_area2 = "Z5_WS_Rm01";
+void CallTick() {
+    double now = timing::Seconds();
+    void* player = Player();
+    if (g_cpress >= 0 && now - g_cpress >= 0.6) {
+        int key = fixes::keybinds::BoundKey(kCmdWatcher);
+        if (key) SendVk(key, true);
+        g_cpress = -1;
+    }
+    if (g_cstep == 0) {
+        if (!g_steady.Update(fixes::gamestate::InGameplay() && player && !fixes::devtools::ProbeRunning(), now, 30,
+                             3.0 + g_delay))
+            return;
+        logger::Info("DustTest: call mode in gameplay; call key {:#x}, mount key {:#x}, riding {}",
+                     fixes::keybinds::BoundKey(kCmdWatcher), fixes::keybinds::BoundKey(kCmdMount), gs::Riding() ? 1 : 0);
+        g_cstep = 1;
+        g_ct = now;
+        g_mountKey = fixes::keybinds::BoundKey(kCmdMount);
+        return;
+    }
+    if (g_cstep >= 8) return;
+    static const char* kTags[] = {"", "foot-on", "mount", "horse-on", "travel", "area2-on", "area2-off", "", "end"};
+    if (now - g_clog >= 0.5) {
+        g_clog = now;
+        if (fixes::gamestate::InGameplay()) CallLog(player, kTags[g_cstep]);
+    }
+    double t = now - g_ct;
+    auto next = [&](int s) {
+        g_cstep = s;
+        g_ct = now;
+        g_down = false;
+    };
+    switch (g_cstep) {
+        case 1:
+            if (!g_down && t >= 10) { PressCall(now, "on foot, fix on"); g_down = true; }
+            if (t >= 22) next(2);
+            return;
+        case 2:
+            if (!g_down && g_mountKey) { SendVk(g_mountKey, false); g_down = true; }
+            if (g_down && t >= 0.1 && t < 0.2) SendVk(g_mountKey, true);
+            if (t >= 6) {
+                logger::Info("DustTest: riding {}", gs::Riding() ? 1 : 0);
+                next(3);
+            }
+            return;
+        case 3:
+            if (!g_down && t >= 4) { PressCall(now, "on Despair, fix on"); g_down = true; }
+            if (t >= 18) {
+                logger::Info("DustTest: travel to {}", g_area2);
+                fixes::devtools::Queue("goto=" + g_area2);
+                next(4);
+            }
+            return;
+        case 4:  // the travel, then gameplay for 8 s
+            if (!fixes::gamestate::InGameplay() || fixes::devtools::Pending() || !fixes::devtools::Busy().empty()) g_ct = now;
+            if (t >= 8) next(5);
+            return;
+        case 5:
+            if (!g_down && t >= 1) { PressCall(now, "second area, fix on"); g_down = true; }
+            if (t >= 16) next(6);
+            return;
+        case 6:
+            if (!g_down && t >= 1) { fixes::dust::SetEnabled(false); PressCall(now, "second area, fix off"); g_down = true; }
+            if (t >= 16) {
+                fixes::dust::SetEnabled(true);
+                logger::Info("DustTest: RESULT DONE call mode");
+                next(8);
+            }
+            return;
+    }
+}
 }  // namespace
 
 void Install(const std::wstring& gameDir) {
@@ -338,7 +485,10 @@ void Install(const std::wstring& gameDir) {
     g_rounds = static_cast<int>(r);
     g_padAtStart = GetFileAttributesW((gameDir + L"DS2Fix_padtest").c_str()) != INVALID_FILE_ATTRIBUTES;
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
-    fixes::framelimiter::AddTickListener(&OnTick);
+    double call = 0;
+    num("call=", call, 0, 1);
+    g_callMode = call > 0;
+    fixes::framelimiter::AddTickListener(g_callMode ? &CallTick : &OnTick);
     logger::Info("DustTest: probe on, {} rounds, landing wait up to {:.0f} s, move {:.0f} s, after {:.0f} s", g_rounds,
                  g_idleMax, g_move, g_after);
 }

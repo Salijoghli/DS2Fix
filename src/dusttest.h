@@ -15,6 +15,8 @@
 // "RESULT PASS" when Dust followed in every round (let go within 1 s and was never stuck over 1.5 s), "FAIL" with the
 // rounds that weren't, "SKIP" if Dust never landed. Flag file options: delay=<s>, rounds=<1-4> (3), idle=<s> max wait
 // for a landing (90), move=<s> (5), after=<s> (8).
+// call=1: instead, presses the Dust call (GAMEPLAY_WATCHER) on foot and on Despair with the Dust fix on and off, then
+// once he perched on Despair (up to idle=), logging Dust's state, behavior and distance every 0.5 s.
 // Zero cost without the flag file.
 #include <string>
 

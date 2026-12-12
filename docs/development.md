@@ -369,8 +369,8 @@ The conditional needs type and valid; a creature candidate leaves valid clear. S
 Deathgrip next to a large enemy (report 2026-12-09, Samael's arena Z4_LD_08Pst: the log never said "Deathgrip target
 in reach") DS2Fix took the click for Soul Splitter although the gear under it would have pulled. Now
 `splitterclick::EnemyTarget`: Deathgrip under Soul Splitter (the real active gear's radial slot) and a record type
-with valid clear give the click to the game (`kEnemyTarget`, F2 Dev > Testing "Splitter: Deathgrip enemy targets
-win"). GearScroll logs the record (type, valid, Deathgrip under it) on every change while Soul Splitter is selected.
+with valid clear give the click to the game (`kEnemyTarget`; always on since 2026-12-12, dev `sw=enemywins=0` for
+comparisons: at the Z2_MD2_Rm14 mummies on = `GhostHook - Grab`, off = split with the same type 4 record). GearScroll logs the record (type, valid, Deathgrip under it) on every change while Soul Splitter is selected.
 Seen in game 2026-12-10 (session s1210 B, `boss=samael/skip`, griptest `pull=12`): at Samael the record is type 4,
 valid 0, objects samael/samael + PhantomBody, the same values as the Swarm. It fills only while the camera faces him
 within Deathgrip's reach (the targeting pass looks along the camera) and clears within ~0.5 s when it turns away. With
@@ -1020,8 +1020,8 @@ for it (ExternalInterface filter; `gfx::SetExternalResult`, the AS2 MovieRoot's 
 slot 0xE0: GFx clears the return value before the handler runs and hands it to ActionScript after, 0x140C85643 /
 0x140C85671) and asks the native menu to show its text in place of `$UI.FeedItem.Confirmation` for that one popup
 (`menu::native::SetPopupText`; the popup is fitted to the text as the other game popups). Title, buttons and the Yes
-path stay the game's. The game's own text is logged once (`Sacrifice: the game's sacrifice question: ...`). F2 Dev >
-Testing "Sacrifice: ask before a legendary" switches it off for comparison.
+path stay the game's. The game's own text is logged once (`Sacrifice: the game's sacrifice question: ...`). Always on
+since 2026-12-12 (sacrificetest's question checks); dev `sw=sacwarn=0` switches it off for comparison.
 
 Developer test: an empty file `DS2Fix_sacrificetest` in the game folder makes DS2Fix check the copy once in gameplay
 (with the roll forced to win) on a possessed weapon, for a data ability and a script ability from the inventory (for
@@ -2446,9 +2446,19 @@ then the Crow native teleportTo 0x1405549E0 moves him; `Behavior._shouldTeleport
 holds the "TakeOff Player" pose at one point in mid-air until Death comes within range of one (2026-12-10, Z1_OS_06
 16238,275,12737 on Despair, game MCP tracks every frame: frozen 1.0 s and 1.4 s while riding on, over 10 s with Death
 stopped after 0.7 s of riding).
-**The fix** (src/fixes/dust.cpp, decision src/dustlogic.h, unit tests tests/test_dust.cpp): Dust is found when he
-perches on Death (a dust/dust child in the world attachment map, appearance::AttachmentPairs; the one perched last is
-kept, a reference held while Death stays in that world). Every 0.1 s in gameplay his getScriptState and his Behavior's
+**The fix** (src/fixes/dust.cpp, decision src/dustlogic.h, unit tests tests/test_dust.cpp): Dust is Death's script
+member `Crow` (class dust/dust, set as soon as Death is in a world); without it, the dust/dust child of Death in the
+world attachment map once he perches (appearance::AttachmentPairs). A reference is held while Death stays in that
+world. Until 2026-12-12 only the perch found him, so right after a load, fast travel or goto (Dust frozen in
+TravelToTarget with a null Target: 27 s on foot, 28 s 114 units from Death on Despair, until the 30 s idle timer sent
+him to Death) the fix didn't see him; with `Crow` he is found at once and sent back after 1.1 s.
+**The Dust call** (GAMEPLAY_WATCHER, Z / LS click; dust/dust onGuidanceButtonDown -> his GuidanceBehavior
+dust/DustQuestObjectiveBehavior, whose validate resolves the nearest quest waypoint of its Filter
+(getNearestQuestWaypoint); none -> onFindWaypointFailed: the UI_Error sound, he doesn't fly): 2026-12-12, pre-NG+
+save, dusttest call=1: at Z1_OS_06 UI_Call_Crow + UI_Error with the fix on and off (no quest waypoint for him there at
+that point of the story), in Z5_WS_Rm01 Death's "Go." / "Dust - what do you see?" and dust_teleport, fix on and off.
+"Dust never came" there was the game's own answer. The probe's key press must be held ~0.6 s (0.15 s was not taken).
+Every 0.1 s in gameplay his getScriptState and his Behavior's
 Target are read through the script VM (src/scriptvm.cpp: patches.h kScriptExternalA / kScriptCallArgs, the Name
 constructor, the function lookup, the argument stack of the movies' ExternalInterface call). Three rules:
 - **Hold him on Death** (2026-12-11): while he is on Death (PerchOnOwnerIdle / PerchOnOwnerFlip / ForceLandOnOwner /
@@ -2491,8 +2501,8 @@ virtual pad's LB+RB summoned Despair in the test sessions):
   range edge, not the loop. The landing from afar is held too since then (two fallback take-off restarts 0.23 s after
   such a landing in run 2, none in run 3).
 0.7.1 measurements: sent back 1.1 s after the freeze began and perched at once; switch off: frozen 5.9 s until the
-track ended; meadow ride-off: TeleportStart -> TeleportEnd as before, nothing sent. F2 Dev > Testing "Dust: back to
-Death when frozen" (on, not saved; both rules) until the user confirms it.
+track ended; meadow ride-off: TeleportStart -> TeleportEnd as before, nothing sent. Always on since 2026-12-12 (the F2 switch
+was dropped after the automated on/off comparison, dusttest call=1); dev `sw=dust=0` turns it off for comparisons.
 
 ## How the stuck puzzle rescues work (push balls, Karn)
 

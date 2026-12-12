@@ -64,9 +64,11 @@
 #include "fixes/possessedframe.h"
 #include "fixes/envvolume.h"
 #include "fixes/resolution.h"
+#include "fixes/sacrifice.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "fixes/transition.h"
+#include "fixes/tpslash.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -1076,8 +1078,10 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "liftride") camera::SetLiftRide(on);
         else if (name == "liftjump") camera::SetLiftJumpGame(on);
         else if (name == "railoffset") camera::SetRailNoOffset(on);
+        else if (name == "tpslash") tpslash::SetEnabled(on);
+        else if (name == "sacwarn") sacrifice::SetWarnLegendary(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump or railoffset");
+                         "dust, liftride, liftjump, railoffset, tpslash or sacwarn");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "cutlate") {  // test only: skips without the delay run / hold (the late scripted walk comes back)

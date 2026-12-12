@@ -49,6 +49,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **Dust frozen in the air after a fast travel**: right after loading a save, a fast travel or a level change Dust
+  could hang in the air near Death for half a minute, because DS2Fix only noticed him once he had perched on Death.
+  He is now found at once and sent back to Death within about a second.
 - **Camera on lifts**: on a moving lift the camera now keeps its height and angle to Death, going up and going down,
   instead of ending far above him looking down or below him looking up (the Kingdom of the Dead dungeon lift).
 - **No error report after a travel while split**: travelling right after Soul Splitter could make DS2Fix's gun
