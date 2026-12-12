@@ -8,6 +8,9 @@ void Reload();  // re-read settings (menu)
 double GameplayCap();  // the gameplay cap in use, 0 = none (graphics self-test)
 // Test probes only: gameplay cap override in fps (0 = uncapped), < 0 = back to [FrameLimiter] MaxFps. Any thread.
 void SetTestGameplayCap(double fps);
+// Test probes only: loading / paused cap override in fps (0 = uncapped; also replaces the fast start and the pause menu's
+// 30), < 0 = back to the shipped caps. For reproducing the high-FPS menu / loading freeze (dev command safecap=). Any thread.
+void SetTestSafeCap(double fps);
 bool Paused();  // game paused (pause menu, radial menu, ...) as of the last frame
 // Camera editor: hold one pause count of DS2Fix's own (the world stops, rendering goes on), taken / given back at the
 // start of the next frame; given back by itself when a loading screen starts. Frozen(): the count is held. Any thread.

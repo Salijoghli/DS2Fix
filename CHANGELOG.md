@@ -13,6 +13,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Menu-close freeze diagnostics**: the log names a menu-close transition that lost its start call or stayed up
+  5 s (the high-FPS white overlay after leaving a menu). F2 Testing switch "Menus: hold the transition call", off.
 - **Possessed weapons' frames in red**: in the inventory grid (and its overview of equipped items), the possessed
   weapon's sacrifice list and the merchant lists, a possessed weapon's tile frame (and its equipped border) is now
   the same red as its name (no pink), instead of the game's pale frame. F2 Testing switch "Inventory: possessed frames in
@@ -76,6 +78,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   possessed names in red, no greyed Upgrade on a named maxed weapon and the Foundry's third heartstone: always on.
 - **No more F2 Testing switches** for the HUD layout from the first frame, chests from level 21 on, the faster
   unpacking, Soul Splitter on the controller and Soul Splitter on the Use Gear key: always on.
+- **No more F2 Testing switches** for control back after a scene skip (no late scripted walk), the gear wheel with
+  one lock-on target and the speaker name of Absalom's shared fight lines: always on.
 
 ## v0.7.2 (2026-12-11)
 

@@ -127,6 +127,7 @@
 #include "fixes/sacrificefire.h"
 #include "fixes/sacrificescript.h"
 #include "fixes/gnomad.h"
+#include "fixes/transition.h"
 #include "fixes/ngplus.h"
 #include "fixes/chestbands.h"
 #include "fixes/cutweapons.h"
@@ -245,6 +246,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::sacrificescript::Install();  // after sacrifice: runs carried-over script abilities
     fixes::sacrificefire::Install();    // after sacrificescript: logs carried-over abilities firing in combat
     fixes::gnomad::Install();  // lost GnoMAD scythe (#53)
+    fixes::transition::Install(g_dir);  // menu-close transition call lost at high FPS (#17); F2 Testing, off
     fixes::ngplus::Install();  // the end-game NG+ pop-up on an NG+ save too; after itemhelp (window names)
     fixes::dust::Install();  // Dust with no wander waypoint in range: kept on Death (or sent back to him)
     fixes::chestbands::Install();  // chests from level 21 roll their 17-20 band (loaded loot tables, in memory)

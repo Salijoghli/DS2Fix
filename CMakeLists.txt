@@ -183,6 +183,7 @@ add_library(DS2Fix SHARED
     src/fixes/sacrificescript.cpp
     src/fixes/sacrificefire.cpp
     src/fixes/gnomad.cpp
+    src/fixes/transition.cpp
     src/fixes/ngplus.cpp
     src/fixes/chestbands.cpp
     src/fixes/cutweapons.cpp
@@ -366,6 +367,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_inputlatch.cpp
         tests/test_traversallog.cpp
         tests/test_gnomad.cpp
+        tests/test_transition.cpp
         tests/test_ngplus.cpp
         tests/test_chestbands.cpp
         tests/test_cutweapons.cpp

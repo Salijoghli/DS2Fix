@@ -15,8 +15,9 @@
 // A ball is taken only after the DS2Fix_devtest commands have run (a goto has arrived) and the toolkit was idle for 2 s,
 // never one resting on its puzzle's pressure plate (solved), and with "ball=<part of its name>" only that one (e.g.
 // ball=DLC2_SD_Rm05 for the Shadow Helm bridge ball); balls passed over are logged. A move that doesn't hold (the ball
-// reads back at its old spot 1 s later) ends in SKIP, not FAIL.
-// Flag file content (optional): "delay=<seconds> wait=<seconds> stuck=1 ball=<name>". Zero cost without the flag file.
+// reads back at its old spot 1 s later) ends in SKIP, not FAIL. "ball=<a>,<b>" checks them one after the other (a
+// RESULT line each; after one, a dev goto to the next one's room, e.g. through DS2Fix_devcmd).
+// Flag file content (optional): "delay=<seconds> wait=<seconds> stuck=1 ball=<name>[,<name>...]". Zero cost without the flag file.
 #include <string>
 
 namespace balltest {
