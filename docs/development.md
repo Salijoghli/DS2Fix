@@ -665,8 +665,8 @@ virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.py`, `swing.py
   where in the frame the press falls.) What this doesn't explain: the wall runs and "backwards" (the pole jump's
   design and stick-relative directions, earlier passes), and why only long swings: a quick press is lost on any
   swing, but on a short one the next hook stays in reach long enough to press again.
-- **Fix** (work/gripfps, `src/inputlatchlogic.h`, input.cpp "Short presses", F2 Dev > Testing "Input: keep short
-  presses", on by default): a press that starts and ends between two of the game's reads is kept for one frame.
+- **Fix** (work/gripfps, `src/inputlatchlogic.h`, input.cpp "Short presses", always on since 2026-12-12; dev
+  `sw=shortpresses=0` switches it off for comparisons): a press that starts and ends between two of the game's reads is kept for one frame.
   Raw Input: a release that arrives in the frame of its press (frame counter `framelimiter::Frame()`; auto-repeat
   keeps the first press's frame) is taken out of the event (keyboard Message 0, which the key handler skips; the
   mouse button's up bit cleared) and posted back to the game window as a WM_INPUT with a made-up handle (tag
@@ -3661,35 +3661,35 @@ the Tree of Life meadow, 10 s windows. % = of one core.
 | Audio? (0x140df5df0) | 2.8 | 3.2 | 2-3.8 | 2.0 | 2.3 | 3.5 |
 | Process total | 164-172 | 187 | 53-106 | 127-130 | 79-80 | 81-91 |
 
-- *Frame limiter wait (changed).* The old wait (Sleep(1) steps, a busy spin for the last 2 ms) cost the game thread 1.25 ms
-  of CPU per frame (7.2 ms -> 5.1 ms game thread CPU per frame with the timer, 70 s each, same spot). The wait is now
+- *Frame limiter wait (changed).* The old wait (Sleep(1) steps, a busy spin for the last 2 ms) cost the game thread 1.25
+  ms of CPU per frame (7.2 ms -> 5.1 ms game thread CPU per frame with the timer, 70 s each, same spot). The wait is now
   one `CreateWaitableTimerExW(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)` wait per frame (pacelogic.h, test_pace.cpp; the
-  old wait where the timer can't be made, before Windows 10 1803; F2 Testing "Frame limiter: timer wait"). 60.00 fps in
-  both; CPU in the wait 0.010 ms/frame; the timer wakes 250 us late on average (interval spread 0.39 ms against 0.15 ms
-  with the spin, invisible at 16.7 ms frames). A 200 us final spin (probe phase `timer200`) gave 0.26 ms spread for
-  0.056 ms CPU: not worth it, no spin.
-- *Pause menu (changed).* The pause menu draws the whole frozen world every frame: the world thread and the driver thread
-  work as in gameplay (GPU load 81 % in the overlay against 39 % at 30 fps). With F2 Testing "Frame limiter: pause menu
-  at 30 FPS" (on) the window `ui_core/pausemenu` is paced at 30 fps (pacelogic::PausedCap: not its sub-screens, the
-  inventory, radial menu, photo mode or the camera editor, never above a lower player cap, not with F2 open): process CPU
-  127-130 % -> 79-80 % of a core. The menu moves and resumes normally at 30.
-- *Pause menu still picture (new, 2026-12-09; F2 Testing "Pause menu: still picture", on while tried out).* The heavy
-  "world thread" (0x1400ffdf8 start, the one at 46-50 %) is the game's render thread: a sampling profile of it in the
-  pause menu (an in-game check `profile=1`) has 25 % of its time in the renderer's view render (vtable +0x98,
-  0x14076BD74, called from 0x1409E77E8: shadows 0x1407645E4, scene pass 0x14076B5D8, post chain) and the rest waiting
-  for the game thread, i.e. all of its work is drawing the frozen world; the NVIDIA thread is the driver executing those
-  D3D9 calls. `fixes/pausestill.cpp` (decision in pausestilllogic.h, unit tested) hooks in through postfx's detour of
-  that function: once the window `ui_core/pausemenu` alone has been in front 600 ms (and 6 frames; F2, photo mode, the
-  camera editor, the freeze and loads excluded) the picture the view render leaves bound (the back buffer, 2560x1440
-  format 21 here, after DS2Fix's AO / sharpen) is copied with StretchRect into an own render-target texture; from then
-  on the view render is not called and the copy is StretchRect'ed into the back buffer instead, so the menu movie draws
-  over the same picture. Any other window (Options, Mod Settings, the Quit / Restart confirmations, loading screen), the
-  switch, a device reset or a new back buffer size: live frames at once, the copy released, a new one after the settle
-  time. Measured (an in-game check `stillab=3`, Tree of Life meadow, pause menu at 30 fps, 10 s windows): render thread
-  25-27 % -> 0-2.4 %, driver thread 27-29 % -> 3.5-5 %, game thread 9.7 % -> 14 % (more frames of UI work in the same
-  time slot), process 83-93 % -> 57-61 % of a core, GPU (nvml) 38-39 % -> 8-14 % (one window 30 %). an in-game check
-  compares the presented frame (menu included) with the still and live: mean difference 0.6-0.8 of 255, also after a
-  resolution change while paused (1920x1080 and back: a new copy at each size).
+  old wait where the timer can't be made, before Windows 10 1803; always on, an in-game check's `phases=` still compare
+  the old wait). 60.00 fps in both; CPU in the wait 0.010 ms/frame; the timer wakes 250 us late on average (interval
+  spread 0.39 ms against 0.15 ms with the spin, invisible at 16.7 ms frames). A 200 us final spin (probe phase
+  `timer200`) gave 0.26 ms spread for 0.056 ms CPU: not worth it, no spin.
+- *Pause menu (changed).* The pause menu draws the whole frozen world every frame: the world thread and the driver
+  thread work as in gameplay (GPU load 81 % in the overlay against 39 % at 30 fps). With the pause menu cap (always on;
+  an in-game check `pauseab=` compares) the window `ui_core/pausemenu` is paced at 30 fps (pacelogic::PausedCap: not its
+  sub-screens, the inventory, radial menu, photo mode or the camera editor, never above a lower player cap, not with F2
+  open): process CPU 127-130 % -> 79-80 % of a core. The menu moves and resumes normally at 30.
+- *Pause menu still picture (new, 2026-12-09; always on since 2026-12-12, an in-game check / an in-game check `stillab=`
+  compare).* The heavy "world thread" (0x1400ffdf8 start, the one at 46-50 %) is the game's render thread: a sampling
+  profile of it in the pause menu (an in-game check `profile=1`) has 25 % of its time in the renderer's view render
+  (vtable +0x98, 0x14076BD74, called from 0x1409E77E8: shadows 0x1407645E4, scene pass 0x14076B5D8, post chain) and the
+  rest waiting for the game thread, i.e. all of its work is drawing the frozen world; the NVIDIA thread is the driver
+  executing those D3D9 calls. `fixes/pausestill.cpp` (decision in pausestilllogic.h, unit tested) hooks in through
+  postfx's detour of that function: once the window `ui_core/pausemenu` alone has been in front 600 ms (and 6 frames;
+  F2, photo mode, the camera editor, the freeze and loads excluded) the picture the view render leaves bound (the back
+  buffer, 2560x1440 format 21 here, after DS2Fix's AO / sharpen) is copied with StretchRect into an own render-target
+  texture; from then on the view render is not called and the copy is StretchRect'ed into the back buffer instead, so
+  the menu movie draws over the same picture. Any other window (Options, Mod Settings, the Quit / Restart confirmations,
+  loading screen), the switch, a device reset or a new back buffer size: live frames at once, the copy released, a new
+  one after the settle time. Measured (an in-game check `stillab=3`, Tree of Life meadow, pause menu at 30 fps, 10 s
+  windows): render thread 25-27 % -> 0-2.4 %, driver thread 27-29 % -> 3.5-5 %, game thread 9.7 % -> 14 % (more frames
+  of UI work in the same time slot), process 83-93 % -> 57-61 % of a core, GPU (nvml) 38-39 % -> 8-14 % (one window 30
+  %). an in-game check compares the presented frame (menu included) with the still and live: mean difference 0.6-0.8 of
+  255, also after a resolution change while paused (1920x1080 and back: a new copy at each size).
 - *Job workers (not changed).* Seven workers (the job system capped at 8 processors, workers.cpp) use 3-8 % each
   in every screen, mostly kernel time, with 3,500-9,000 context switches per second each. Their waits are per frame:
   ~385 semaphore waits per frame at 0x1400c3331 (the barrier in the task group function 0x1400C3204: the last worker in
@@ -3914,6 +3914,14 @@ the Tree of Life meadow, 10 s windows. % = of one core.
      is gone (`gearowner::ComponentsIntact`, unit tested) and logs it once. Not reproduced in 8 more travels right
      after rejoins (4 with the build before step 1, 4 with the fix; same steps and timing as the one that showed it),
      so neither proven nor ruled out that step 1 makes it likelier; the guard covers either case.
+     Seen again 2026-12-12 (a `boss=` dev travel started while split): five first-chance exceptions at getComponent
+     (0x14095FBAF) on an owner 0.9 s after GearScroll had logged it as taken apart (list / count overwritten with
+     1.0f floats). The dump's stack: the game's input update (0x140269FD0) -> commandDown (0x14016D418) -> the input
+     context (0x14016D30C, hooked) -> gun.cpp's InputContextDetour -> BodyHoldsGun -> the BFG item lookup
+     (0x1404A2BB4) -> getComponent on `gearscroll::Owner()`. The game's own query reads the current player and never
+     faulted; only DS2Fix's extra lookup on the stale owner did, so vanilla can't hit it. Fixed: `gearscroll::Owner()`
+     returns null for an owner being taken apart (all callers), and a component count over
+     `gearowner::kMaxComponents` counts as torn down without a memory look-up.
 
    *Step 2 (prebuilt inventory clones) not built (2026-12-09).* Measured gain 13.4 ms per split, but a stale clone
    must never reach a soul, and nothing proves one fresh: changes to Death's inventory come through the container's

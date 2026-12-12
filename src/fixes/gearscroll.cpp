@@ -442,7 +442,7 @@ bool OwnerComponentsOk(void* owner) {
         auto* p = static_cast<char*>(owner);
         int count = *reinterpret_cast<int*>(p + 0x48);
         auto* list = *reinterpret_cast<void**>(p + 0x40);
-        return gearowner::ComponentsIntact(count, count > 0 && list &&
+        return gearowner::ComponentsIntact(count, count > 0 && gearowner::CountPlausible(count) && list &&
                                                       memory::Readable(list, static_cast<size_t>(count) * 8));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -1294,9 +1294,12 @@ void SetSplitStill(bool on) {
         logger::Info("GearScroll: middle-click split {} (F2 Dev > Testing)",
                      on ? "stops the movement first" : "at once, as before");
 }
+// Only an owner that can be read: one being taken apart is no owner for the callers either (gun.cpp's input context
+// detour called the game's BFG item lookup on it every frame after a travel while split: 5 first-chance exceptions in
+// getComponent and a crash dump, 2026-12-12).
 void* Owner() {
     void* o = g_owner;
-    return OwnerAlive(o) ? o : nullptr;
+    return OwnerAlive(o) && OwnerComponentsOk(o) ? o : nullptr;
 }
 
 bool GearRefresh() { return g_refreshOn.load(); }

@@ -60,7 +60,13 @@
 //   possct=<rm>,<gm>,<bm>[,<ro>,<go>,<bo>]  the possessed tile frame's colour transform, live (empty: built-in; menus too)
 //   transfix=<0|1>               the F2 Testing switch "Menus: hold the transition call" (and its counts)
 //   sw=<name>=<0|1>              test only: the F2 Testing switches "Splitter: Deathgrip enemy targets win"
-//                                (enemywins) and "Aim: target name at lock-on size" (aimscale)
+//                                (enemywins), "Aim: target name at lock-on size" (aimscale), "Middle-click split: stop
+//                                first" (splitstill), "Captions: log sound event names" (captionlog), "Climb: / Move:
+//                                stuck check per time" (climbfix, movefix); shortpresses: the always-on short-press
+//                                latch off for comparisons; dust, liftride, liftjump, railoffset: "Dust: back to Death
+//                                when frozen", "Lift: camera rides along", "Lift: jumps keep the game's camera", "Rail
+//                                cameras: no height/side offset"
+//   face=<x>,<y>,<z>             test only: turn Death toward that point (e.g. a crystal switch before an attack)
 //   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
 //                                skip still comes (Samael's intro walk; checks the control-back watch)
 //   selgear=<0-3>                test only: select the gear of a radial slot with the game's own setter
