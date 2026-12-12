@@ -17,8 +17,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   5 s (the high-FPS white overlay after leaving a menu). F2 Testing switch "Menus: hold the transition call", off.
 - **Possessed weapons' frames in red**: in the inventory grid (and its overview of equipped items), the possessed
   weapon's sacrifice list and the merchant lists, a possessed weapon's tile frame (and its equipped border) is now
-  the same red as its name (no pink), instead of the game's pale frame. F2 Testing switch "Inventory: possessed frames in
-  red", on.
+  the same red as its name (no pink), instead of the game's pale frame.
 - **Game version notice**: on a game version DS2Fix isn't made for (such as Steam's publicbeta branch), Mod Settings >
   General starts with a **Game version** row that says which features are off and how to get the right version back
   (Steam: Properties > Betas > None, or Verify integrity of game files); the title / pause menu shows it once per
@@ -49,6 +48,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **Climbing a pole no longer stalls on Jump**: holding the stick away from the pole (climbing) and then pressing
+  Jump stopped the climb for a moment and did nothing else; now the climb goes on as in the original game. Stick away
+  and Jump pressed together still jump off.
 - **Wall run off a pole works again** (0.7.2 could get stuck in the intro): on a pole or pillar beside a wall, holding
   the stick toward the side and pressing Jump runs along the wall again as in the original game. 0.7.2's easier jump off
   poles hid that sideways stick when it also pointed away from the pole, so Death only leaned and the wall run never came.
@@ -84,6 +86,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   follow the prompts the game itself shows; the name editor's button bar does the same.
 
 ### Changes
+- **No more F2 Testing switches** for possessed frames in red, the room above Death's head in the inventory picture,
+  both pole jump helps (stick away + Jump, Jump alone), Esc / Start held over a scene's end (no pause menu) and rail
+  cameras without the height / side offset: always on.
 - **New Game Plus again** is confirmed in play and no longer has an F2 Testing switch.
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.

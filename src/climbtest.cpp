@@ -1,20 +1,25 @@
-// Climbing frame-rate measurement probe (see climbtest.h).
+// Climbing / moving frame-rate measurement probe (see climbtest.h).
 #include "climbtest.h"
 
 #include <windows.h>
+#include <xinput.h>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <sstream>
 #include <string>
+#include <vector>
 
 #include "fixes/climb.h"
+#include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
-#include "fixes/keybinds.h"
+#include "fixes/camera.h"
+#include "fixes/cheats.h"
 #include "input.h"
 #include "log.h"
 #include "timing.h"
@@ -24,37 +29,59 @@ namespace {
 using GetPos_t = float*(__fastcall*)(void*, float* out);
 
 constexpr int kStateCharacter = 0x18;  // move state: its character
-constexpr int kStateSnapped = 0x263;   // PlayerClimb: moved more than 0.5 units this frame
-constexpr int kStateStuck = 0xF4;      // PlayerClimb: the stuck counter (> 10 blocks the direction)
+constexpr int kStateBlocked = 0x54;    // move state: the move was refused (stuck)
+constexpr int kStateStuck = 0xF4;      // move state: the stuck counter (> 10 blocks the direction)
 constexpr int kGetPosSlot = 0x70 / 8;
-constexpr int kCmdForward = 0x00, kCmdBack = 0x01;
-constexpr int kMaxCaps = 8;
 
-// ---- written by the climb update listener (game thread)
-uint64_t g_updates = 0, g_snaps = 0, g_blocked = 0;
-int g_stuckMax = 0;
-uint64_t g_lastUpdateFrame = 0;
+struct Spot {
+    std::string region;
+    float pos[3] = {}, face[3] = {};
+    double secs = 0;
+};
+struct PhaseDef {
+    double cap = 60;
+    bool fix = true;
+};
+std::vector<Spot> g_spots, g_runs;
+std::vector<PhaseDef> g_phases;
+double g_delay = 5, g_step = 1.5;
+
+// ---- listeners (game thread)
+uint64_t g_climbUpdateFrame = 0, g_climbUpdates = 0, g_climbBlocked = 0;
+int g_climbStuckMax = 0;
+uint64_t g_moveChecks = 0, g_moveBlocked = 0;
+int g_moveStuckMax = 0;
+std::map<uintptr_t, uint64_t> g_moveStates;  // vtable RVA -> checks
 void* g_character = nullptr;
-double g_dtSum = 0, g_dtMin = 1e9, g_dtMax = 0;
-uint64_t g_dtCount = 0;
+uintptr_t g_base = 0;
 
-void OnClimbUpdate(void* state, float dt, bool blocked) {
-    ++g_updates;
-    if (blocked) ++g_blocked;
-    g_lastUpdateFrame = fixes::framelimiter::Frame();
-    g_dtSum += dt;
-    g_dtMin = std::min<double>(g_dtMin, dt);
-    g_dtMax = std::max<double>(g_dtMax, dt);
-    ++g_dtCount;
+void OnClimbUpdate(void* state, float, bool blocked) {
+    ++g_climbUpdates;
+    if (blocked) ++g_climbBlocked;
+    g_climbUpdateFrame = fixes::framelimiter::Frame();
     __try {
         g_character = *reinterpret_cast<void**>(static_cast<uint8_t*>(state) + kStateCharacter);
-        if (*(static_cast<uint8_t*>(state) + kStateSnapped)) ++g_snaps;
-        g_stuckMax = std::max(g_stuckMax, *reinterpret_cast<int*>(static_cast<uint8_t*>(state) + kStateStuck));
+        g_climbStuckMax = std::max(g_climbStuckMax, *reinterpret_cast<int*>(static_cast<uint8_t*>(state) + kStateStuck));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
 
-bool Pos(void* obj, float out[3]) {
+void OnMoveCheck(void* state, float) {
+    ++g_moveChecks;
+    uintptr_t vt = 0;
+    __try {
+        auto* s = static_cast<uint8_t*>(state);
+        if (void* ch = *reinterpret_cast<void**>(s + kStateCharacter)) g_character = ch;
+        if (s[kStateBlocked]) ++g_moveBlocked;
+        g_moveStuckMax = std::max(g_moveStuckMax, *reinterpret_cast<int*>(s + kStateStuck));
+        vt = *reinterpret_cast<uintptr_t*>(s) - g_base;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    if (vt) ++g_moveStates[vt];
+}
+
+bool Pos(float out[3]) {
+    void* obj = g_character ? g_character : fixes::cheats::dev::Player();
     if (!obj) return false;
     float buf[4] = {};
     __try {
@@ -67,212 +94,446 @@ bool Pos(void* obj, float out[3]) {
     }
 }
 
-// ---- probe (game thread, frame tick)
-enum class Step { Wait, Delay, Phase, Done };
-Step g_step = Step::Wait;
-double g_wait = 900, g_delay = 0, g_stepSec = 2;
-double g_caps[kMaxCaps] = {60, 240, 0};
-int g_numCaps = 3, g_cap = 0;
-bool g_vanilla = true;  // after the caps, the last cap once more with the fix off
-int g_phases = 4;       // g_numCaps (+ 1 vanilla)
-double g_played = 0, g_last = 0, g_t = 0, g_climbFor = 0;
-int g_fwd = 0, g_back = 0, g_held = 0;
-bool g_lastClimbing = false;
-float g_lastPos[3] = {};
+bool Climbing() { return g_climbUpdateFrame != 0 && g_climbUpdateFrame + 1 >= fixes::framelimiter::Frame(); }
 
-struct Phase {
-    double path = 0, climbTime = 0, dtSum = 0, dtMin = 1e9, dtMax = 0;
-    uint64_t dtCount = 0, snaps = 0, blocked = 0, frames = 0, climbFrames = 0, exits = 0;
-    int stuckMax = 0;
+// ---- the virtual pad (DS2Fix_padtest): a connected pad's neutral stick would hide keyboard moves, so all input
+// goes through it. The stick is camera-relative: a world direction is turned into stick axes from the rendered camera.
+XINPUT_GAMEPAD g_pad{};
+void Pad(float lx, float ly, bool a) {
+    g_pad = XINPUT_GAMEPAD{};
+    g_pad.sThumbLX = static_cast<SHORT>(std::clamp(lx, -1.f, 1.f) * 32767);
+    g_pad.sThumbLY = static_cast<SHORT>(std::clamp(ly, -1.f, 1.f) * 32767);
+    g_pad.wButtons = a ? XINPUT_GAMEPAD_A : 0;
+    input::SetFakePad(&g_pad);
+}
+void ReleaseAll() { Pad(0, 0, false); }
+bool Pos(float out[3]);
+// Stick toward a world point (horizontal), from the camera's forward (camera -> Death) and its right (F x up).
+void PadToward(const float target[3], bool a) {
+    float d[3], cam[3], yaw = 0, pitch = 0;
+    if (!Pos(d) || !fixes::camera::RenderedCamera(cam, yaw, pitch)) return Pad(0, 1, a);
+    float fx = d[0] - cam[0], fy = d[1] - cam[1], fl = std::sqrt(fx * fx + fy * fy);
+    float tx = target[0] - d[0], ty = target[1] - d[1], tl = std::sqrt(tx * tx + ty * ty);
+    if (fl < 1 || tl < 1) return Pad(0, 1, a);
+    fx /= fl, fy /= fl, tx /= tl, ty /= tl;
+    float f = tx * fx + ty * fy, r = tx * fy - ty * fx;
+    Pad(r, f, a);
+}
+
+std::string F3(const float p[3]) {
+    char b[64];
+    std::snprintf(b, sizeof b, "%.0f,%.0f,%.0f", p[0], p[1], p[2]);
+    return b;
+}
+
+// ---- probe
+enum class Step { Delay, Find, Phase, Done };
+Step g_stepNow = Step::Delay;
+double g_last = 0, g_played = 0;
+std::string g_lastRegion;
+
+// Getting on the wall (sub machine): travel / place, face, Forward + Jump, wait for the climb.
+struct Attach {
+    enum { Idle, Travel, Settle, Try, Ok, Failed } st = Idle;
+    double t = 0, climbFor = 0;
+    float face[3] = {};
+    void Start(const Spot& s) {
+        std::memcpy(face, s.face, sizeof face);
+        char b[160];
+        if (!s.region.empty() && s.region != g_lastRegion) {
+            std::snprintf(b, sizeof b, "goto=%s/%.1f,%.1f,%.1f", s.region.c_str(), s.pos[0], s.pos[1], s.pos[2]);
+            g_lastRegion = s.region;
+        } else {
+            std::snprintf(b, sizeof b, "pos=%.1f,%.1f,%.1f", s.pos[0], s.pos[1], s.pos[2]);
+        }
+        ReleaseAll();
+        fixes::devtools::Queue(b);
+        std::snprintf(b, sizeof b, "face=%.1f,%.1f,%.1f", s.face[0], s.face[1], s.face[2]);
+        fixes::devtools::Queue(b);
+        st = Travel;
+        t = 0, climbFor = 0;
+    }
+    void Tick(double dt) {
+        t += dt;
+        switch (st) {
+            case Travel:
+                if (fixes::devtools::Pending() == 0 && fixes::devtools::Busy().empty()) st = Settle, t = 0;
+                break;
+            case Settle:
+                if (t >= 0.5) st = Try, t = 0;
+                break;
+            case Try:
+                PadToward(face, (t >= 0.15 && t < 0.35) || (t >= 0.75 && t < 0.95));
+                climbFor = Climbing() ? climbFor + dt : 0;
+                if (climbFor >= 0.3) {
+                    ReleaseAll();
+                    st = Ok;
+                } else if (t >= 3.0) {
+                    ReleaseAll();
+                    st = Failed;
+                }
+                break;
+            default:
+                break;
+        }
+    }
 };
-Phase g_phase, g_results[kMaxCaps + 1];
+Attach g_attach;
+size_t g_spot = 0;
+const Spot* g_wall = nullptr;
 
-std::string CapName(double c) { return c <= 0 ? std::string("uncapped") : std::to_string(static_cast<int>(c)) + " fps"; }
+// Measurement of one segment.
+struct Seg {
+    double t = 0, path = 0, climbTime = 0, dtSum = 0;
+    uint64_t frames = 0, climbFrames = 0, exits = 0;
+    float start[3] = {}, end[3] = {};
+    bool haveStart = false;
+};
+Seg g_seg;
+float g_prev[3] = {};
+bool g_prevValid = false, g_prevClimb = false;
 
-void SendVk(int vk, bool up) {
-    INPUT in{};
-    UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
-    in.type = INPUT_KEYBOARD;
-    in.ki.wScan = static_cast<WORD>(scan & 0xFF);
-    in.ki.dwFlags = KEYEVENTF_SCANCODE | ((scan >> 8) == 0xE0 ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
-    input::Send(in);
+void SegStart() {
+    g_seg = Seg{};
+    g_climbBlocked = 0, g_climbStuckMax = 0, g_climbUpdates = 0;
+    g_moveChecks = 0, g_moveBlocked = 0, g_moveStuckMax = 0;
+    g_moveStates.clear();
+    g_prevValid = false;
+    g_prevClimb = Climbing();
+}
+void SegTick(double dt, bool climbOnly) {
+    Seg& s = g_seg;
+    s.t += dt;
+    ++s.frames;
+    s.dtSum += dt;
+    bool c = Climbing();
+    float p[3];
+    bool have = Pos(p);
+    if (have) {
+        if (!s.haveStart) std::memcpy(s.start, p, sizeof p), s.haveStart = true;
+        std::memcpy(s.end, p, sizeof p);
+    }
+    if (c) ++s.climbFrames, s.climbTime += dt;
+    if (!c && g_prevClimb) ++s.exits;
+    if (have && g_prevValid && (c || !climbOnly)) {
+        float dx = p[0] - g_prev[0], dy = p[1] - g_prev[1], dz = p[2] - g_prev[2];
+        float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (d < 500) s.path += d;
+    }
+    g_prevClimb = c;
+    g_prevValid = have;
+    if (have) std::memcpy(g_prev, p, sizeof p);
 }
 
-void Hold(int vk) {
-    if (g_held == vk) return;
-    if (g_held) SendVk(g_held, true);
-    g_held = vk;
-    if (vk) SendVk(vk, false);
+std::string PhaseName(size_t i) {
+    const PhaseDef& p = g_phases[i];
+    char b[64];
+    std::snprintf(b, sizeof b, "%s fix %s", p.cap <= 0 ? "uncapped" : (std::to_string(static_cast<int>(p.cap)) + " fps").c_str(),
+                  p.fix ? "on" : "off");
+    return b;
 }
 
-double PhaseCap(int i) { return g_caps[i < g_numCaps ? i : g_numCaps - 1]; }
-bool PhaseFix(int i) { return i < g_numCaps; }
-std::string PhaseName(int i) { return CapName(PhaseCap(i)) + (PhaseFix(i) ? "" : " without the fix"); }
+// Phase script: climb segments then move runs.
+enum class Sub { Attach, Settle, Seg, Run, RunSettle };
+Sub g_sub = Sub::Attach;
+size_t g_phase = 0;
+int g_segIdx = 0;  // 0 up, 1 right, 2 left, 3 down, 4 up+jump
+size_t g_run = 0;
+float g_runFace[3] = {};
+bool g_reattached = false;
+double g_subT = 0;
+const char* const kSegName[] = {"up", "right", "left", "down", "up+jump"};
+std::vector<std::string> g_summary;
+std::string g_phaseSum;
 
 void Finish(const char* verdict, const std::string& why) {
-    Hold(0);
+    ReleaseAll();
     fixes::framelimiter::SetTestGameplayCap(-1);
     fixes::climb::SetTestEnabled(true);
     logger::Info("ClimbTest: RESULT {} {}", verdict, why);
-    g_step = Step::Done;
+    g_stepNow = Step::Done;
 }
 
 void StartPhase() {
-    g_phase = Phase{};
-    g_dtSum = 0, g_dtMin = 1e9, g_dtMax = 0, g_dtCount = 0;
-    g_snaps = 0, g_blocked = 0, g_stuckMax = 0;
-    g_t = 0;
-    fixes::framelimiter::SetTestGameplayCap(PhaseCap(g_cap));
-    fixes::climb::SetTestEnabled(PhaseFix(g_cap));
-    Hold(g_fwd);
-    logger::Info("ClimbTest: phase {}: cap {}, holding Forward then Back for {:.0f} s each", g_cap + 1, PhaseName(g_cap),
-                 g_stepSec);
+    const PhaseDef& p = g_phases[g_phase];
+    fixes::framelimiter::SetTestGameplayCap(p.cap);
+    fixes::climb::SetClimbFix(p.fix);
+    fixes::climb::SetMoveFix(p.fix);
+    logger::Info("ClimbTest: phase {}: {}", g_phase + 1, PhaseName(g_phase));
+    g_phaseSum = PhaseName(g_phase) + ":";
+    g_segIdx = 0, g_run = 0;
+    if (g_wall) {
+        g_attach.Start(*g_wall);
+        g_sub = Sub::Attach;
+    } else {
+        g_sub = Sub::RunSettle, g_subT = -1;
+    }
 }
 
-void EndPhase() {
-    Phase& p = g_phase;
-    p.dtSum = g_dtSum, p.dtMin = g_dtMin, p.dtMax = g_dtMax, p.dtCount = g_dtCount, p.snaps = g_snaps;
-    p.blocked = g_blocked, p.stuckMax = g_stuckMax;
-    g_results[g_cap] = p;
-    double speed = p.climbTime > 0 ? p.path / p.climbTime : 0;
-    logger::Info("ClimbTest: cap {}: {:.0f} units/s climbing over {:.1f} s ({} of {} frames climbing, left the climb {} "
-                 "times); climb update dt avg {:.4f} min {:.4f} max {:.4f} s over {} updates; snapped (> 0.5 units in one "
-                 "frame) {} times; move refused as stuck in {} updates (stuck counter max {})",
-                 PhaseName(g_cap), speed, p.climbTime, p.climbFrames, p.frames, p.exits,
-                 p.dtCount ? p.dtSum / p.dtCount : 0.0, p.dtCount ? p.dtMin : 0.0, p.dtMax, p.dtCount, p.snaps, p.blocked,
-                 p.stuckMax);
+void NextPhase() {
+    g_summary.push_back(g_phaseSum);
+    if (++g_phase >= g_phases.size()) {
+        std::string all;
+        for (auto& s : g_summary) all += (all.empty() ? "" : " | ") + s;
+        return Finish("DONE", all);
+    }
+    StartPhase();
 }
 
-void Verdict() {
-    double base = g_results[0].climbTime > 0 ? g_results[0].path / g_results[0].climbTime : 0;
-    if (base < 20) return Finish("SKIP", "Death hardly moved at the first cap (" + std::to_string(static_cast<int>(base)) +
-                                             " units/s); is he on a climbable wall with room to move?");
-    std::string why;
-    bool ok = true;
-    for (int i = 0; i < g_numCaps; ++i) {
-        const Phase& p = g_results[i];
-        double s = p.climbTime > 0 ? p.path / p.climbTime : 0;
-        char b[96];
-        std::snprintf(b, sizeof b, "%s%s %.0f u/s", i ? ", " : "", CapName(g_caps[i]).c_str(), s);
-        why += b;
-        if (s < base * 0.75 || s > base * 1.25 || p.climbTime < g_stepSec) ok = false;
+void StartRun() {
+    if (g_run >= g_runs.size()) return NextPhase();
+    // Relative to the wall spot when there is one (offsets: +y toward the wall, +x to its right, +z up), else absolute.
+    Spot r = g_runs[g_run];
+    if (g_wall) {
+        float fx = g_wall->face[0] - g_wall->pos[0], fy = g_wall->face[1] - g_wall->pos[1];
+        float len = std::sqrt(fx * fx + fy * fy);
+        if (len < 1e-3f) fx = 0, fy = 1, len = 1;
+        fx /= len, fy /= len;
+        for (float* v : {r.pos, r.face}) {
+            float ox = v[0], oy = v[1];
+            v[0] = g_wall->pos[0] + ox * fy + oy * fx;
+            v[1] = g_wall->pos[1] - ox * fx + oy * fy;
+            v[2] += g_wall->pos[2];
+        }
     }
-    if (g_vanilla) {
-        const Phase& v = g_results[g_numCaps];
-        double s = v.climbTime > 0 ? v.path / v.climbTime : 0;
-        char b[200];
-        bool bug = s < base * 0.75 || v.climbTime < g_stepSec;
-        std::snprintf(b, sizeof b, "; %s %.0f u/s, refused %llu (%s)", PhaseName(g_numCaps).c_str(), s,
-                      static_cast<unsigned long long>(v.blocked),
-                      bug ? "the vanilla check blocks it: the fix is what helps" : "no difference at this frame rate");
-        why += b;
+    ReleaseAll();
+    std::memcpy(g_runFace, r.face, sizeof g_runFace);
+    char b[160];
+    std::snprintf(b, sizeof b, "pos=%.1f,%.1f,%.1f", r.pos[0], r.pos[1], r.pos[2]);
+    fixes::devtools::Queue(b);
+    std::snprintf(b, sizeof b, "face=%.1f,%.1f,%.1f", r.face[0], r.face[1], r.face[2]);
+    fixes::devtools::Queue(b);
+    g_sub = Sub::RunSettle, g_subT = 0;
+}
+
+void EndSegLog() {
+    const Seg& s = g_seg;
+    double speed = s.climbTime > 0 ? s.path / s.climbTime : 0;
+    double fps = s.dtSum > 0 ? s.frames / s.dtSum : 0;
+    float d[3] = {s.end[0] - s.start[0], s.end[1] - s.start[1], s.end[2] - s.start[2]};
+    logger::Info("ClimbTest: {} {}: {:.0f} u/s climbing over {:.2f} s of {:.2f} s ({:.0f} fps), moved {:.0f},{:.0f},{:.0f} "
+                 "(from {}), left the climb {}x, climb updates {}, refused {}, stuck max {}",
+                 PhaseName(g_phase), kSegName[g_segIdx], speed, s.climbTime, s.t, fps, d[0], d[1], d[2], F3(s.start),
+                 s.exits, g_climbUpdates, g_climbBlocked, g_climbStuckMax);
+    char b[96];
+    std::snprintf(b, sizeof b, " %s %.0f u/s r%llu%s", kSegName[g_segIdx], speed,
+                  static_cast<unsigned long long>(g_climbBlocked), s.exits ? " off" : "");
+    g_phaseSum += b;
+}
+
+void EndRunLog() {
+    const Seg& s = g_seg;
+    double fps = s.dtSum > 0 ? s.frames / s.dtSum : 0;
+    double speed = s.t > 0 ? s.path / s.t : 0;
+    float d[3] = {s.end[0] - s.start[0], s.end[1] - s.start[1], s.end[2] - s.start[2]};
+    std::string states;
+    for (auto& [vt, n] : g_moveStates) {
+        char b[48];
+        std::snprintf(b, sizeof b, "%s%#llx:%llu", states.empty() ? "" : " ", static_cast<unsigned long long>(vt),
+                      static_cast<unsigned long long>(n));
+        states += b;
     }
-    Finish(ok ? "PASS" : "FAIL", (ok ? "climb speed is the same at every cap (fix on): " : "climb speed depends on the frame rate: ") + why);
+    logger::Info("ClimbTest: {} run {}: {:.0f} u/s path over {:.2f} s ({:.0f} fps), moved {:.0f},{:.0f},{:.0f} (from {} to "
+                 "{}), climbing {:.2f} s; move checks {} (vtables {}), refused {}, stuck max {}",
+                 PhaseName(g_phase), g_run + 1, speed, s.t, fps, d[0], d[1], d[2], F3(s.start), F3(s.end), s.climbTime,
+                 g_moveChecks, states, g_moveBlocked, g_moveStuckMax);
+    char b[96];
+    std::snprintf(b, sizeof b, " run%zu %.0f u/s dz %.0f r%llu s%d", g_run + 1, speed, d[2],
+                  static_cast<unsigned long long>(g_moveBlocked), g_moveStuckMax);
+    g_phaseSum += b;
+}
+
+void PhaseTick(double dt) {
+    switch (g_sub) {
+        case Sub::Attach:
+            g_attach.Tick(dt);
+            if (g_attach.st == Attach::Ok) {
+                g_sub = Sub::Settle, g_subT = 0;
+            } else if (g_attach.st == Attach::Failed) {
+                logger::Info("ClimbTest: {}: couldn't get on the wall (segment {})", PhaseName(g_phase), kSegName[g_segIdx]);
+                g_phaseSum += std::string(" ") + kSegName[g_segIdx] + " no-attach";
+                if (++g_segIdx > 4) StartRun();
+                else g_reattached = false, g_attach.Start(*g_wall);
+            }
+            break;
+        case Sub::Settle:
+            g_subT += dt;
+            if (g_subT >= 0.5) {
+                g_sub = Sub::Seg;
+                SegStart();
+            }
+            break;
+        case Sub::Seg: {
+            if (g_seg.t == 0 && !Climbing() && !g_reattached) {  // fell off in the last segment: back on the wall
+                g_reattached = true;
+                g_attach.Start(*g_wall);
+                g_sub = Sub::Attach;
+                break;
+            }
+            static const float kStick[5][2] = {{0, 1}, {1, 0}, {-1, 0}, {0, -1}, {0, 1}};
+            Pad(kStick[g_segIdx][0], kStick[g_segIdx][1], g_segIdx == 4 && g_seg.t >= 0.2 && g_seg.t < 0.4);
+            SegTick(dt, true);
+            if (g_seg.t >= (g_segIdx == 4 ? 1.5 : g_step)) {
+                ReleaseAll();
+                EndSegLog();
+                g_reattached = false;
+                if (++g_segIdx > 4) {
+                    StartRun();
+                } else {
+                    g_sub = Sub::Settle, g_subT = 0.3;  // 0.2 s pause between segments
+                }
+            }
+            break;
+        }
+        case Sub::RunSettle:
+            if (g_subT < 0) return StartRun();
+            if (fixes::devtools::Pending() == 0 && fixes::devtools::Busy().empty()) g_subT += dt;
+            if (g_subT >= 0.6) {
+                g_sub = Sub::Run;
+                SegStart();
+            }
+            break;
+        case Sub::Run:
+            PadToward(g_runFace, false);
+            SegTick(dt, false);
+            if (g_seg.t >= g_runs[g_run].secs) {
+                ReleaseAll();
+                EndRunLog();
+                ++g_run;
+                StartRun();
+            }
+            break;
+    }
 }
 
 void OnTick() {
-    if (g_step == Step::Done) return;
+    if (g_stepNow == Step::Done) return;
     double now = timing::Seconds();
     double dt = g_last > 0 ? std::min(now - g_last, 0.25) : 0;
     g_last = now;
     bool gameplay = fixes::gamestate::InGameplay() && !fixes::framelimiter::Loading();
-    // The climb update ran in the frame that just ended.
-    bool climbing = g_lastUpdateFrame + 1 >= fixes::framelimiter::Frame() && g_lastUpdateFrame != 0;
-    float pos[3];
-    bool havePos = climbing && Pos(g_character, pos);
     if (!gameplay) {
-        g_lastClimbing = false;
+        g_prevValid = false;
         return;
     }
     g_played += dt;
-    switch (g_step) {
-        case Step::Wait:
-            g_climbFor = climbing ? g_climbFor + dt : 0;
-            if (g_climbFor >= 1.0) {
-                g_fwd = fixes::keybinds::BoundKey(kCmdForward);
-                g_back = fixes::keybinds::BoundKey(kCmdBack);
-                logger::Info("ClimbTest: Death is climbing; keys (VK) forward {:#x}, back {:#x}", g_fwd, g_back);
-                if (!g_fwd || !g_back) return Finish("SKIP", "no keyboard key bound to Forward / Back");
-                g_step = Step::Delay;
-                g_t = 0;
-            } else if (g_played >= g_wait) {
-                Finish("SKIP", "Death didn't climb within the wait");
-            }
-            break;
+    switch (g_stepNow) {
         case Step::Delay:
-            g_t += dt;
-            if (g_t >= g_delay) {
-                g_step = Step::Phase;
-                g_cap = 0;
-                StartPhase();
-            }
-            break;
-        case Step::Phase: {
-            g_t += dt;
-            Phase& p = g_phase;
-            ++p.frames;
-            if (climbing) {
-                ++p.climbFrames;
-                p.climbTime += dt;
-                if (havePos && g_lastClimbing) {
-                    float dx = pos[0] - g_lastPos[0], dy = pos[1] - g_lastPos[1], dz = pos[2] - g_lastPos[2];
-                    float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-                    if (d < 500) p.path += d;  // a jump off the wall isn't climbing
+            if (g_played >= g_delay && fixes::devtools::Pending() == 0 && fixes::devtools::Busy().empty() &&
+                !fixes::devtools::ProbeRunning()) {
+                logger::Info("ClimbTest: start (virtual pad); {} spots, {} runs, {} phases", g_spots.size(), g_runs.size(),
+                             g_phases.size());
+                ReleaseAll();
+                if (g_spots.empty()) {
+                    g_stepNow = Step::Phase;
+                    g_phase = 0;
+                    StartPhase();
+                    break;
                 }
-            } else if (g_lastClimbing) {
-                ++p.exits;
-            }
-            if (g_t >= g_stepSec) Hold(g_back);
-            if (g_t >= 2 * g_stepSec) {
-                Hold(0);
-                EndPhase();
-                if (++g_cap >= g_phases) return Verdict();
-                StartPhase();
+                g_stepNow = Step::Find;
+                g_spot = 0;
+                g_attach.Start(g_spots[0]);
             }
             break;
-        }
+        case Step::Find:
+            g_attach.Tick(dt);
+            if (g_attach.st == Attach::Ok) {
+                float p[3] = {};
+                Pos(p);
+                const Spot& s = g_spots[g_spot];
+                logger::Info("ClimbTest: spot {} climbs ({}{}{} facing {}); Death on the wall at {}", g_spot + 1, s.region,
+                             s.region.empty() ? "" : " ", F3(s.pos), F3(s.face), F3(p));
+                g_wall = &g_spots[g_spot];
+                g_stepNow = Step::Phase;
+                g_phase = 0;
+                StartPhase();
+            } else if (g_attach.st == Attach::Failed) {
+                float p[3] = {};
+                bool have = Pos(p);
+                logger::Info("ClimbTest: spot {} ({} facing {}): no climb (Death at {})", g_spot + 1,
+                             F3(g_spots[g_spot].pos), F3(g_spots[g_spot].face), have ? F3(p) : std::string("?"));
+                if (++g_spot >= g_spots.size()) {
+                    if (g_runs.empty()) return Finish("SKIP", "no spot got Death climbing");
+                    logger::Info("ClimbTest: no wall; move runs only");
+                    g_stepNow = Step::Phase;
+                    g_phase = 0;
+                    StartPhase();
+                } else {
+                    g_attach.Start(g_spots[g_spot]);
+                }
+            }
+            break;
+        case Step::Phase:
+            PhaseTick(dt);
+            break;
         case Step::Done:
             break;
     }
-    g_lastClimbing = climbing;
-    if (havePos) std::memcpy(g_lastPos, pos, sizeof pos);
+}
+
+bool Parse3(const std::string& s, float out[3]) {
+    return std::sscanf(s.c_str(), "%f,%f,%f", &out[0], &out[1], &out[2]) == 3;
+}
+
+std::vector<std::string> Split(const std::string& s, char c) {
+    std::vector<std::string> out;
+    std::string cur;
+    std::istringstream in(s);
+    while (std::getline(in, cur, c)) out.push_back(cur);
+    return out;
 }
 }  // namespace
 
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_climbtest";
     if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    char buf[160]{};
+    std::string text;
     if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
-        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
-        buf[n] = 0;
+        char buf[4096];
+        size_t n = std::fread(buf, 1, sizeof buf, f);
+        text.assign(buf, n);
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* s = std::strstr(buf, "delay=")) g_delay = std::clamp(std::atof(s + 6), 0.0, 1200.0);
-    if (const char* s = std::strstr(buf, "wait=")) g_wait = std::clamp(std::atof(s + 5), 30.0, 7200.0);
-    if (const char* s = std::strstr(buf, "step=")) g_stepSec = std::clamp(std::atof(s + 5), 0.5, 30.0);
-    if (const char* s = std::strstr(buf, "fps=")) {
-        s += 4;
-        int n = 0;
-        while (n < kMaxCaps && *s && (std::isdigit(static_cast<unsigned char>(*s)) || *s == '.')) {
-            char* end = nullptr;
-            double v = std::strtod(s, &end);
-            if (end == s) break;
-            g_caps[n++] = v < 0 ? 0 : v;
-            s = end;
-            if (*s != ',') break;
-            ++s;
+    g_base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    for (std::string line : Split(text, '\n')) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        while (!line.empty() && line.front() == ' ') line.erase(0, 1);
+        auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+        if (k == "delay") g_delay = std::clamp(std::atof(v.c_str()), 0.0, 1200.0);
+        else if (k == "step") g_step = std::clamp(std::atof(v.c_str()), 0.3, 30.0);
+        else if (k == "phases") {
+            for (auto& p : Split(v, ',')) {
+                PhaseDef d;
+                d.cap = std::atof(p.c_str());
+                auto c = p.find(':');
+                d.fix = c == std::string::npos || std::atoi(p.c_str() + c + 1) != 0;
+                g_phases.push_back(d);
+            }
+        } else if (k == "spot" || k == "mrun") {
+            auto parts = Split(v, '|');
+            Spot s;
+            size_t i = 0;
+            if (k == "spot" && parts.size() == 3) s.region = parts[i++];
+            if (parts.size() < i + 2 || !Parse3(parts[i], s.pos) || !Parse3(parts[i + 1], s.face)) {
+                logger::Info("ClimbTest: bad line \"{}\"", line);
+                continue;
+            }
+            if (k == "mrun") {
+                s.secs = parts.size() > i + 2 ? std::clamp(std::atof(parts[i + 2].c_str()), 0.5, 20.0) : 2.0;
+                g_runs.push_back(s);
+            } else {
+                g_spots.push_back(s);
+            }
         }
-        if (n) g_numCaps = n;
     }
-    if (const char* s = std::strstr(buf, "vanilla=")) g_vanilla = std::atoi(s + 8) != 0;
-    g_phases = g_numCaps + (g_vanilla ? 1 : 0);
+    if (g_phases.empty()) g_phases = {{144, false}, {144, true}, {60, false}, {60, true}};
     fixes::climb::SetUpdateListener(&OnClimbUpdate);
+    fixes::climb::SetMoveListener(&OnMoveCheck);
     fixes::framelimiter::AddTickListener(&OnTick);
-    std::string caps;
-    for (int i = 0; i < g_phases; ++i) caps += (i ? ", " : "") + PhaseName(i);
-    logger::Info("ClimbTest: probe on (caps {}; {:.1f} s per direction; waits up to {:.0f} s for a climb)", caps, g_stepSec,
-                 g_wait);
+    logger::Info("ClimbTest: probe on ({} spots, {} move runs, {} phases, {:.1f} s per climb direction)", g_spots.size(),
+                 g_runs.size(), g_phases.size(), g_step);
 }
 }  // namespace climbtest

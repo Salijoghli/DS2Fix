@@ -198,6 +198,7 @@ add_library(DS2Fix SHARED
     src/dusttest.cpp
     src/combotest.cpp
     src/jumptest.cpp
+    src/jumpcamtest.cpp
     src/lifttest.cpp
     src/movetest.cpp
     src/sacrificetest.cpp

@@ -53,7 +53,7 @@
 //   movieset=<swf>|<path>=<n>    set a number there (e.g. movieset=npcdialog|_root.m_PageMC._alpha=0). UI only.
 //   saves=allow                  switch the save guard off again (menu only; logged)
 //   report=prompt                Mod Settings' Export problem report: the note prompt, then the export (diag.h)
-//   polejump=<AB>                the F2 Testing switches "Pole jump: stick away + Jump jumps" (A) and "Jump alone jumps off" (B), 0/1 each
+//   polejump=<AB>                the F2 Testing switches "Pole jump: stick away + Jump jumps" (A) and "Jump alone jumps off" (B), 0/1 each, /<ms>: the stick may leave rest that long before Jump (A; default 0 = the press frame)
 //   animwindow=0|1               the F2 Testing switch "Moves: windows crossed in one frame count" (and its counts)
 //   envvolume=<0|1>              the F2 Testing switch "Shadows: ambient volume around the camera" (darkening checks)
 //   possframe=<0|1>              the F2 Testing switch "Inventory: possessed frames in red" (runs in menus too)
@@ -66,7 +66,8 @@
 //                                shortpresses (short-press latch), dust, liftride, liftjump (lift camera ride / lift
 //                                jump without the jump hold), enemywins (Deathgrip enemy targets win over Soul
 //                                Splitter), aimscale (aim target name at lock-on size), sacwarn (question before a
-//                                legendary is sacrificed)
+//                                legendary is sacrificed), jumphold / landshake ("Jump camera: hold through jumps" /
+//                                "skip the landing shake")
 //   face=<x>,<y>,<z>             test only: turn Death toward that point (e.g. a crystal switch before an attack)
 //   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
 //                                skip still comes (Samael's intro walk; checks the control-back watch)

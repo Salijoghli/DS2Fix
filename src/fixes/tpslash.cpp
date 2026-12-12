@@ -24,7 +24,10 @@
 
 #include <windows.h>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
+#include <format>
+#include <mutex>
 
 #include <safetyhook.hpp>
 
@@ -51,6 +54,73 @@ SafetyHookMid g_hook;
 std::atomic<bool> g_on{true};
 std::atomic<int> g_logs{0};
 
+// Test only (dev toolkit tpland): the last search's list as the script got it, with where each target stood and its
+// health, to tell afterwards which one the dash went to. Written in the hook (game thread), read by the dev command.
+constexpr int kSnapMax = 16, kGetPosSlot = 0x70, kStats = 0x3D0;
+using GetPos_t = float*(__fastcall*)(void*, float*);
+struct Snap {
+    int count = 0, lockIdx = -1, serial = 0;
+    bool on = false;
+    void* target = nullptr;
+    void* ptr[kSnapMax] = {};
+    float pos[kSnapMax][3] = {}, hp[kSnapMax] = {}, death[3] = {};
+};
+std::mutex g_snapMutex;
+Snap g_snap;
+
+bool ObjPos(void* obj, float* out) {
+    if (!obj) return false;
+    alignas(16) float p[4] = {};
+    __try {
+        auto fn = *reinterpret_cast<GetPos_t*>(*reinterpret_cast<char**>(obj) + kGetPosSlot);
+        fn(obj, p);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) return false;
+    out[0] = p[0], out[1] = p[1], out[2] = p[2];
+    return true;
+}
+
+float Health(void* obj) {
+    __try {
+        float* stats = *reinterpret_cast<float**>(static_cast<char*>(obj) + kStats);
+        return stats ? stats[0] : -1.f;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1.f;
+    }
+}
+
+void* PlayerNow() {
+    if (!g_getPlayer) return nullptr;
+    __try {
+        return g_getPlayer(nullptr);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// Test only: notes the list (before any reorder) and the lock-on target's index in it.
+void TakeSnap(void** list, int count, void* target, bool on) {
+    std::lock_guard<std::mutex> lock(g_snapMutex);
+    Snap s;
+    s.serial = g_snap.serial + 1;
+    s.on = on;
+    s.target = target;
+    s.count = count;
+    ObjPos(PlayerNow(), s.death);
+    for (int i = 0; i < count && i < kSnapMax; ++i) {
+        s.ptr[i] = list[i];
+        ObjPos(list[i], s.pos[i]);
+        s.hp[i] = Health(list[i]);
+        if (list[i] == target) s.lockIdx = i;
+    }
+    if (s.lockIdx < 0)
+        for (int i = kSnapMax; i < count; ++i)
+            if (list[i] == target) s.lockIdx = i;
+    g_snap = s;
+}
+
 void* FocusTarget() {
     if (!g_getPlayer) return nullptr;
     __try {
@@ -63,7 +133,7 @@ void* FocusTarget() {
 }
 
 void OnTargetsBuilt(SafetyHookContext& ctx) {
-    if (!g_on.load(std::memory_order_relaxed)) return;
+    const bool on = g_on.load(std::memory_order_relaxed);
     int count = 0, moved = -1;
     void* target = nullptr;
     __try {
@@ -77,7 +147,15 @@ void OnTargetsBuilt(SafetyHookContext& ctx) {
         if (!target) return;
         count = *reinterpret_cast<int*>(ctx.rbp + kListCount);
         auto** list = *reinterpret_cast<void***>(ctx.rbp + kListPtr);
-        if (count > 0 && count <= 0x400) moved = ::tpslash::MoveToFront(list, count, target);
+        if (count > 0 && count <= 0x400) {
+            TakeSnap(list, count, target, on);  // test only (dev tpland)
+            if (on) moved = ::tpslash::MoveToFront(list, count, target);
+            else {
+                moved = -1;
+                for (int i = 0; i < count; ++i)
+                    if (list[i] == target) moved = i;
+            }
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return;
     }
@@ -85,7 +163,7 @@ void OnTargetsBuilt(SafetyHookContext& ctx) {
         void* reticle = enemyinfo::LockedTarget();
         logger::Info("TpSlash: search found {} target(s); lock-on target {} {} (reticle target {})", count, target,
                      moved < 0 ? "not among them, the game's choice" :
-                     moved == 0 ? "already first" : "moved first",
+                     moved == 0 ? "already first" : on ? "moved first" : "left in place (switch off)",
                      reticle == target ? "the same" : reticle ? "differs" : "none");
         if (moved > 0) logger::Info("TpSlash: lock-on target was at index {} of {}", moved, count);
     }
@@ -105,6 +183,39 @@ void Install() {
         logger::Info("TpSlash: installed at {:#x} (Teleport Slash prefers the lock-on target)", at);
     else
         logger::Info("TpSlash: NOT installed (hook at {:#x} failed)", at);
+}
+
+std::string TestLand() {
+    Snap s;
+    {
+        std::lock_guard<std::mutex> lock(g_snapMutex);
+        s = g_snap;
+    }
+    if (!s.serial) return "no Teleport Slash search seen yet";
+    float d[3] = {};
+    if (!ObjPos(PlayerNow(), d)) return "no player";
+    int n = s.count < kSnapMax ? s.count : kSnapMax, nearest = -1, hit = -1;
+    float best = 1e30f, bestDrop = 0.f;
+    std::string list;
+    for (int i = 0; i < n; ++i) {
+        float p[3];
+        bool ok = ObjPos(s.ptr[i], p);
+        float hp = Health(s.ptr[i]);
+        float dist = ok ? std::sqrt((p[0] - d[0]) * (p[0] - d[0]) + (p[1] - d[1]) * (p[1] - d[1]) +
+                                    (p[2] - d[2]) * (p[2] - d[2]))
+                        : -1.f;
+        if (ok && dist < best) best = dist, nearest = i;
+        float drop = s.hp[i] - hp;
+        if (hp >= 0 && drop > bestDrop) bestDrop = drop, hit = i;
+        list += std::format(" [{}{} dz {:+.0f} dist {:.0f} hp {:.0f}->{:.0f}]", i, i == s.lockIdx ? " LOCK" : "",
+                            s.pos[i][2] - s.death[2], dist, s.hp[i], hp);
+    }
+    return std::format("search #{} (switch {}): {} target(s), lock-on target at index {}; Death now ({:.0f}, {:.0f}, "
+                       "{:.0f}), was ({:.0f}, {:.0f}, {:.0f}); nearest index {}{}, hit (health drop) index {}{} -> {}{}",
+                       s.serial, s.on ? "on" : "off", s.count, s.lockIdx, d[0], d[1], d[2], s.death[0], s.death[1],
+                       s.death[2], nearest, nearest >= 0 && nearest == s.lockIdx ? " (LOCK)" : "", hit,
+                       hit >= 0 && hit == s.lockIdx ? " (LOCK)" : "",
+                       hit < 0 ? "NO HIT" : hit == s.lockIdx ? "LOCK TARGET" : "OTHER TARGET", list);
 }
 
 bool Enabled() { return g_on.load(); }

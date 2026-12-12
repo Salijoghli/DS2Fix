@@ -720,6 +720,24 @@ left = quadrant 3 = away). A zeroed x as well as y in the press frame: the lean 
 (pre-held stick left + Jump: `polejump=10` and `11` -> LeanLeft, Idle; `00` and `01` -> WallRunL; same camera, same
 quadrant 3). Fix: A hides only y (the climb); x stays, so a lean keeps its own Jump move. B's fed stick still hides both.
 
+Full matrix (2026-12-12, work/poletest, `tools/session/polematrix.py`: per trial Death is put on the pole by
+teleport, the move is done, the `Traversal:` states that follow are compared between `polejump=00` and `11`; results
+in the session's `polematrix.txt`). Poles: RN02a pillar 1 (`rn1`), RN02a pillar 2 (`rn2`, keyboard only), the intro
+Z0_CF_Rm04 pillar (`rm04`); virtual pad in one launch, keyboard in a second (the keyboard does not reach gameplay
+while the virtual pad is plugged in: the game uses the pad map). Moves: Jump tap / held 1 s; stick alone (climb up /
+down, TurnL / TurnR around the pillar, LeanLeft / LeanRight at the intro pillar); stick + Jump in the same frame;
+stick first, Jump 50 ms / 0.5 s later (the lean + Jump wall run WallRunL / WallRunR From Pole, the side jump
+JumpRight). Everything matched 00 except the intended Jump alone (00 nothing -> 11 JumpBack) and stick away + Jump in
+the same frame on the RN02a pillars (00 MoveDown -> 11 JumpBack). Pairs that differed had a different raw stick (the
+catch faces Death 0 or 180 degrees and the camera drifts) and showed the game's own mapping (stick y -1 MoveUp, +1
+MoveDown, sideways Turn) in both modes.
+One FAIL, fixed: stick held away **before** Jump (already climbing). A blocked the climb for 0.25 s but the JumpBack
+never came: `MoveUp > Idle > MoveUp` (a stutter) where 00 just climbed. A sweep with the block forced for any lead
+(dev `polejump=11/1000`): stick 0 ms before Jump -> JumpBack (2 of 2); 16, 18, 37, 50 ms and 0.5 s -> the climb, never
+a jump. One frame of stick already starts the climb and JumpBack is not reachable from a climb. A now acts only for
+a stick that left rest in the press frame or after it (`kLead` = 0; dev `polejump=<AB>/<ms>` sets another lead).
+Not covered: Steam Input, chains (only pillars), frame rates under 60 for the lead rule.
+
 ### Seventh pass: jitter, tap loss, long swings, measured per frame (2026-12-11, work/gripfps)
 
 Player report (same player, 20-40 fps with drops): "every single swing except when it's small", wall runs, Death

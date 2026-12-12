@@ -55,6 +55,7 @@ constexpr int kFacing = 0x510;  // character: facing vector (the controller's he
 
 SafetyHookMid g_inputHook, g_poleHook;
 std::atomic<bool> g_blockOn{true}, g_feedOn{true};
+std::atomic<int> g_leadMs{static_cast<int>(polejumplogic::kLead * 1000)};
 std::atomic<unsigned> g_presses{0}, g_feeds{0}, g_blocks{0};
 
 // Game thread.
@@ -96,6 +97,7 @@ void OnInputBuilt(safetyhook::Context& ctx) {
     in.now = timing::Seconds();
     in.helpA = g_blockOn.load(std::memory_order_relaxed);
     in.helpB = g_feedOn.load(std::memory_order_relaxed);
+    in.lead = g_leadMs.load(std::memory_order_relaxed) / 1000.0;
     pj::Out o = pj::Step(g_state, in);
     if (o.press) ++g_presses;
     // The game builds its camera basis only for a stick off rest; the fed stick uses the rendered camera's axes:
@@ -141,8 +143,9 @@ void OnInputBuilt(safetyhook::Context& ctx) {
             g_state.feeding = false;
         }
     } else if (o.press && g_logged++ < 40) {
-        logger::Info("PoleJump: Jump on the pole: stick ({:.2f}, {:.2f}) quadrant {}{}", in.stickX, in.stickY,
-                     in.quadrant, o.blockClimb ? ": climb blocked (away)" : "");
+        logger::Info("PoleJump: Jump on the pole: stick ({:.2f}, {:.2f}) quadrant {}, off rest {:.0f} ms{}", in.stickX,
+                     in.stickY, in.quadrant, pj::AtRest(in.stickX, in.stickY) ? 0.0 : (in.now - g_state.offAt) * 1000,
+                     o.blockClimb ? ": climb blocked (away)" : "");
     }
     if (o.blockClimb) {
         g_blockFrame = g_frame;
@@ -163,12 +166,15 @@ void OnPoleStick(safetyhook::Context& ctx) {
 
 bool BlockEnabled() { return g_blockOn.load(); }
 void SetBlockEnabled(bool on) {
+    g_logged = 0;  // a switch change (dev polejump=) logs the next presses again
     if (g_blockOn.exchange(on) != on) logger::Info("PoleJump: stick away + Jump {} (F2 Dev)", on ? "jumps (help)" : "as in the game");
 }
 bool FeedEnabled() { return g_feedOn.load(); }
 void SetFeedEnabled(bool on) {
     if (g_feedOn.exchange(on) != on) logger::Info("PoleJump: Jump alone {} (F2 Dev)", on ? "jumps off (help)" : "as in the game");
 }
+int LeadMs() { return g_leadMs.load(); }
+void SetLeadMs(int ms) { g_leadMs.store(ms); }
 unsigned Presses() { return g_presses.load(); }
 unsigned Feeds() { return g_feeds.load(); }
 unsigned Blocks() { return g_blocks.load(); }
