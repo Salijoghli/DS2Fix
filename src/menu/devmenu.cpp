@@ -262,11 +262,6 @@ void Testing() {
     if (ImGui::Checkbox("Captions: log sound event names", &captionLog)) fixes::captions::SetLogEvents(captionLog);
     ImGui::SameLine();
     ImGui::TextDisabled("every sound event name once in DS2Fix.log (Captions: event ...), to add captions (captionlogic.h)");
-    bool shortPresses = input::ShortPresses();
-    if (ImGui::Checkbox("Input: keep short presses", &shortPresses)) input::SetShortPresses(shortPresses);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a key / button / trigger let go before the game's next frame still counts (low FPS taps, "
-                        "Deathgrip in a swing); off: the game's once-per-frame read");
     bool possFrame = fixes::possessedframe::Enabled();
     if (ImGui::Checkbox("Inventory: possessed frames in red", &possFrame)) fixes::possessedframe::SetEnabled(possFrame);
     ImGui::SameLine();

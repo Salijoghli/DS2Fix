@@ -61,7 +61,9 @@
 //   transfix=<0|1>               the F2 Testing switch "Menus: hold the transition call" (and its counts)
 //   sw=<name>=<0|1>              test only: the F2 Testing switches "Splitter: Deathgrip enemy targets win"
 //                                (enemywins), "Aim: target name at lock-on size" (aimscale), "Middle-click split: stop
-//                                first" (splitstill) and "Captions: log sound event names" (captionlog)
+//                                first" (splitstill), "Captions: log sound event names" (captionlog), "Climb: / Move:
+//                                stuck check per time" (climbfix, movefix); shortpresses: the always-on short-press
+//                                latch off for comparisons
 //   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
 //                                skip still comes (Samael's intro walk; checks the control-back watch)
 //   selgear=<0-3>                test only: select the gear of a radial slot with the game's own setter

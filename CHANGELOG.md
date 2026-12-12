@@ -85,6 +85,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   one lock-on target and the speaker name of Absalom's shared fight lines: always on.
 - **No more F2 Testing switches** for the frame limiter's timer wait, the pause menu at 30 FPS, the still picture
   behind the pause menu and the unmirrored medallion with the health bars at the top right: always on.
+- **No more F2 Testing switch** for quick presses at low frame rates (a press let go before the next frame still
+  counts): always on.
 
 ## v0.7.2 (2026-12-11)
 

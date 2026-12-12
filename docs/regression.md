@@ -197,7 +197,8 @@ and the known-bugs table (fixed / verified).
 | Horse aim | test_horseaim; horsetest | code + game | U | horsetest not in R (summons Despair, ~45 s) |
 | Camera behind the pause menu | test_campause | code | U | - |
 | Lift / rail cameras, wobbling props | test_lift | code | U | lifttest needs a save past the Kingdom of the Dead and hand steering |
-| Climbing at high FPS (#32, #33) | test_climb | code | U | climbtest needs a wall (recipe "not walked yet") |
+| Quick presses at low frame rates (the short-press latch) | test_inputlatch; swingtest `tap=1` (the gear press down and up in one frame at 20 FPS, RN02a: a zip per tap; dev `sw=shortpresses=0`: none) | code + game | U | swingtest not in R (needs the RN02a hook chain) |
+| Climbing at high FPS (#32, #33) | test_climb | code | U | climbtest needs a wall (recipe "not walked yet"; 2026-12-12: the recipe's spot is over a kill pit, see test-recipes.md) |
 | Smooth keyboard movement | test_smoothmove | code | U | - |
 | Gear wheel order, Soul Splitter aim / click / radial (also: Deathgrip under Soul Splitter + an enemy in its record = the game's Deathgrip); RT on the controller splits / rejoins with Soul Splitter selected; the key / button bound to Use Gear does too | test_splitteraim, test_splitterclick (PadStep, EventStep, gear inputs), test_gearlist; splitaimtest `pad=1` (the controller round), `key=1` (the rebound gear key round) | code + game (RT) | U, R | in game by griptest `pull=` at Samael (`boss=samael/skip`, 2026-12-10: type 4 valid 0, the click zips); not in R (needs the boss fight and the camera on him) |
 | Soul Splitter split counted as the game's time, not DS2Fix's (long frame line) | test_perf (OwnTicks) | code | U | the split needs Death on the Ivory Citadel hatch (test-recipes.md, portaltest block, ~2 min): not in R; checked by hand 2026-12-08 |

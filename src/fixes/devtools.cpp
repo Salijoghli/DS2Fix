@@ -47,6 +47,7 @@
 #include "fixes/appearance.h"
 #include "fixes/captions.h"
 #include "fixes/cheats.h"
+#include "fixes/climb.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
@@ -65,6 +66,7 @@
 #include "fixes/worldmap.h"
 #include "fixes/transition.h"
 #include "gfx.h"
+#include "input.h"
 #include "log.h"
 #include "memory.h"
 #include "menu/menu.h"
@@ -1037,7 +1039,10 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "aimscale") gun::SetAimTargetScaleFix(on);
         else if (name == "splitstill") gearscroll::SetSplitStill(on);
         else if (name == "captionlog") captions::SetLogEvents(on);
-        else return Fail("sw " + arg + ": enemywins, aimscale, splitstill or captionlog");
+        else if (name == "shortpresses") ::input::SetShortPresses(on);
+        else if (name == "climbfix") climb::SetClimbFix(on);
+        else if (name == "movefix") climb::SetMoveFix(on);
+        else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix or movefix");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "cutlate") {  // test only: skips without the delay run / hold (the late scripted walk comes back)

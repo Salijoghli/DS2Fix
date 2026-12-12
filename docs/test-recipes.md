@@ -469,7 +469,10 @@ No flags or gear needed; any save that has reached the Kingdom of the Dead (the 
 (`Z3_LD_Rm06/29671,45837,1258`, the "Sycophant climb") was a stone floor under an arch with no wall in reach
 (session 2026-12-02): don't use it. The place is the floor of Z2_LD room 3 in front of a root wall (`_WC_` = wall
 climb meshes in worlds.bin, the vine-like walls of #32): the roots start at floor height (-2880) at y ~5560 and rise
-toward +y, so the wall faces the room's Start (12480, 4896). Get on it: look at the arrival shot, turn toward the roots
+toward +y, so the wall faces the room's Start (12480, 4896). **2026-12-12: the spot is wrong**: (12560, 5380) and
+(12575, 5200) are over a kill pit (Death falls to z -3253 at y 5260-5470 and respawns at the entrance, 13751, 4896);
+dropped at (12575, 5610, -2700) he lands on a floor at (12514, 5767, -2877) facing a stone pillar, no climb. Find
+the wall's real face (worlds.bin bounds) before the next run. Get on it: look at the arrival shot, turn toward the roots
 (`do.py "mmove:..."`), then `do.py "hold:W:800; key:space"` (jump into the wall). Not walked yet: the first run
 confirms the spot (or notes a better one here). Other root walls from the same data: Z2_LD_Rm07 (`z2_ld_rm07_wc_axx`,
 4992, 4896, -2240), Z2_OS_RN03b (`Z2_TRV_WC_Roots_B_01`, -6529, -2017, 1492; overworld), Z1_MD2_Rm08 (the
@@ -553,6 +556,11 @@ Controller (virtual XInput pad, no real pad needed), same place: `pad=1`, `padge
 pad; the HUD's gear icon shows "RT" once the game has the pad), `forward=both`, `camera=1` (turned with the right
 stick: the game ignores the mouse once a pad is in), `caps=60,20,alt`, `runs=4`. Needs `pad=1` in the file at launch:
 the game looks for pads only at startup. `camoff=40` for the camera 40 degrees off.
+
+Quick presses: `tap=1` (each gear press down and up in the same frame), `caps=20`, `runs=2`, `click=0.05`,
+`stopafter=3`, `camera=1`, Deathgrip selected (dev `selgear=1` on the pre-NG+ save; check the HUD icon): every tap
+starts a zip; with dev `sw=shortpresses=0` none does (2026-12-12: 0 of 36). Pole jump with a key: `polestick=back|fwd`
+holds that key with the `polejump=` Jump (keyboard).
 
 Rounds in one launch: after `SwingTest: RESULT`, drop a new `DS2Fix_swingtest` into the game folder (for another
 place first `python -I tools/session/dev.py "goto=<region>/<x>,<y>,<z>"`); it starts with its own options after its

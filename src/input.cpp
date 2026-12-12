@@ -629,7 +629,7 @@ bool IsGameActive() { return GameActive(); }
 bool ShortPresses() { return g_shortOn.load(); }
 void SetShortPresses(bool on) {
     if (g_shortOn.exchange(on) != on)
-        logger::Info("Input: short presses at low frame rates {} (F2 Dev > Testing)",
+        logger::Info("Input: short presses at low frame rates {} (test switch)",
                      on ? "kept for one frame" : "as the game reads them (vanilla)");
 }
 ShortPressCounts ShortPressesKept() { return {g_keptRaw.load(), g_keptPad.load()}; }

@@ -32,6 +32,8 @@
 //   stopafter=<n>: no gear presses once n hooks were grabbed since the start or the last pole catch (with `mash=1`, a press with no hook in reach starts
 //      `GhostHook - Grab Air`, which stops Death in the air and drops him: RN02a's third hook jump reaches the pillar
 //      only without it).
+//   tap=1: each gear press goes down and up in the same frame (before the game's next input read; short-press checks).
+//   polestick=back|fwd: with `polejump`, the Back / Forward key goes down with the pole Jump and up with it (keyboard).
 //   polejump=<s>: press Jump once that long after Death catches a climbable pole / pillar (RN02a: the pillar between
 //      hooks 3 and 4, the one after hook 7), to go on along the chain; the try counts pole catches. Between tries a
 //      Death still on a pole is jumped off it before the teleport (a teleport on a pole leaves him stuck in mid air).

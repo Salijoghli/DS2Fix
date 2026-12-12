@@ -39,7 +39,7 @@ using LayerOverlap_t = int(__fastcall*)(void* world, int layer, float radius, co
 constexpr int kSetPosSlot = 0x68, kGetPosSlot = 0x70;           // WorldObject vtable
 constexpr int kGetHeadingSlot = 0x268, kSetHeadingSlot = 0x270;  // Character vtable
 constexpr int kRecordOff = 0x4A0;  // Deathgrip gear: target record (type first)
-constexpr int kCmdForward = 0x00, kCmdJump = 0x04, kCmdGearUse = 0x1B;
+constexpr int kCmdForward = 0x00, kCmdBack = 0x01, kCmdJump = 0x04, kCmdGearUse = 0x1B;
 constexpr int kMaxCaps = 6, kMaxNubs = 16;
 
 HeadingOf_t g_headingOf = nullptr;
@@ -270,7 +270,11 @@ void TurnCamera(long v) {
 // ---- run state (game thread)
 enum class Step { Wait, Align, Run, Done };
 Step g_step = Step::Wait;
-int g_cap = 0, g_run = 0, g_gearKey = 0, g_fwdKey = 0;
+int g_cap = 0, g_run = 0, g_gearKey = 0, g_fwdKey = 0, g_backKey = 0;
+bool g_tap = false;     // `tap=1`: the gear button pressed and let go in the same frame (short-press checks)
+int g_poleStick = 0;    // `polestick=back|fwd` (1 / 2): that key held with the pole jump (keyboard only)
+bool g_poleStickHeld = false;
+int PoleKey() { return g_poleStick == 1 ? g_backKey : g_fwdKey; }
 double g_played = 0, g_t = 0, g_last = 0, g_lastClick = -10;
 int g_clickFrames = 0;  // > 0: gear key held for that many more frames
 double g_alignT = 0;     // camera alignment: time spent, last yaw and the mouse step sign learned
@@ -424,6 +428,7 @@ void EndRun(const char* why, const float p[3]) {
     if (g_forward) Forward(false);
     if (g_clickFrames > 0) Gear(false), g_clickFrames = 0;
     if (g_jumpFrames > 0) Jump(false), g_jumpFrames = 0;
+    if (g_poleStickHeld) SendVk(PoleKey(), true), g_poleStickHeld = false;
     std::string grabbed;
     for (int i = 0; i < g_numNubs; ++i)
         if (g_grabbed[i]) grabbed += (grabbed.empty() ? "" : ",") + std::to_string(i + 1);
@@ -632,6 +637,7 @@ void OnTick() {
         if (g_played < g_delay) return;
         g_gearKey = fixes::keybinds::GameplayInput(kCmdGearUse);
         g_fwdKey = fixes::keybinds::GameplayInput(kCmdForward);
+        g_backKey = fixes::keybinds::GameplayInput(kCmdBack);
         g_jumpKey = fixes::keybinds::GameplayInput(kCmdJump);
         logger::Info("SwingTest: starting; gear key (VK) {:#x}, forward {:#x}; heading helper {}, target helper {}",
                      g_gearKey, g_fwdKey, g_headingOf ? "found" : "MISSING", g_targetPos ? "found" : "MISSING");
@@ -835,17 +841,22 @@ void OnTick() {
     if (g_t >= g_click && g_clickFrames == 0 && (g_mash || (tvalid && ttype)) && !BusyState(st) && g_t - g_lastClick > 0.35 &&
         (!g_stopAfter || g_grabsSincePole < g_stopAfter) && input::IsGameActive()) {
         Gear(true);
-        g_clickFrames = 3;
+        if (g_tap) Gear(false);  // down and up before the game's next read
+        else g_clickFrames = 3;
         g_lastClick = g_t;
         ++g_clicks;
         logger::Info("SwingTest: +{:.3f} s gear button in state '{}' (target type {} at {:.0f})", g_t, st, ttype,
                      std::isfinite(tpos[0]) ? Dist(p, tpos) : -1.f);
     }
-    if (g_jumpFrames > 0 && --g_jumpFrames == 0) Jump(false);
+    if (g_jumpFrames > 0 && --g_jumpFrames == 0) {
+        Jump(false);
+        if (g_poleStickHeld) SendVk(PoleKey(), true), g_poleStickHeld = false;
+    }
     if (std::strstr(st, "Pole")) {
         g_poleT += dt;
         if (g_poleJump > 0 && !g_poleJumped && g_poleT >= g_poleJump && g_jumpFrames == 0 && input::IsGameActive()) {
             g_poleJumped = true;
+            if (g_poleStick && !g_pad) SendVk(PoleKey(), false), g_poleStickHeld = true;  // same frame as Jump
             Jump(true);
             g_jumpFrames = 3;
             logger::Info("SwingTest: +{:.3f} s pole jump in state '{}' at ({:.0f}, {:.0f}, {:.0f}) heading {:.0f} camera "
@@ -990,6 +1001,10 @@ bool Parse(const char* buf) {
     if (const char* s = std::strstr(buf, "stopafter=")) g_stopAfter = std::clamp(std::atoi(s + 10), 0, 20);
     g_poleJump = 0;
     if (const char* s = std::strstr(buf, "polejump=")) g_poleJump = std::clamp(std::atof(s + 9), 0.0, 30.0);
+    g_tap = false;
+    if (const char* s = std::strstr(buf, "tap=")) g_tap = std::atoi(s + 4) != 0;
+    g_poleStick = 0;
+    if (const char* s = std::strstr(buf, "polestick=")) g_poleStick = std::strncmp(s + 10, "back", 4) == 0 ? 1 : std::strncmp(s + 10, "fwd", 3) == 0 ? 2 : 0;
     if (const char* s = std::strstr(buf, "logall=")) g_logAll = std::atoi(s + 7) != 0;
     g_scanRadius = 0, g_haveScanAt = false, g_numScanLayers = 0;
     if (const char* s = std::strstr(buf, "scan=")) g_scanRadius = static_cast<float>(std::clamp(std::atof(s + 5), 0.0, 20000.0));
