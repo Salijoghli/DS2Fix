@@ -4418,8 +4418,9 @@ hard-edged region over the right half (rocks darker), ALWAYS against off only De
 (build/shots/session-2026-12-12-2/D_r2s3_ev0..2.jpg, diff_D_r2s3.jpg). Cause: with STENCILENABLE off the ambient
 draw's ZERO ops don't run, so the box's z-fail marks stay and the next volume's ambient (stencil not-equal 0) also lands
 on this box's part of the scene. Fix: keep the stencil test on with D3DCMP_ALWAYS (the whole box draw passes, and its
-ZERO ops clear the marks as in the game); After() puts NOTEQUAL back. The crag darkening is not re-measured with this
-variant (same coverage for the camera's box, so it should hold). The player's second clip (striped shadows on snowy
+ZERO ops clear the marks as in the game); After() puts NOTEQUAL back. Re-checked 2026-12-12 (one launch, same view, fix on / off / on):
+crag inside B (15609,-367,12966), three angles: 39.4 / 15.1 / 38.9, 34.8 / 17.6 / 34.6, 49.6 / 29.3 / 49.9 (darkening
+still prevented); Tree entrance, 10 views: on = off within the idle noise, no hard-edged region. The player's second clip (striped shadows on snowy
 rock ledges above fog) was not reached in that launch: open.
 
 ### Darkening still reported at Vulgrim and the Tree: doorway zones (2026-12-11, work/shadowzone2, game MCP launches 26-35)

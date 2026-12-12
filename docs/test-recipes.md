@@ -909,3 +909,12 @@ No other key-pressing probe in the same time. Expected: `StillTest: ok` lines fo
 difference` under 2), `GPU x% with the still, y% live`, `Esc: the menu closed, live frames`, `StillTest: RESULT PASS`;
 SHOT still_on_* / still_off_* pairs look the same. CPU per thread with and without: `DS2Fix_cputest` with
 `phases=` (none), `stillab=3`, `profile=1`, ~60 s in the pause menu.
+
+## Ambient volume fix (envvolume): Tree entrance and Weeping Crag
+Pre-NG+ save (it starts at the Tree), `DS2Fix_devtest` = `god=1`. Compare the same camera view live with
+`dev.py "envvolume=1"`, `"envvolume=0"`, `"envvolume=1"` (1 s each, screenshot each): no camera move, so a diff
+between on and off is the fix alone (the second "on" shot = the noise: Death's idle, the portal, clouds).
+- Tree: `pos=-8114,53568,6260`, turn with `do.py "move:<dx>,<dy>"`. Expected: on = off (one box, -8874,56828,6328).
+- Crag: `goto=Z1_OS_06/14839,-1374,13065`, then `pos=15609,-367,12966` (inside box B): off is darker (x0.4-0.6), on
+  not. Don't use `pos=15087,-1027,13009` (Death falls through the world) or fast `walk=` lines through the rocks
+  (the camera ends up inside them: false dips).
