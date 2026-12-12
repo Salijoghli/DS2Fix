@@ -48,6 +48,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
+- **Keyboard and mouse skip the opening story video**: in the new game / New Game Plus opening video, Space or a
+  left click skips it, Esc or any other key shows the Skip prompt and Enter confirms it. With a controller connected
+  the game ignored the keyboard and mouse there; the controller works as before.
 - **Climbing a pole no longer stalls on Jump**: holding the stick away from the pole (climbing) and then pressing
   Jump stopped the climb for a moment and did nothing else; now the climb goes on as in the original game. Stick away
   and Jump pressed together still jump off.
@@ -88,7 +91,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Changes
 - **No more F2 Testing switches** for possessed frames in red, the room above Death's head in the inventory picture,
   both pole jump helps (stick away + Jump, Jump alone), Esc / Start held over a scene's end (no pause menu) and rail
-  cameras without the height / side offset: always on.
+  cameras without the height / side offset, and moves whose short timing window one slow frame stepped over (the
+  Death Grip swing release): always on.
 - **New Game Plus again** is confirmed in play and no longer has an F2 Testing switch.
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.

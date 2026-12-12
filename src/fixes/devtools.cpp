@@ -58,6 +58,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/keybinds.h"
 #include "fixes/loadtimes.h"
 #include "fixes/polejump.h"
 #include "fixes/animwindow.h"
@@ -1069,7 +1070,7 @@ void Execute(void* movie, const std::string& raw) {
                                 polejump::BlockEnabled() ? "on" : "off", polejump::FeedEnabled() ? "on" : "off",
                                 polejump::LeadMs(), polejump::Presses(), polejump::Feeds(), polejump::Blocks()));
     }
-    if (cmd == "animwindow") {  // the F2 Testing switch "Moves: windows crossed in one frame count" (comparisons)
+    if (cmd == "animwindow") {  // always on (game test 2026-12-13); dev switch for comparisons
         animwindow::SetEnabled(arg != "0");
         return Note(std::format("animwindow {} (stepped over {}, taken {})", animwindow::Enabled() ? "on" : "off",
                                 animwindow::Crossed(), animwindow::Applied()));
@@ -1091,12 +1092,14 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "railoffset") camera::SetRailNoOffset(on);
         else if (name == "tpslash") tpslash::SetEnabled(on);
         else if (name == "endguard") cutsceneskip::SetEndGuard(on);
+        else if (name == "videokeys") cutsceneskip::SetVideoTestMode(on ? 0 : 1);
+        else if (name == "cutvanilla") cutsceneskip::SetVideoTestMode(on ? 2 : 0);
         else if (name == "sacwarn") sacrifice::SetWarnLegendary(on);
         else if (name == "possframe") possessedframe::SetEnabled(on);
         else if (name == "headroom") dollrotate::SetHeadroom(on);
         else if (name == "jumphold") camera::SetJumpHold(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump, railoffset, tpslash, endguard, sacwarn, possframe, headroom or jumphold");
+                         "dust, liftride, liftjump, railoffset, tpslash, endguard, videokeys, cutvanilla, sacwarn, possframe, headroom or jumphold");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down
@@ -1112,9 +1115,14 @@ void Execute(void* movie, const std::string& raw) {
         INPUT in{};
         in.type = INPUT_KEYBOARD;
         in.ki.wVk = static_cast<WORD>(vk);
+        std::string mark = tpslash::TestMark();
+        float wrath = -1.f;
+        int wmax = -1;
+        cheats::dev::Wrath(wrath, wmax);
         bool sent = ::input::Send(in);
         g_tpVk = vk;
-        return Note(std::format("tpcast dz {:+.0f}: Death {} {}, key {:#x} down {}", dz, Vec(at), r, vk, sent ? "sent" : "NOT sent"));
+        return Note(std::format("tpcast dz {:+.0f}: Death {} {}, key {:#x} down {}; {}; wrath {:.0f} / {}", dz, Vec(at), r, vk,
+                                sent ? "sent" : "NOT sent", mark, wrath, wmax));
     }
     if (cmd == "tpup") {  // test only: the tpcast key up
         INPUT in{};
@@ -1123,7 +1131,12 @@ void Execute(void* movie, const std::string& raw) {
         in.ki.dwFlags = KEYEVENTF_KEYUP;
         return ::input::Send(in) ? Note("tpup") : Fail("tpup: not sent");
     }
-    if (cmd == "tpland") return Note("tpland: " + tpslash::TestLand());  // test only: where the last dash went
+    if (cmd == "tpland") {  // test only: where the last dash went
+        float wrath = -1.f;
+        int wmax = -1;
+        cheats::dev::Wrath(wrath, wmax);
+        return Note(std::format("tpland: {}; wrath {:.0f}", tpslash::TestLand(), wrath));
+    }
     if (cmd == "camoff") {  // test only: the camera offset applied now (rail cameras)
         float h = 0, sd = 0;
         bool rail = false;
@@ -1144,8 +1157,31 @@ void Execute(void* movie, const std::string& raw) {
         return Note("cutlate " + arg);
     }
     if (cmd == "selgear") {  // test only: selgear=<radial slot 0-3> with the game's own setter
-        return gearscroll::TestSelectGear(std::atoi(arg.c_str())) ? Note("selgear " + arg)
-                                                                   : Fail("selgear " + arg + ": refused");
+        bool ok = gearscroll::TestSelectGear(std::atoi(arg.c_str()));
+        std::string now = std::format(" (active radial slot now {})", gearscroll::ActiveRadialSlot());
+        return ok ? Note("selgear " + arg + now) : Fail("selgear " + arg + ": refused" + now);
+    }
+    if (cmd == "skill") {  // test only: skill=<class or name>[,<hotkey 0-7>]: learn a skill and put it on a hotkey
+        auto p = Split(arg, ',');
+        std::string cls = p.empty() ? "" : Trim(p[0]);
+        if (cls.empty()) return Fail("skill: needs a skill class, e.g. skill=teleport_slash,3");
+        if (cls.find('/') == std::string::npos) cls = "death/skill_" + cls;
+        int hotkey = p.size() > 1 ? std::atoi(p[1].c_str()) : 3;
+        Guard("skill");
+        std::string r = cheats::dev::LearnSkill(cls.c_str(), hotkey);
+        return r.rfind("FAIL", 0) == 0 ? Fail("skill " + arg + ": " + r) : Note("skill: " + r);
+    }
+    if (cmd == "skills") {  // test only: skills[=<class or name>]: ability hotkeys, keys, a skill held, wrath, gear
+        std::string cls = Trim(arg);
+        if (!cls.empty() && cls.find('/') == std::string::npos) cls = "death/skill_" + cls;
+        std::string keys;
+        for (int k = 0; k < 8; ++k) keys += std::format("{}{:#x}", k ? " " : "", keybinds::GameplayInput(0x2C + k));
+        char gear[512];
+        gearscroll::GearSummary(gear, sizeof gear);
+        return Note(std::format("skills: {} | ability keys (VK, hotkey 0-7): {} | focus key {:#x} | active gear radial slot {} "
+                                "| gear: {}",
+                                cheats::dev::SkillReport(cls.c_str()), keys, keybinds::GameplayInput(7),
+                                gearscroll::ActiveRadialSlot(), gear));
     }
     if (cmd == "envvolume") {  // the F2 Testing switch "Shadows: ambient volume around the camera" (comparisons)
         envvolume::SetEnabled(arg != "0");

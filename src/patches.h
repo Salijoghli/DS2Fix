@@ -479,6 +479,22 @@ inline constexpr PatchSpec kCanSetActiveGear{
     "48 8B C4 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 18 48 89 70 20 48 8B F9 48 8D 91 B0 03 00 00",
     0, 0x4A24FC, 0};
 
+// Skill hotkeys (test tooling: dev skill= / skills). kSetSkillHotkey (0x1404A2FC8) is what the Tab radial's
+// setRadialSelectionHotkey calls for a skill or consumable: (player, Handle* item consumed, int hotkey); it takes the
+// hotkey off a gear and the item that had it, sets the item's hotkey (item vfunc 0x528), tells the player (vfunc
+// 0x700) and equips the item (vfunc 0x540). kGetSkillByHotkey (0x1404A3258): (player, Handle* out, int hotkey), the
+// item of the "Skills" container with that hotkey, else of "Consumables". Hotkey n = HOTKEY_ABILITY(n+1).
+inline constexpr PatchSpec kSetSkillHotkey{
+    "skills.setHotkey",
+    "48 8B C4 48 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 60 48 C7 45 F8 FE FF FF FF 48 89 58 08 "
+    "41 8B F0 48 8B FA 4C 8B F1",
+    0, 0x4A2FC8, 0};
+inline constexpr PatchSpec kGetSkillByHotkey{
+    "skills.byHotkey",
+    "48 89 54 24 10 55 57 41 56 48 8B EC 48 83 EC 40 48 C7 45 F0 FE FF FF FF 48 89 5C 24 60 48 89 74 24 70 41 8B F0 "
+    "48 8B FA 4C 8B F1",
+    0, 0x4A3258, 0};
+
 // The game's gear-by-hotkey lookup (0x140715868): calls the inventory getter at +0x39 and the container getter
 // (by Name) at +0x8B. Its item scan (0x14071596C) reads the gear item class global at +0x53 (mov rdx,[rip+X]).
 inline constexpr PatchSpec kGearLookup{
@@ -1419,6 +1435,16 @@ inline constexpr PatchSpec kCineSkippable{
 // In it, the `je` (+0x0C from the hooked instruction, 0x14030B89D) that a scene without the flag takes past the prompt
 // block (to 0x14030B8B8). With Skip in-game scenes off the hook sends the game's Skippable scenes there too: no prompt.
 inline constexpr int kCineSkippableJe = 0x0C;
+// The story video player's update (0x1401EB7D4; the video the new game / NG+ opening plays during the level's load,
+// window ui_core/videosubtitles): rbx = the video's desc (+0x30 skippable, +0x34 prompt delay, +0x40 time), r13 = the
+// player, whose +0x60 is the same skip prompt state as a DSCinematic's (shown, confirmed, delay, shown at, duration),
+// run by the same routine 0x14030AF0C. Right after that call, at `cmp byte [r13+0x61], 0` (confirmed: the video ends
+// through the player's finish). Mid hook (cutsceneskip: DS2Fix's keyboard / mouse in story videos).
+inline constexpr PatchSpec kVideoPrompt{
+    "cutsceneskip.videoPrompt",
+    "80 7B 30 00 75 09 45 84 FF 0F 84 ?? ?? ?? ?? 41 80 7D 10 00 74 05 0F 57 C0 EB 05 F3 0F 10 43 34 F3 41 0F 11 45 64 "
+    "49 8D 4D 60 F3 0F 10 4B 40 E8 ?? ?? ?? ?? 41 80 7D 61 00",
+    0x34, 0x1EB97B, 0};
 // UITextureReplacementItem's texture (vtable 0x141432848 entry 0x1401F1904; rdi = item: +0x18 texture name, +0x20
 // GameplayAction, +0x28 UIAction). On PC (the PC package; consoles and a pad take the item's own texture) a UI action
 // gets its key picture by name: UI_ACCEPT "button_ui_accept_64", UI_CANCEL "button_ui_cancel_64" (the Esc key), ...;
@@ -2210,7 +2236,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kBarsDrawCinematic, kBarsDrawFocus,
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
-                                 kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup,
+                                 kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup, kSetSkillHotkey, kGetSkillByHotkey,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
@@ -2225,7 +2251,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
-                                 kCineUpdate, kCineStop, kCineSkippable, kUiCancelPicture, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
+                                 kCineUpdate, kCineStop, kCineSkippable, kVideoPrompt, kUiCancelPicture, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,

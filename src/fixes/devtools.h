@@ -72,7 +72,13 @@
 //   face=<x>,<y>,<z>             test only: turn Death toward that point (e.g. a crystal switch before an attack)
 //   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
 //                                skip still comes (Samael's intro walk; checks the control-back watch)
-//   selgear=<0-3>                test only: select the gear of a radial slot with the game's own setter
+//   selgear=<0-3>                test only: select the gear of a radial slot with the game's own setter (logs the active radial
+//                                slot afterwards: 0 Redemption, 1 Deathgrip, 2 Interdiction / Soul Splitter, 3 Voidwalker)
+//   skill=<class|name>[,<0-7>]  test only: learn a skill as the skill tree does (inventory addItem if not held; name =
+//                                death/skill_<name>, e.g. teleport_slash) and put it on ability hotkey n (default 3 =
+//                                HOTKEY_ABILITY4) with the Tab radial's setter, which equips it
+//   skills[=<class|name>]        test only: log what ability hotkeys 0-7 hold (class, Level, equipped), their keys, the
+//                                skill held or not, wrath now / max, the active gear's radial slot and the gear
 //   safecap=<fps>                test only: loading / paused frames capped at fps instead of 60 / 30 / the fast start
 //                                (0 = uncapped, -1 = back); for the high-FPS menu / loading freeze (#17)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then

@@ -24,6 +24,8 @@ void* MemberValue(void* obj, const char* name);
 // Sets a member to a value from MemberValue (consumed in any case). False if there is no such member, it is read-only,
 // or the set faulted. Member: +0x28 read-only, +0x58 set(member, obj, Value** consumed).
 bool SetMemberValue(void* obj, const char* name, void* value);
+// A member's value as text (toString), "" if there is no such member or no value. Test tooling (dev skills).
+std::string MemberText(void* obj, const char* name);
 // Calls a script function without arguments; its result as text into *result (may be nullptr). 0 = ran, 1 = no such
 // function, 2 = it takes arguments, 3 = the VM refused, -1 = exception.
 int Call0(void* obj, const char* function, std::string* result);

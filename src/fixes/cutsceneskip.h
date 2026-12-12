@@ -87,6 +87,25 @@ void RequestRideSkip();
 // The ride skip is off until confirmed in game; the probe (rideprobe, DS2Fix_ridetest) switches it on.
 void EnableRideSkip(bool on);
 
+// Story videos (the video player of the new game / NG+ opening; cutscenelogic::VideoKeys). Game thread.
+struct Video {
+    bool active = false;      // one updated in the last 0.5 s
+    float time = 0;
+    bool shown = false, confirmed = false;  // the game's skip prompt at its last update
+    unsigned serial = 0;      // counts up with every new video scene
+    unsigned skips = 0;       // skips (or, dry run, skips that would have been made) so far
+    const char* lastSkip = "";
+};
+Video VideoNow();
+// Test only (dev sw=videokeys / sw=cutvanilla, videokeystest): 0 = DS2Fix's keys in videos, 1 = as before them, 2 = none
+// of DS2Fix's scene input / prompt handling (the game's own behaviour). Any thread.
+void SetVideoTestMode(int mode);
+int VideoTestMode();
+// Probe only: a skip is logged ("WOULD BE SKIPPED") and the prompt taken down instead of skipping; HideVideoPrompt takes
+// the prompt down at the next update. Any thread.
+void SetVideoDryRun(bool on);
+void HideVideoPrompt();
+
 // One listener (the test probe); called on the game thread right when it happens.
 void SetListener(void (*fn)(const Event&));
 
