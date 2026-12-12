@@ -123,6 +123,90 @@ private:
     bool riding_ = false;
 };
 
+// What the camera keeps during a ride: its height and its look-at height relative to Death, as they were before the
+// lift started moving. Adding the platform's step to the camera (the first version) overshot by 230..310 units
+// (2026-12-12): the game's own follow and distance clamp move the camera too. Instead, before the game's step each
+// frame the camera and look-at are put back to Death's height plus the pre-ride offsets (rate limited, so a drift
+// that built up before the ride was confirmed is taken in smoothly); the game then only adds its sideways follow.
+class Hold {
+public:
+    static constexpr int kSize = 256;            // frames of history (about 4 s at 60 fps)
+    static constexpr float kCatchRate = 400.0f;  // units / s on top of the lift's own step
+
+    // Every frame while no ride is active: the camera's and the look-at's height above Death's feet.
+    void Record(double now, float camRel, float lookRel) {
+        hist_[head_] = {now, camRel, lookRel};
+        head_ = (head_ + 1) % kSize;
+        if (count_ < kSize) ++count_;
+    }
+    // A ride starts; the lift started moving at `since`: the offsets recorded last at or before it (the oldest if
+    // none is that old). False with no history.
+    bool Start(double since) {
+        if (!count_) return false;
+        int best = -1;
+        for (int i = 0; i < count_; ++i) {
+            int k = (head_ - 1 - i + kSize) % kSize;
+            best = k;
+            if (hist_[k].t <= since) break;
+        }
+        camRel_ = hist_[best].cam;
+        lookRel_ = hist_[best].look;
+        return true;
+    }
+    void Clear() { count_ = 0; head_ = 0; }
+    float CamRel() const { return camRel_; }
+    float LookRel() const { return lookRel_; }
+
+    // Moves `current` toward `target` by at most |liftStep| + kCatchRate * dt.
+    static float Step(float current, float target, float liftStep, double dt) {
+        float maxStep = std::fabs(liftStep) + kCatchRate * static_cast<float>(dt);
+        float d = target - current;
+        if (d > maxStep) d = maxStep;
+        if (d < -maxStep) d = -maxStep;
+        return current + d;
+    }
+
+private:
+    struct Entry {
+        double t;
+        float cam, look;
+    };
+    Entry hist_[kSize] = {};
+    int head_ = 0, count_ = 0;
+    float camRel_ = 0.0f, lookRel_ = 0.0f;
+};
+
+// Which of the objects under Death's feet counts as his ground object in a frame. The character physics hands over
+// every contact each step; more than one can be under the feet (the lift platform and a switch or prop riding on
+// it). The first one in a frame is taken, but the object picked in the previous frame wins whenever it is offered
+// again, so a ride never flips between two objects under the feet (which would end and restart it).
+class GroundPick {
+public:
+    void Offer(uintptr_t obj, uint64_t frame) {
+        if (!obj) return;
+        if (frame != frame_) {
+            if (pick_) last_ = pick_;
+            pick_ = obj;
+            frame_ = frame;
+            return;
+        }
+        if (pick_ != last_ && obj == last_) pick_ = obj;
+    }
+    uintptr_t Pick() const { return pick_; }
+    uint64_t Frame() const { return frame_; }
+
+private:
+    uintptr_t pick_ = 0;
+    uintptr_t last_ = 0;
+    uint64_t frame_ = ~0ull;
+};
+
+// A contact is ground when its normal is (nearly) vertical. The contact loop's callers pass different direction
+// vectors (the game's own "under the feet" test compares the normal with the cast direction, which is zero for some
+// casts), so the camera tests the normal against world up. The normal's sign convention is not pinned down yet
+// (2026-12-12), so both signs count: a ride still needs sustained one-way motion of the same object (Ride).
+inline bool GroundNormal(const float normal[3]) { return std::fabs(normal[2]) >= 0.75f; }
+
 // A jump that starts while (or right after) the camera rode a moving lift is left to the game's camera: the jump hold
 // keeps the camera at its take-off height in the world, but the lift keeps carrying Death up or down under it, so a
 // held camera would drift away from him by the lift's travel (seen as the camera going up on a lift going down).

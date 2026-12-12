@@ -373,18 +373,18 @@ inline constexpr PatchSpec kCamAerialUpdate{
     "camera.aerialUpdate", "48 8B 07 F3 0F 10 8D C8 01 00 00 48 8B CF FF 90 08 01 00 00 4C 8D 85 C8 01 00 00", 0,
     0x17A53E, 0};
 
-// Ground object of a character (moving platforms). The character physics component's per-step contact handler
-// (0x140735A9C; rsi = component, its character at +0x130; rdi = the touched game object) records, for a contact whose
-// normal points down from the character (dot with up < -0.75, i.e. under the feet), the first such object whose
-// description has no +0x1C8 / +0x1D8 count as the component's ground object: flag +0x57 = 1 and +0xA0 = object. The
-// component's update (0x140732204) clears both every step, so a fresh write means "standing on it now". Static
-// level geometry has no game object, so this is only set on objects: lifts, platforms, crates, statues. Mid hook at
-// the store (`mov [rsi+0xA0], rdi`).
-inline constexpr PatchSpec kCamGroundObject{
-    "camera.groundObject",
-    "80 7E 57 00 75 25 48 8B CF E8 ?? ?? ?? ?? 83 B8 C8 01 00 00 00 7F 14 83 B8 D8 01 00 00 00 7F 0B C6 46 57 01 48 "
-    "89 BE A0 00 00 00",
-    0x24, 0x735E09, 0};
+// Ground contacts of a character (moving platforms). The character physics component's contact loop (0x1407359A0;
+// r14 = component, its character at +0x130; rbx = the current entry of its contact list; r13 = a direction) hands
+// each contact to the game's filter (0x14073559C) and contact handler (0x140735A9C). A contact: normal at +0x10, its
+// collidable at +0x30 (owner entity = collidable + (int8)collidable[+0x20], the engine's body at entity +0x18, the
+// game object at body[+0x58][+0x18], none for static level geometry). The handler records a ground object (+0xA0)
+// only for actors whose type (vtbl[0x258]) is 0x40 and whose normal points against r13 (dot < -0.75; r13 is the
+// cast direction, zero for some callers); the Z2_MD3 room 10 lift never got there (2026-12-12: "ground object none"
+// for a 1380-unit ride). The camera reads every contact here, before filter and handler: a nearly vertical normal
+// (|z| >= 0.75) with an actor is ground. Contact +0x1C = distance. Mid hook at the loop's
+// `cmp byte ptr [rsp+0x80], 0` (the loop's jump target).
+inline constexpr PatchSpec kCamGroundContact{
+    "camera.groundContact", "80 BC 24 80 00 00 00 00 48 8B 2B 74 10 48 8B 55 30 49 8B CE E8", 0, 0x7359EA, 0};
 
 // Black bars (src/fixes/blackbars.cpp). The StateCamera (World +0x1D8) keeps two bar sets of 0x14 bytes: cinematic at
 // +0x70, lock-on at +0x84, each {u8 on, f32 amount +4, f32 size +8 (1.0 / 0.4), f32 rate +0xC (1/s), f32 bar height
@@ -2206,7 +2206,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimUpdate, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
-                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamGroundObject,
+                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamGroundContact,
                                  kBarsDrawCinematic, kBarsDrawFocus,
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
