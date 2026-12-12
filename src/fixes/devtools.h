@@ -59,6 +59,11 @@
 //   possframe=<0|1>              the F2 Testing switch "Inventory: possessed frames in red" (runs in menus too)
 //   possct=<rm>,<gm>,<bm>[,<ro>,<go>,<bo>]  the possessed tile frame's colour transform, live (empty: built-in; menus too)
 //   transfix=<0|1>               the F2 Testing switch "Menus: hold the transition call" (and its counts)
+//   sw=<name>=<0|1>              test only: the F2 Testing switches "Splitter: Deathgrip enemy targets win"
+//                                (enemywins) and "Aim: target name at lock-on size" (aimscale)
+//   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
+//                                skip still comes (Samael's intro walk; checks the control-back watch)
+//   selgear=<0-3>                test only: select the gear of a radial slot with the game's own setter
 //   safecap=<fps>                test only: loading / paused frames capped at fps instead of 60 / 30 / the fast start
 //                                (0 = uncapped, -1 = back); for the high-FPS menu / loading freeze (#17)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then

@@ -178,8 +178,7 @@ void Verdict() {
     // scripted walk). The watch's own ends are counted; a hold still there at its end is a failure.
     auto after = cs::AfterSkipNow();
     unsigned resets = after.resets - g_afterBefore.resets, given = after.controlGiven - g_afterBefore.controlGiven;
-    if (cs::ControlBack())
-        need(!g_skipped || !after.held, "Death still in a scripted walk / cinematic idle after the scene's end");
+    need(!g_skipped || !after.held, "Death still in a scripted walk / cinematic idle after the scene's end");
     if (escMode) {
         need(g_escPaused, "Esc did not open the pause menu in the scene");
         need(!g_escSkipped, "Esc skipped the scene (or confirmed its skip prompt)");
@@ -189,9 +188,8 @@ void Verdict() {
     if (ok) ++g_passed;
     else ++g_failed;
     logger::Info("CutsceneTest: scene {} {} via {} ({}): control back after the skip: {} scripted move state(s) "
-                 "ended, control given back {}x{}",
-                 g_index + 1, g_name, ModeName(ModeOf(g_index)), g_reason.empty() ? "-" : g_reason, resets, given,
-                 cs::ControlBack() ? "" : " (switched off in F2 Dev > Testing)");
+                 "ended, control given back {}x",
+                 g_index + 1, g_name, ModeName(ModeOf(g_index)), g_reason.empty() ? "-" : g_reason, resets, given);
     logger::Info("CutsceneTest: scene {} {} via {} ({}): {} timed events fired, {} muted, stopped {}, module {}, "
                  "camera back {}, pause menu after the skip {}{} -> {}{}",
                  g_index + 1, g_name, ModeName(ModeOf(g_index)), g_reason.empty() ? "-" : g_reason, g_fired, g_muted,

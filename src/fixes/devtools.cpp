@@ -49,6 +49,8 @@
 #include "fixes/cutsceneskip.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
+#include "fixes/gearscroll.h"
+#include "fixes/gun.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
@@ -1025,6 +1027,23 @@ void Execute(void* movie, const std::string& raw) {
         animwindow::SetEnabled(arg != "0");
         return Note(std::format("animwindow {} (stepped over {}, taken {})", animwindow::Enabled() ? "on" : "off",
                                 animwindow::Crossed(), animwindow::Applied()));
+    }
+    if (cmd == "sw") {  // test only: sw=<name>=<0|1>, F2 Testing switches without a command of their own
+        size_t eq = arg.find('=');
+        std::string name = Lower(Trim(arg.substr(0, eq)));
+        bool on = eq == std::string::npos || Trim(arg.substr(eq + 1)) != "0";
+        if (name == "enemywins") gearscroll::SetEnemyWins(on);
+        else if (name == "aimscale") gun::SetAimTargetScaleFix(on);
+        else return Fail("sw " + arg + ": enemywins or aimscale");
+        return Note(std::format("sw {} {}", name, on ? "on" : "off"));
+    }
+    if (cmd == "cutlate") {  // test only: skips without the delay run / hold (the late scripted walk comes back)
+        cutsceneskip::SetTestLateSkip(arg != "0");
+        return Note("cutlate " + arg);
+    }
+    if (cmd == "selgear") {  // test only: selgear=<radial slot 0-3> with the game's own setter
+        return gearscroll::TestSelectGear(std::atoi(arg.c_str())) ? Note("selgear " + arg)
+                                                                   : Fail("selgear " + arg + ": refused");
     }
     if (cmd == "envvolume") {  // the F2 Testing switch "Shadows: ambient volume around the camera" (comparisons)
         envvolume::SetEnabled(arg != "0");

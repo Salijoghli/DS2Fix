@@ -105,7 +105,7 @@
 // notch during focus is kept for kFocusWaitS; if the lock-on target (the focus reticle's +0x1C8, enemyinfo) is the same
 // after it (or, with the target unknown, neither sound was posted: the audio module's event post hook) the target
 // didn't change, so the notch switches gear instead. With 2+ targets the game
-// switches the target as before. F2 Dev > Testing "Gear wheel with one focus target". The controller's gear buttons
+// switches the target as before. Always on. The controller's gear buttons
 // (D-pad by default) are DS2Fix's own and hidden from the game, so they switch gear in focus anyway (the game's
 // target switch on the pad is the right stick).
 //
@@ -241,7 +241,6 @@ bool g_splitPending = false;  // game thread: a split waits for the zero move st
 double g_splitT = 0;
 // Gear wheel with a single focus target (F2 Dev > Testing).
 constexpr double kFocusWaitS = 0.3;  // a focus notch waits this long for the target-change sound
-std::atomic<bool> g_focusGear{true};
 std::atomic<unsigned> g_targetSounds{0};  // target-change sounds posted (any thread)
 long g_focusDw = 0;                       // game thread: notches waiting for the target-change check
 double g_focusT = 0;
@@ -1103,8 +1102,7 @@ void OnTick() {
     long focusDw = 0;  // focus notches that switched no target: they switch gear
     if (focus) {
         g_lastWheel = wheel;
-        bool single = g_focusGear.load(std::memory_order_relaxed);
-        if (wheelStep && single) {
+        if (wheelStep) {
             if (!g_focusDw) {
                 g_focusT = timing::Seconds();
                 g_focusSounds = g_targetSounds.load(std::memory_order_relaxed);
@@ -1295,12 +1293,6 @@ void SetSplitStill(bool on) {
     if (g_splitStill.exchange(on) != on)
         logger::Info("GearScroll: middle-click split {} (F2 Dev > Testing)",
                      on ? "stops the movement first" : "at once, as before");
-}
-bool FocusWheelGear() { return g_focusGear.load(); }
-void SetFocusWheelGear(bool on) {
-    if (g_focusGear.exchange(on) != on)
-        logger::Info("GearScroll: wheel during focus with one target {} (F2 Dev > Testing)",
-                     on ? "switches gear" : "left to the game (target switch only)");
 }
 void* Owner() {
     void* o = g_owner;

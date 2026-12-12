@@ -124,13 +124,11 @@ Localize_t g_localize = nullptr;
 std::string g_names[std::size(sl::kSpeakers)];  // the game's text per entry, "" none (looked up once)
 bool g_looked[std::size(sl::kSpeakers)] = {};
 int g_sharedLogs = 0;
-std::atomic<bool> g_sharedByWorld{true};  // F2 Dev > Testing
 
 // A bark two characters share goes to the one placed in Death's world (subtitlelogic::SpeakerIn; devtools' Where
 // snapshot, taken once a second).
 const char* ShownName(const std::string& event) {
     const sl::Speaker* s = sl::FindSpeaker(event);
-    if (s && s->shared && !g_sharedByWorld.load()) return nullptr;
     if (s && s->shared) {
         wherelogic::Snapshot w = devtools::WhereNow();
         s = sl::SpeakerIn(event, w.ok ? w.world : std::string());
@@ -516,9 +514,4 @@ void Install() {
                  audio::PostHooked() ? "" : "; sound events NOT watched, so no speaker names");
 }
 
-void SetSharedByWorld(bool on) {
-    g_sharedByWorld = on;
-    logger::Info("Subtitles: shared barks named by world {} (F2 Dev > Testing)", on ? "on" : "off");
-}
-bool SharedByWorld() { return g_sharedByWorld.load(); }
 }  // namespace fixes::subtitles

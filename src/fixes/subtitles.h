@@ -11,8 +11,4 @@ bool BackgroundOn(); // [Subtitles] Background (the opacity row is greyed out wi
 // The subtitle line's text on screen (pixels, on a bufferWidth x bufferHeight screen) as last drawn, and when
 // (timing::Ms). False when no line has been drawn yet. Game thread (fixes/hud.cpp keeps the button prompts off it).
 bool LineOnScreen(double& l, double& t, double& r, double& b, int& bufferWidth, int& bufferHeight, uint64_t& ms);
-// F2 Dev > Testing: a bark two characters share named by the world Death is in (subtitlelogic::SpeakerIn); off = no
-// name for it (as in 0.7.0). Any thread.
-void SetSharedByWorld(bool on);
-bool SharedByWorld();
 }  // namespace fixes::subtitles

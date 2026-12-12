@@ -78,6 +78,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   possessed names in red, no greyed Upgrade on a named maxed weapon and the Foundry's third heartstone: always on.
 - **No more F2 Testing switches** for the HUD layout from the first frame, chests from level 21 on, the faster
   unpacking, Soul Splitter on the controller and Soul Splitter on the Use Gear key: always on.
+- **No more F2 Testing switches** for control back after a scene skip (no late scripted walk), the gear wheel with
+  one lock-on target and the speaker name of Absalom's shared fight lines: always on.
 
 ## v0.7.2 (2026-12-11)
 

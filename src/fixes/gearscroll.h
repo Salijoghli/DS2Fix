@@ -5,8 +5,8 @@ void Install();
 void Reload();  // re-read settings (menu)
 // The keyboard / mouse gear-use filters; after keybinds::Install (keycombos' filters run first).
 void InstallInputFilters();
-// Gear wheel with one focus target (F2 Dev > Testing, on by default): during focus (lock-on) a wheel notch that
-// switched no target (only one in reach) switches gear; off = the wheel is the game's during focus.
+// Gear wheel with one focus target (always on): during focus (lock-on) a wheel notch that switched no target (only one
+// in reach) switches gear.
 // Middle-click split: stop first (F2 Dev > Testing, on by default): the keyboard move stick reads zero for a few
 // frames before DS2Fix's middle click uses Soul Splitter; off = it is used at once.
 bool SplitStill();
@@ -28,8 +28,6 @@ unsigned GearInputsPacked();
 bool WheelLeftToGame();
 // Probe: controller gear button presses that used Soul Splitter so far.
 unsigned PadSplitterUses();
-bool FocusWheelGear();
-void SetFocusWheelGear(bool on);
 
 // For the horse test probe (horsetest.cpp).
 bool Riding();           // the gear owner rides Despair (as last seen in gameplay)

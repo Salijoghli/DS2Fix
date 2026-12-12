@@ -1145,8 +1145,10 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    state they end those holds with), and control switched off after the skip and still off at the natural end is
    switched on (`Game.setEnableCharacterControl`, `0x14014351C`: game object +0x1E0). A hold with control off is left
    alone (a scripted sequence walking Death into the next scene).
-   Logged `CutsceneSkip: control given back after the skip of <scene>: ...`; F2 Dev > Testing "Control back after a
-   skip" switches it until confirmed. The cutscene probe checks after each skip that nothing holds Death once the
+   Logged `CutsceneSkip: control given back after the skip of <scene>: ...`. Always on: checked in game 2026-12-12
+   with the dev command `cutlate=1` (skips without the delay run or hold, so the 5 s walk comes after a skip at
+   1.2 s): on, `'Special - Walk Forward' ended 3.7 s after the skip`; with the switch off (since removed) Death kept
+   walking until he fell into the kill region. The cutscene probe checks after each skip that nothing holds Death once the
    scene's natural end has passed (it waits for the scene's skip point + 1 s before calling a press unanswered, and
    closes the F2 menu before pressing). To reach the boss intro again, a `DS2Fix_devtest` next to `Darksiders2.exe`.
    The intro starts when Death enters `Z4_LD_08_StartFight_Trig` (a box around (-5, 5251, 3517)) while
@@ -3085,8 +3087,8 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   in `dlc3_world`; the Mad Smith only in `dlc2_world` (and the test world `monstervend`), Thane only in `world`. So the
   world Death is in decides (`subtitlelogic::kSharedWorlds`, `SpeakerIn`; `subtitles.cpp` reads it from devtools'
   Where snapshot, `WhereNow().world`), a world with neither (or not known yet) gives no name. The registered boss was
-  not used: the Hunter is no boss (no BossTitle), and the barks also play outside a boss fight. F2 Dev > Testing
-  "Subtitles: shared lines named by area" turns it off (no name, as in 0.7.0) until confirmed. Logged:
+  not used: the Hunter is no boss (no BossTitle), and the barks also play outside a boss fight. Always on (its F2
+  switch was removed 2026-12-12 after `boss=absalom/skip` showed it again). Logged:
   `Subtitles: shared bark '<event>' in world '<world>': speaker <name>` (first 10). Seen in game (2026-12-09,
   `boss=absalom/skip`): `vo_player_ko_absalom_02` in `z5_world` (the Where world is lower case there) -> the game's
   text for `$Boss.Z5_WS_Absolom.Name`, "Avatar of Chaos" (also his scene lines' name).

@@ -106,8 +106,8 @@ Each item: what to check in game. "F2:" names the F2 Dev > Testing switch that g
   now: Wicked K, Ghorn, the Guardian, the Wailing Host, Belial, the Ice Dragon, Kargon's / Wicked K's Crucible lines,
   Vulgrim's `vo_vulgrim_*` lines. Unit tested; seen in game (session 2026-12-09, `boss=absalom/skip`): his
   `vo_player_ko_absalom_02` showed "Avatar of Chaos: Feel the power you birthed!" (the game's own boss name). Check
-  in game: the name feels right; the Hunter's side (Belial DLC) isn't reachable by the tools. F2: "Subtitles: shared
-  lines named by area".
+  in game: the name feels right; the Hunter's side (Belial DLC) isn't reachable by the tools. Always on (seen again
+  2026-12-12: `vo_player_ko_absalom_01_a` in `z5_world` -> "Avatar of Chaos"; switch removed).
 - [ ] **Hide head piece** (2026-12-07 Reddit request "Abyssal shoulders without the horn"; branch work/headhide):
   General > Appearance "Hide head piece" (`[Appearance] HideHeadPiece`, off) takes the shoulder parts on Bone_Head
   (the Abyssal horns) out of the scene on every body of Death's; the pauldron stays. Checked by probe and screenshots
@@ -261,7 +261,8 @@ Built for v0.6.1 (CHANGELOG.md):
 - [ ] **Phasewalker after Lilith** (#48): `DS2Fix_gearswaptest` (recipe); a save before her scene for the real check.
   F2: "Gear refresh after a story swap".
 - [ ] **Scene skips**: Esc / Start that skip a scene don't open the pause menu; no slow scripted walk after a skip
-  (Samael's intro, recipe "Samael's intro"). F2: "Esc / Start after a scene", "Control back after a skip".
+  (Samael's intro, recipe "Samael's intro"). F2: "Esc / Start after a scene". Control back after a skip is always on
+  (2026-12-12, `cutlate=1`: on ended the late walk 3.7 s after the skip, off left Death walking; switch removed).
 - [ ] **Enemy name while aiming**: enemy name / level keep the lock-on size while aiming a gun. F2: "Aim: target name
   at lock-on size".
 - [ ] **Legendary sacrifice question**: the game's sacrifice question also before a legendary. F2: "Sacrifice: ask
@@ -286,8 +287,8 @@ Accessibility (2026-12-06, off by default):
 Released in v0.6.0, F2 test switches still in:
 - [ ] **Climbing at high FPS** (#32, #33): `DS2Fix_climbtest` on a vine wall at 60, 144+ and uncapped, once with Caps
   Lock held (recipe "Climbing at 60 and 144+ FPS"). F2: "Climb: stuck check per time", "Move: stuck check per time".
-- [ ] **Middle-click split stops first** (footsteps loop) and **gear wheel with one lock-on target**. F2: "Middle-click
-  split: stop first", "Gear wheel with one focus target".
+- [ ] **Middle-click split stops first** (footsteps loop). F2: "Middle-click split: stop first". The gear wheel with
+  one lock-on target is always on (2026-12-12 at Samael: on stepped the gear, off left the wheel to the game).
 - [ ] **Right-side HUD medallion**. F2: "Right side: medallion unflipped".
 
 Accessibility (picture), work/acc-visual:
