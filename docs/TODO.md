@@ -288,16 +288,11 @@ Built for v0.6.1 (CHANGELOG.md):
   end): PASS. Pad Start off: pause menu; on: none (`controller 0 Start released after the scene ... kept`); a fresh
   Start after it: pause menu. Esc the same (off pause, on kept, fresh Esc pauses). Space still skips (2.0 of 8.0 s).
   One pad A press only shows the prompt (as designed: a second press confirms). The switch can go.
-- [ ] **NG+ / new game story video: keyboard and mouse** (work/videokeys, 2026-12-12; F2 Dev > Testing "Videos: keyboard /
-  mouse skip the story video", OFF): the video is the level load's video player, not a scene; its prompt reads only
-  the pad once a pad is the game's active user (a pad connected at startup). On: Space / click skip, Esc / other keys
-  show the prompt, Enter confirms, pad A / B as the game. The game can't pause during it (Esc did nothing).
-  Game tests (videokeystest): with a pad PASS 11/11; keyboard only 8/9: a fresh Enter right after the probe took the
-  prompt down confirmed it (the game had put it up again the next frame and the "up since" time was old; fixed since,
-  not re-run). Keyboard only, the game's own check saw no test key (Esc, W, Enter, Space), only a click (showed the
-  prompt): test input may not reach the game's keyboard device there; a real keyboard is unchecked. To do: re-run
-  `phases=on:esc,~esc,w,~enter,enter,~w,space,click;real:space` without padtest, then the user's feel; then drop the
-  switch (default on).
+- [x] **NG+ / new game story video: keyboard and mouse** (work/videokeys, 2026-12-12; switch removed, always on): the
+  video is the level load's video player, not a scene; its prompt reads only the pad once a pad is the game's active
+  user (a pad connected at startup). Space / click skip, Esc / other keys show the prompt, Enter confirms, pad A / B
+  as the game. The game can't pause during it (Esc did nothing). Game tests (videokeystest): with a pad PASS 11/11,
+  keyboard only PASS 9/9 (re-run after the "up since" fix), real Space skip ends it; close 30 s later clean.
 - [ ] **Hang on close right after a story video skip** (game behaviour, 2026-12-12 videokeys2): WM_CLOSE within ~0.5 s
   of the skip hangs the game in its shutdown, with the game's own pad B skip (DS2Fix's keys off) as with DS2Fix's
   Space skip: main thread in `while (game+0x38 object busy) Sleep(100)` (0x1409EB6C8, called from 0x1401324E4; game

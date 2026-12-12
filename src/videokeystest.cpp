@@ -107,7 +107,7 @@ const char* Expect(const Key& k) {
     return nullptr;
 }
 
-int g_modeBefore = 1;  // the video keys switch at launch, put back at the end
+int g_modeBefore = 0;  // the video keys switch at launch, put back at the end
 
 void Finish(const char* why) {
     g_step = Step::Done;
