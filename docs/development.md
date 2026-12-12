@@ -4409,6 +4409,19 @@ unchanged by the fix: the Tri-Stone courtyard (3226,-15444,14599, 4000 cube; sho
 46 degree slow turn either way), another Tri-Stone box (2737,-12658,14313), the Tree area (-8874,56828,6328,
 15000x15000x10000), the dungeon room Z1_LD_Rm02 (7992,-43313,13771; shots 30.41 / 30.42).
 
+### Hard-edged patches from the ambient volume fix (2026-12-12, work/introshadow)
+Player report on 0.7.2 (story intro, the icy caves): a straight-edged quad on the floor around Death, lit inside and dark
+outside, changing as he moves. Z0_CF_Rm02 (pre-NG+ save, `goto=Z0_CF_Rm01` then `pos=20257,3938,-11360`): the camera is
+inside two overlapping volumes (19861,4328,-10872 size 2000x3000x2000 and 20869,4501,-10877 size 1000x3000x2000). Same
+view, fix off / stencil off (0.7.2) / stencil func ALWAYS: luma 33.7 / 30.8 / 33.5; the 0.7.2 diff against off is a
+hard-edged region over the right half (rocks darker), ALWAYS against off only Death's idle motion
+(build/shots/session-2026-12-12-2/D_r2s3_ev0..2.jpg, diff_D_r2s3.jpg). Cause: with STENCILENABLE off the ambient
+draw's ZERO ops don't run, so the box's z-fail marks stay and the next volume's ambient (stencil not-equal 0) also lands
+on this box's part of the scene. Fix: keep the stencil test on with D3DCMP_ALWAYS (the whole box draw passes, and its
+ZERO ops clear the marks as in the game); After() puts NOTEQUAL back. The crag darkening is not re-measured with this
+variant (same coverage for the camera's box, so it should hold). The player's second clip (striped shadows on snowy
+rock ledges above fog) was not reached in that launch: open.
+
 ### Darkening still reported at Vulgrim and the Tree: doorway zones (2026-12-11, work/shadowzone2, game MCP launches 26-35)
 
 The user's report after the crag fix: the darkening "at Vulgrim" (end of the crag ride, Z1_OS_06 ~18700,900..1300,13000;

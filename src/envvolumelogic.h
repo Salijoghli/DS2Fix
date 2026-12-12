@@ -5,7 +5,8 @@
 // camera position, c103 the box centre, c115 its size (x, y, z). When the camera is inside a volume the marking can
 // miss most of the screen for some camera positions (Weeping Crag, Z1_OS_06: the area's volume drops from the whole
 // view to a fraction for ~1 s while riding, the frame goes ~4x darker). With the camera inside, the volume covers
-// everything the camera sees anyway, so its ambient is drawn without the stencil test. Pure logic; see
+// everything the camera sees anyway, so its ambient is drawn with the stencil test passing everywhere (still on, so
+// the draw clears the box's marks for the next volume). Pure logic; see
 // src/fixes/envvolume.cpp.
 #include <cmath>
 

@@ -52,6 +52,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Wall run off a pole works again** (0.7.2 could get stuck in the intro): on a pole or pillar beside a wall, holding
   the stick toward the side and pressing Jump runs along the wall again as in the original game. 0.7.2's easier jump off
   poles hid that sideways stick when it also pointed away from the pole, so Death only leaned and the wall run never came.
+- **Hard-edged light patches inside areas**: 0.7.2's fix for the darkening inside an area's ambient light left
+  straight-edged lighter or darker patches on the ground and rocks where two areas' light overlap (e.g. the icy caves
+  at the start of the story). The darkening fix now cleans up after itself like the game does, so the patches are gone.
 - **Dust frozen in the air after a fast travel**: right after loading a save, a fast travel or a level change Dust
   could hang in the air near Death for half a minute, because DS2Fix only noticed him once he had perched on Death.
   He is now found at once and sent back to Death within about a second.

@@ -55,19 +55,22 @@ bool Before(IDirect3DDevice9* dev) {
     if (!envvolumelogic::Plausible(cam, centre, size) || !envvolumelogic::CameraInside(cam, centre, size)) return false;
     NoteBox(centre, size);
     if (!g_on.load(std::memory_order_relaxed)) return false;
-    dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    // The stencil test passes everywhere instead of being switched off: the draw's ZERO ops still run, so the box's
+    // marks are cleared as in the game. With the test off (0.7.2) they stayed, and the next volume's ambient was also
+    // drawn over this box's part of the scene: hard-edged lighter / darker patches (story intro caves, Z0_CF_Rm02).
+    dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
     ++g_frameEngaged;
     g_applied.fetch_add(1, std::memory_order_relaxed);
     if (g_logged < 20 && (centre[0] != g_lastCentre[0] || centre[1] != g_lastCentre[1] || centre[2] != g_lastCentre[2])) {
         ++g_logged;
         for (int i = 0; i < 3; ++i) g_lastCentre[i] = centre[i];
         logger::Info("EnvVolume: camera inside the ambient volume at {:.0f},{:.0f},{:.0f} (size {:.0f}x{:.0f}x{:.0f}): drawn "
-                     "without the stencil test", centre[0], centre[1], centre[2], size[0], size[1], size[2]);
+                     "with the stencil test passing everywhere", centre[0], centre[1], centre[2], size[0], size[1], size[2]);
     }
     return true;
 }
 
-void After(IDirect3DDevice9* dev) { dev->SetRenderState(D3DRS_STENCILENABLE, TRUE); }
+void After(IDirect3DDevice9* dev) { dev->SetRenderState(D3DRS_STENCILFUNC, envvolumelogic::kCmpNotEqual); }
 
 // ---- zones behind a doorway (envvolumelogic.h SkipDoorwayZone)
 std::atomic<bool> g_doorOn{false};
@@ -98,8 +101,8 @@ void OnDoorway(SafetyHookContext& ctx) {
 
 void InstallEarly() {
     d3d9hook::SetDrawFilter(&Before, &After);
-    logger::Write("EnvVolume: ambient volume fix ready (the camera inside an area's ambient volume: drawn without the "
-                  "stencil test)");
+    logger::Write("EnvVolume: ambient volume fix ready (the camera inside an area's ambient volume: its stencil test "
+                  "passes everywhere)");
 }
 void Install() {
     if (uintptr_t a = memory::Resolve(patches::kZoneDoorway))
