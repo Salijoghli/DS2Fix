@@ -72,6 +72,9 @@ def put_on(pole, dev_):
         t1 = time.time()  # stand there until the traversal chain ends (a chain logs 48 full lines at most)
         while time.time() - t1 < 5 and not re.search(r'chain #\d+ ended', drv.logtext()[n1:]):
             time.sleep(0.1)
+        # the side he catches follows his facing: face one fixed way first, so 00 and 11 catch the same side
+        ox, oy, oz = (int(c) for c in off.split(','))
+        devcmd('face=%d,%d,%d' % (ox + 1000, oy, oz))
         n0 = len(drv.logtext())
         devcmd('pos=' + grab)
         t0 = time.time()
