@@ -284,6 +284,15 @@ bool SetMemberValue(void* obj, const char* name, void* value) {
     return false;
 }
 
+std::string MemberText(void* obj, const char* name) {
+    void* v = Init() && obj ? MemberValue(obj, name) : nullptr;
+    if (!v) return "";
+    char buf[128];
+    std::string r = ValueToString(v, buf, sizeof buf) ? buf : "";
+    Release(v);
+    return r;
+}
+
 int Call0(void* obj, const char* function, std::string* result) {
     if (result) result->clear();
     if (!Ready() || !obj) return -1;

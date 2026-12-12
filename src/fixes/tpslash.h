@@ -9,4 +9,6 @@ bool Enabled();
 void SetEnabled(bool on);
 // Test only (dev toolkit tpland): which target of the last search the dash went to (nearest, health drop).
 std::string TestLand();
+// Test only (dev tpcast): notes the lock-on target, its health and the search count now (TestLand compares). Game thread.
+std::string TestMark();
 }  // namespace fixes::tpslash

@@ -54,6 +54,7 @@
 #include "cutweaponstest.h"
 #include "scriptfixtest.h"
 #include "cutscenetest.h"
+#include "videokeystest.h"
 #include "ridetest.h"
 #include "pausetest.h"
 #include "stilltest.h"
@@ -62,6 +63,7 @@
 #include "dxvktest.h"
 #include "soundtest.h"
 #include "idletest.h"
+#include "splitsteptest.h"
 #include "cputest.h"
 #include "loadfaulttest.h"
 #include "backuptest.h"
@@ -294,6 +296,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     scriptfixtest::Install(g_dir);  // gear swap / stuck scene / hidden menu checks; nothing without the flag files
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file
     cutscenetest::Install(g_dir);  // in-game scene skip test; nothing without the flag file
+    videokeystest::Install(g_dir);  // keys in story videos; nothing without the flag file
     ridetest::Install(g_dir);      // ride skip test (and the ride skip itself until confirmed); flag file only
     randomizertest::Install(g_dir);  // enemy randomizer test; nothing without the flag file
     scalingtest::Install(g_dir);  // enemy level scaling check; nothing without the flag file
@@ -309,6 +312,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     itemtexttest::Install(g_dir);  // item panel / skill description text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
+    splitsteptest::Install(g_dir);  // middle-click split footstep check; nothing without the flag file
     stilltest::Install(g_dir);  // pause menu still picture check; nothing without the flag file
     cputest::Install(g_dir);    // CPU per thread and the limiter wait; nothing without the flag file
     loadfaulttest::Install(g_dir);  // page faults of the first frames after a load; nothing without the flag file

@@ -84,6 +84,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <format>
+#include <string>
 #include <string_view>
 
 #include <safetyhook.hpp>
@@ -92,10 +94,12 @@
 
 #include "config.h"
 #include "fixes/framelimiter.h"
+#include "fixes/itemhelp.h"
 #include "fixes/leveldefer.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "scriptvm.h"
 #include "timing.h"
 
 namespace fixes::cheats {
@@ -1625,6 +1629,124 @@ int EquipItem(const char* classPath) {
     bool ok = CallEquip(item);
     Release(item);
     return ok ? 1 : 0;
+}
+
+// ---- skills (test only: dev skill= / skills)
+namespace {
+using SetSkillHotkey_t = void(__fastcall*)(void* player, void** item, int hotkey);
+using GetSkillByHotkey_t = void**(__fastcall*)(void* player, void** out, int hotkey);
+constexpr int kItemEquipped = 0x330;  // item: equipped flag (byte)
+
+SetSkillHotkey_t SkillSetter() {
+    static SetSkillHotkey_t fn = reinterpret_cast<SetSkillHotkey_t>(memory::Resolve(patches::kSetSkillHotkey));
+    return fn;
+}
+GetSkillByHotkey_t SkillGetter() {
+    static GetSkillByHotkey_t fn = reinterpret_cast<GetSkillByHotkey_t>(memory::Resolve(patches::kGetSkillByHotkey));
+    return fn;
+}
+
+void* SkillOnHotkey(void* p, int hotkey) {  // owned reference or nullptr
+    void* out = nullptr;
+    __try {
+        SkillGetter()(p, &out, hotkey);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+    return out;
+}
+
+bool SetHotkey(void* p, void* item, int hotkey) {
+    __try {
+        _InterlockedIncrement(reinterpret_cast<volatile long*>(static_cast<char*>(item) + 8));  // consumed
+        void* h = item;
+        SkillSetter()(p, &h, hotkey);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int Equipped(void* item) {
+    __try {
+        return *(static_cast<uint8_t*>(item) + kItemEquipped) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+std::string ItemText(void* item) {
+    std::string lv = scriptvm::MemberText(item, "Level");
+    int eq = Equipped(item);
+    return std::format("{} (Level {}, {})", itemhelp::ItemClassName(item), lv.empty() ? "?" : lv,
+                       eq < 0 ? "equipped ?" : eq ? "equipped" : "not equipped");
+}
+}  // namespace
+
+std::string LearnSkill(const char* classPath, int hotkey) {
+    void* p = FindPlayer(false);
+    if (!p || !g_findItem || !g_nameCtor || !g_nameDtor || !g_findClass || !g_classRegistry || !g_invAdd || !g_castItem)
+        return "FAIL no player / inventory";
+    if (!SkillSetter() || !SkillGetter()) return "FAIL skill hotkey functions not found";
+    if (hotkey < 0 || hotkey > 7) return "FAIL hotkey must be 0-7";
+    void* inv = GetInventory(p);
+    if (!inv) return "FAIL no inventory";
+    void* item = FindHeld(inv, classPath);
+    bool given = false;
+    if (!item && GiveOne(inv, classPath)) {  // the skill tree's first point: inventory addItem, then the item's equip
+        item = FindHeld(inv, classPath);
+        given = item != nullptr;
+    }
+    Release(inv);
+    if (!item) return std::format("FAIL {}: not an item class (or addItem failed)", classPath);
+    bool set = SetHotkey(p, item, hotkey);  // the radial's setter: hotkey + equip
+    Release(item);
+    void* now = SkillOnHotkey(p, hotkey);
+    std::string r = std::format("{} {}, hotkey {} set {}; hotkey {} now holds {}", given ? "learned (given)" : "held already",
+                                classPath, hotkey, set ? "ok" : "FAILED", hotkey, now ? ItemText(now) : "nothing");
+    Release(now);
+    return r;
+}
+
+bool Wrath(float& now, int& max) {
+    void* p = FindPlayer(false);
+    now = -1.f, max = -1;
+    if (!p) return false;
+    __try {
+        float* stats = *reinterpret_cast<float**>(static_cast<char*>(p) + kStatsOffset);
+        int* m = VFunc<GetAttr_t>(p, 0x478)(p, kMaxWrathAttr);
+        if (stats) now = stats[1];
+        if (m) max = *m;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return now >= 0.f;
+}
+
+std::string SkillReport(const char* classPath) {
+    void* p = FindPlayer(false);
+    if (!p) return "no player";
+    std::string r;
+    if (SkillGetter())
+        for (int k = 0; k < 8; ++k) {
+            void* it = SkillOnHotkey(p, k);
+            r += std::format("{}hotkey {}: {}", k ? "; " : "", k, it ? ItemText(it) : "-");
+            Release(it);
+        }
+    else
+        r = "skill hotkey getter not found";
+    if (classPath && *classPath && g_findItem && g_nameCtor && g_nameDtor) {
+        void* inv = GetInventory(p);
+        void* item = inv ? FindHeld(inv, classPath) : nullptr;
+        Release(inv);
+        r += std::format(" | {}: {}", classPath, item ? "held, " + ItemText(item) : "NOT held");
+        Release(item);
+    }
+    float w = 0.f;
+    int wm = 0;
+    Wrath(w, wm);
+    r += std::format(" | wrath {:.0f} / {}", w, wm);
+    return r;
 }
 
 bool AddXp(int xp) {

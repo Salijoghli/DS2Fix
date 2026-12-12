@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 
 namespace fixes::cheats {
 void Install();
@@ -39,6 +40,12 @@ int Holds(const char* classPath);                 // items of that class in the 
 // Equips an item of that class (the item's equipExclusive, as a script's item.equipExclusive()), giving one first if
 // none is held. 1 = equipped, 0 = not an item class / failed, -1 = no player / not ready.
 int EquipItem(const char* classPath);
+// Test only (dev skill=): learns a skill as the skill tree does (inventory addItem if not held) and puts it on ability
+// hotkey 0-7 (HOTKEY_ABILITY1-8) with the Tab radial's setter, which also equips it. The result as a log text.
+std::string LearnSkill(const char* classPath, int hotkey);
+// Test only (dev skills): what ability hotkeys 0-7 hold (class, Level, equipped), whether classPath is held, wrath.
+std::string SkillReport(const char* classPath);
+bool Wrath(float& now, int& max);  // wrath now and its max (false = unreadable)
 bool AddXp(int xp);                               // the game's addExperience (not scaled, never held for a scene)
 int LevelUpTo(int level);                         // levels up (as Level up) until `level` or the cap; the level after
 bool Heal();                                      // health (and wrath) to full

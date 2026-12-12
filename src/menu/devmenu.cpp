@@ -21,8 +21,6 @@
 #include "fixes/captions.h"
 #include "fixes/climb.h"
 #include "fixes/polejump.h"
-#include "fixes/animwindow.h"
-#include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
 #include "fixes/dollrotate.h"
 #include "fixes/gearscroll.h"
@@ -272,11 +270,6 @@ void Testing() {
     ImGui::SameLine();
     ImGui::TextDisabled("on: an interior seen through its doorway (or the outside from inside) doesn't switch the whole view's "
                         "lighting as the camera turns; off: the game's");
-    bool animWin = fixes::animwindow::Enabled();
-    if (ImGui::Checkbox("Moves: windows crossed in one frame count", &animWin)) fixes::animwindow::SetEnabled(animWin);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a move's transition timed to a few frames of its animation is still taken when one long "
-                        "frame steps over it (Death Grip hook swings at low FPS); off: the game's once-per-frame check");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();

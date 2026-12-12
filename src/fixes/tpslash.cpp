@@ -67,6 +67,14 @@ struct Snap {
 };
 std::mutex g_snapMutex;
 Snap g_snap;
+// Test only (dev tpcast / tpland): the lock-on target and its health when the cast key went down, and the search
+// count then, to tell a direct dash (no search since) from a searched one.
+struct Mark {
+    int serial = -1;
+    void* target = nullptr;
+    float hp = -1.f;
+};
+Mark g_mark;
 
 bool ObjPos(void* obj, float* out) {
     if (!obj) return false;
@@ -185,15 +193,50 @@ void Install() {
         logger::Info("TpSlash: NOT installed (hook at {:#x} failed)", at);
 }
 
+std::string TestMark() {
+    void* t = FocusTarget();
+    Mark m;
+    m.target = t;
+    m.hp = t ? Health(t) : -1.f;
+    float d[3] = {}, p[3] = {};
+    bool ok = t && ObjPos(PlayerNow(), d) && ObjPos(t, p);
+    {
+        std::lock_guard<std::mutex> lock(g_snapMutex);
+        m.serial = g_snap.serial;
+        g_mark = m;
+    }
+    if (!t) return "no lock-on target";
+    return ok ? std::format("lock-on target {} hp {:.0f} at dz {:+.0f} dist {:.0f}", t, m.hp, p[2] - d[2],
+                            std::sqrt((p[0] - d[0]) * (p[0] - d[0]) + (p[1] - d[1]) * (p[1] - d[1]) +
+                                      (p[2] - d[2]) * (p[2] - d[2])))
+              : std::format("lock-on target {} hp {:.0f} (no position)", t, m.hp);
+}
+
 std::string TestLand() {
     Snap s;
+    Mark m;
     {
         std::lock_guard<std::mutex> lock(g_snapMutex);
         s = g_snap;
+        m = g_mark;
     }
-    if (!s.serial) return "no Teleport Slash search seen yet";
     float d[3] = {};
     if (!ObjPos(PlayerNow(), d)) return "no player";
+    std::string lockNow = "no lock-on target marked at the cast";
+    if (m.target) {
+        float p[3];
+        bool ok = ObjPos(m.target, p);
+        float hp = Health(m.target);
+        float dist = ok ? std::sqrt((p[0] - d[0]) * (p[0] - d[0]) + (p[1] - d[1]) * (p[1] - d[1]) +
+                                    (p[2] - d[2]) * (p[2] - d[2]))
+                        : -1.f;
+        lockNow = std::format("cast lock-on target now dist {:.0f}, hp {:.0f}->{:.0f}{}", dist, m.hp, hp,
+                              hp >= 0 && hp < m.hp ? " (HIT)" : "");
+    }
+    if (m.serial >= 0 && s.serial == m.serial)
+        return std::format("no search since the cast (direct path or no cast); {}; Death now ({:.0f}, {:.0f}, {:.0f})",
+                           lockNow, d[0], d[1], d[2]);
+    if (!s.serial) return "no Teleport Slash search seen yet; " + lockNow;
     int n = s.count < kSnapMax ? s.count : kSnapMax, nearest = -1, hit = -1;
     float best = 1e30f, bestDrop = 0.f;
     std::string list;
@@ -215,7 +258,8 @@ std::string TestLand() {
                        s.serial, s.on ? "on" : "off", s.count, s.lockIdx, d[0], d[1], d[2], s.death[0], s.death[1],
                        s.death[2], nearest, nearest >= 0 && nearest == s.lockIdx ? " (LOCK)" : "", hit,
                        hit >= 0 && hit == s.lockIdx ? " (LOCK)" : "",
-                       hit < 0 ? "NO HIT" : hit == s.lockIdx ? "LOCK TARGET" : "OTHER TARGET", list);
+                       hit < 0 ? "NO HIT" : hit == s.lockIdx ? "LOCK TARGET" : "OTHER TARGET", list) +
+           "; " + lockNow;
 }
 
 bool Enabled() { return g_on.load(); }
