@@ -39,8 +39,8 @@
 #include "fixes/envvolume.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
-#include "fixes/subtitles.h"
 #include "fixes/worldmap.h"
+#include "fixes/transition.h"
 #include "log.h"
 
 namespace menu::devmenu {
@@ -282,14 +282,14 @@ void Testing() {
     if (ImGui::Checkbox("Pause menu: still picture", &still)) fixes::pausestill::SetEnabled(still);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the world behind the pause menu drawn once and shown as a picture (GPU / CPU near idle); off: drawn every frame");
-    bool sharedBarks = fixes::subtitles::SharedByWorld();
-    if (ImGui::Checkbox("Subtitles: shared lines named by area", &sharedBarks)) fixes::subtitles::SetSharedByWorld(sharedBarks);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: Absalom's / the Hunter's and Thane's / the Mad Smith's shared lines named by the world; off: no name");
     bool possFrame = fixes::possessedframe::Enabled();
     if (ImGui::Checkbox("Inventory: possessed frames in red", &possFrame)) fixes::possessedframe::SetEnabled(possFrame);
     ImGui::SameLine();
     ImGui::TextDisabled("on: possessed weapons' tile frames in the names' red (inventory, sacrifice, merchants); off: gold as legendaries");
+    bool transFix = fixes::transition::Enabled();
+    if (ImGui::Checkbox("Menus: hold the transition call", &transFix)) fixes::transition::SetEnabled(transFix);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: leaving a menu at high FPS can't leave the white wipe stuck on screen (#17); off: as the game");
     bool dustFix = fixes::dust::Enabled();
     if (ImGui::Checkbox("Dust: back to Death when frozen", &dustFix)) fixes::dust::SetEnabled(dustFix);
     ImGui::SameLine();
@@ -345,10 +345,6 @@ void Testing() {
     if (ImGui::Checkbox("Esc / Start after a scene", &endGuard)) fixes::cutsceneskip::SetEndGuard(endGuard);
     ImGui::SameLine();
     ImGui::TextDisabled("on: Esc / Start pressed in any scene and let go after it ended don't open the pause menu");
-    bool controlBack = fixes::cutsceneskip::ControlBack();
-    if (ImGui::Checkbox("Control back after a skip", &controlBack)) fixes::cutsceneskip::SetControlBack(controlBack);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a scripted walk / cinematic idle the skipped scene's script starts late is ended at once");
     bool gearRefresh = fixes::gearscroll::GearRefresh();
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();
@@ -361,10 +357,6 @@ void Testing() {
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
     ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
-    bool focusGear = fixes::gearscroll::FocusWheelGear();
-    if (ImGui::Checkbox("Gear wheel with one focus target", &focusGear)) fixes::gearscroll::SetFocusWheelGear(focusGear);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: in lock-on, a wheel notch that switches no target (only one) switches gear");
     bool tpSlash = fixes::tpslash::Enabled();
     if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
     ImGui::SameLine();

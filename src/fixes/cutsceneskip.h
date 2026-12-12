@@ -35,9 +35,9 @@ unsigned ClickPictures();
 
 // Control back after a skip (cutscenelogic::AfterSkip): until the skipped scene's natural end, a scripted walk /
 // cinematic idle on Death with control on is ended ("Idle - Move"), and control switched off after the skip is given
-// back at that end. On by default; F2 Dev > Testing switches it until it is confirmed in game. Any thread.
-bool ControlBack();
-void SetControlBack(bool on);
+// back at that end. Always on.
+// Test only (dev cutlate=1): skips run no delays and wait for no hold, so a late script step is left after the skip.
+void SetTestLateSkip(bool on);
 
 struct AfterSkipInfo {
     bool watching = false;      // the watch after the last skip still runs

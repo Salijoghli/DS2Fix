@@ -165,6 +165,7 @@ std::atomic<bool> g_paused{false}, g_loading{false}, g_loadActive{false};
 std::atomic<double> g_loadBoost{0};  // loadtimes: a load's frame-paced start runs at this cap (0 = none)
 std::atomic<uint64_t> g_frame{0};
 std::atomic<double> g_testCap{-1.0};  // test probes: gameplay cap override (< 0: none)
+std::atomic<double> g_testSafe{-1.0};  // test probes: loading / paused cap override (< 0: none)
 // 36 call sites register here (fixes and test probes); a full list used to drop the newest listener silently.
 struct TickListener {
     void (*fn)();
@@ -248,6 +249,8 @@ void __fastcall TickDetour(void* game) {
             bool pauseMenu = w && _stricmp(w, "ui_core/pausemenu") == 0;
             cap = pacelogic::PausedCap(cap, g_pauseMenuCap.load(std::memory_order_relaxed), pauseMenu, ::menu::IsOpen());
         }
+        double testSafe = g_testSafe.load(std::memory_order_relaxed);
+        if (s != State::Gameplay && testSafe >= 0) cap = testSafe;
         Pace(cap);
     }
     diag::perf::CpuScope scope(diag::perf::kGameTick);
@@ -273,6 +276,10 @@ double GameplayCap() { return g_maxFps; }
 void SetTestGameplayCap(double fps) {
     g_testCap = fps;
     logger::Info("FrameLimiter: test gameplay cap {}", fps < 0 ? std::string("back to the setting") : fps > 0 ? std::format("{:g} fps", fps) : std::string("off"));
+}
+void SetTestSafeCap(double fps) {
+    g_testSafe = fps;
+    logger::Info("FrameLimiter: test loading / paused cap {}", fps < 0 ? std::string("back to the shipped caps") : fps > 0 ? std::format("{:g} fps", fps) : std::string("off"));
 }
 bool Loading() { return g_loading; }
 void SetLoadActive(bool on) { g_loadActive.store(on, std::memory_order_relaxed); }

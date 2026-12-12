@@ -49,6 +49,8 @@
 #include "fixes/cutsceneskip.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
+#include "fixes/gearscroll.h"
+#include "fixes/gun.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
@@ -60,6 +62,7 @@
 #include "fixes/resolution.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
+#include "fixes/transition.h"
 #include "gfx.h"
 #include "log.h"
 #include "memory.h"
@@ -1002,6 +1005,16 @@ void Execute(void* movie, const std::string& raw) {
         }
         return Note(possessedframe::SetDevFrameCt(v, n));
     }
+    if (cmd == "transfix") {  // the F2 Testing switch "Menus: hold the transition call" (comparisons)
+        transition::SetEnabled(arg != "0");
+        auto c = transition::Stats();
+        return Note(std::format("transfix {} (calls {}, missing {}, held {}, stuck {})", transition::Enabled() ? "on" : "off",
+                                c.calls, c.missing, c.held, c.stuck));
+    }
+    if (cmd == "safecap") {  // test only: loading / paused cap override (fps, 0 = none, -1 = the shipped caps)
+        framelimiter::SetTestSafeCap(std::atof(arg.c_str()));
+        return Note("safecap " + arg);
+    }
     if (cmd == "polejump") {  // polejump=<A><B>: the F2 Testing switches "Pole jump: ..." (e.g. 11, 10, 01, 00)
         if (arg.size() != 2) return Fail("polejump " + arg + ": needs two digits <stick away + Jump><Jump alone>");
         polejump::SetBlockEnabled(arg[0] != '0');
@@ -1014,6 +1027,23 @@ void Execute(void* movie, const std::string& raw) {
         animwindow::SetEnabled(arg != "0");
         return Note(std::format("animwindow {} (stepped over {}, taken {})", animwindow::Enabled() ? "on" : "off",
                                 animwindow::Crossed(), animwindow::Applied()));
+    }
+    if (cmd == "sw") {  // test only: sw=<name>=<0|1>, F2 Testing switches without a command of their own
+        size_t eq = arg.find('=');
+        std::string name = Lower(Trim(arg.substr(0, eq)));
+        bool on = eq == std::string::npos || Trim(arg.substr(eq + 1)) != "0";
+        if (name == "enemywins") gearscroll::SetEnemyWins(on);
+        else if (name == "aimscale") gun::SetAimTargetScaleFix(on);
+        else return Fail("sw " + arg + ": enemywins or aimscale");
+        return Note(std::format("sw {} {}", name, on ? "on" : "off"));
+    }
+    if (cmd == "cutlate") {  // test only: skips without the delay run / hold (the late scripted walk comes back)
+        cutsceneskip::SetTestLateSkip(arg != "0");
+        return Note("cutlate " + arg);
+    }
+    if (cmd == "selgear") {  // test only: selgear=<radial slot 0-3> with the game's own setter
+        return gearscroll::TestSelectGear(std::atoi(arg.c_str())) ? Note("selgear " + arg)
+                                                                   : Fail("selgear " + arg + ": refused");
     }
     if (cmd == "envvolume") {  // the F2 Testing switch "Shadows: ambient volume around the camera" (comparisons)
         envvolume::SetEnabled(arg != "0");

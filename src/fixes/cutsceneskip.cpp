@@ -70,17 +70,17 @@
 //      (that wait ran out, or in the game alone a walk slower than the scene), the walk module's arrival output is
 //      fired right before the finish runs, through the game's own fireOutput, so the script runs in the game's order
 //      (arrival chain, then the finish's "ambient"). A walk scene whose walk module wasn't found isn't skipped.
-//   6. Control back after a skip (cutscenelogic::AfterSkip; F2 Dev > Testing "Control back after a skip" until
-//      confirmed). The table in 4 comes from worlds.bin; a step it misses can still land after the skip and undo the
-//      scene's own end: v0.6.0, Z4_LD_08 Intro_Cine (the Samael boss intro, 12 s): its start turns control off, and
-//      control-off's InputDisabled output starts a 5 s Delay -> Death "Special - Walk Forward"; the scene's VisScript
-//      event EndWalk at 12.0 s puts him back in "Idle - Move". Skipped at 3.3 s (the table said 3.0), EndWalk fired in
-//      the fast-forward, the finish gave control back, and 1.7 s later the walk started with nothing left to stop it:
-//      Death stuck in a slow scripted walk. The table now covers those outputs, the skip runs that 5 s delay before the
-//      scene's EndWalk (4), and as a safety net, from the skip until the scene's natural end + 1 s, with no other
-//      scene playing: Death in a move state only scripts set and that holds him (the walk, the cinematic idles) while
-//      the player has control is put in "Idle - Move" with Character::stateByName, the call the scripts' setcharactermovestate makes and the state
-//      they end those with; control switched off after the skip and still off at the natural end is switched back on
+//   6. Control back after a skip (cutscenelogic::AfterSkip; always on). The table in 4 comes from worlds.bin; a step it
+//      misses can still land after the skip and undo the scene's own end: v0.6.0, Z4_LD_08 Intro_Cine (the Samael boss
+//      intro, 12 s): its start turns control off, and control-off's InputDisabled output starts a 5 s Delay -> Death
+//      "Special - Walk Forward"; the scene's VisScript event EndWalk at 12.0 s puts him back in "Idle - Move". Skipped
+//      at 3.3 s (the table said 3.0), EndWalk fired in the fast-forward, the finish gave control back, and 1.7 s later
+//      the walk started with nothing left to stop it: Death stuck in a slow scripted walk. The table now covers those
+//      outputs, the skip runs that 5 s delay before the scene's EndWalk (4), and as a safety net, from the skip until
+//      the scene's natural end + 1 s, with no other scene playing: Death in a move state only scripts set and that
+//      holds him (the walk, the cinematic idles) while the player has control is put in "Idle - Move" with
+//      Character::stateByName, the call the scripts' setcharactermovestate makes and the state they end those with;
+//      control switched off after the skip and still off at the natural end is switched back on
 //      (Game.setEnableCharacterControl). Logged "CutsceneSkip: control given back after the skip ...".
 // Each skip is logged ("CutsceneSkip: skipped <scene> ...") with what the module was told.
 //
@@ -238,7 +238,8 @@ const void* g_timerVt = nullptr;      // the delegate timer's vtable
 DelayFire_t g_delayFire = nullptr;    // DelayModule's timer callback
 bool g_delaysOn = false;              // all found and hooked: a skip runs the script's delays on, so no hold
 
-bool DelaysNow() { return g_delaysOn; }
+std::atomic<bool> g_testLate{false};  // test only (dev cutlate=1): no delay run, no hold, as before the hold table
+bool DelaysNow() { return g_delaysOn && !g_testLate.load(); }
 void* g_ffInst = nullptr;             // a skip asked for: fast-forwarded at its manager's next update
 const char* g_ffReason = nullptr;
 int g_ffWait = 0;                     // updates it waited for that
@@ -512,7 +513,6 @@ constexpr int kGameControl = 0x1E0;     // game object: 1 = the player controls 
 StateByName_t g_stateByName = nullptr;
 SetControl_t g_setControl = nullptr;
 void** g_gameObject = nullptr;            // the global that holds the game object
-std::atomic<bool> g_controlBackOn{true};  // F2 Dev > Testing switch (until confirmed in game)
 cutscenelogic::AfterSkip g_after;
 char g_afterScene[96] = "";
 float g_ffTime = 0, g_ffLength = 0;  // scene time and length at the last fast-forward
@@ -1052,7 +1052,7 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
                              left.shown ? "shown" : "", left.confirmed ? (left.shown ? ", confirmed" : "confirmed") : "");
             }
             float table = cutscenelogic::SkipFrom(g_curName);
-            g_curSkipFrom = cutscenelogic::HoldUntil(DelaysNow(), table);
+            g_curSkipFrom = g_testLate.load() ? 0.0f : cutscenelogic::HoldUntil(DelaysNow(), table);
             g_curNoSkip = !cutscenelogic::SkipPossible(g_curSkipFrom, s.length);
             const char* name = g_curName[0] ? g_curName : "(unnamed)";
             if (!g_enabled)
@@ -1408,7 +1408,7 @@ bool SetControl() {
 // Game thread, every frame: the watch after a skip (cutscenelogic::AfterSkip).
 void ControlBackTick() {
     if (!g_after.active) return;
-    if (!g_controlBackOn || framelimiter::Loading()) {
+    if (framelimiter::Loading()) {
         g_after.active = false;
         g_afterWatching = false;
         return;
@@ -1469,7 +1469,7 @@ void __fastcall StopDetour(uint8_t* inst) {
         if (inst == g_rescued) {  // a stuck scene finished at its end: nothing of it is left to run
             g_rescued = nullptr;
             g_rescueStop = g_lastStop;
-        } else if (g_controlBackOn) {  // until the scene's natural end nothing of its script may hold Death
+        } else {  // until the scene's natural end nothing of its script may hold Death
             g_after.Start(g_lastStop, g_ffLength, g_ffTime);
             g_afterStop = g_lastStop;
             strncpy_s(g_afterScene, name[0] ? name : "scene", _TRUNCATE);
@@ -1774,13 +1774,13 @@ unsigned EndGuardKept() { return g_endKept.load(); }
 
 unsigned ClickPictures() { return g_clickPictures.load(); }
 
-bool ControlBack() { return g_controlBackOn.load(); }
 
 
-void SetControlBack(bool on) {
-    if (g_controlBackOn.exchange(on) != on)
-        logger::Info("CutsceneSkip: control back after a skip {} (F2 Dev > Testing)", on ? "on" : "off");
+void SetTestLateSkip(bool on) {
+    g_testLate = on;
+    logger::Info("CutsceneSkip: test: skips {}", on ? "without the delay run or hold (late script steps left)" : "as shipped");
 }
+
 
 AfterSkipInfo AfterSkipNow() {
     AfterSkipInfo a;
