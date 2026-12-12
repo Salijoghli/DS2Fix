@@ -259,10 +259,6 @@ void Testing() {
     if (ImGui::Checkbox("Captions: log sound event names", &captionLog)) fixes::captions::SetLogEvents(captionLog);
     ImGui::SameLine();
     ImGui::TextDisabled("every sound event name once in DS2Fix.log (Captions: event ...), to add captions (captionlogic.h)");
-    bool possFrame = fixes::possessedframe::Enabled();
-    if (ImGui::Checkbox("Inventory: possessed frames in red", &possFrame)) fixes::possessedframe::SetEnabled(possFrame);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: possessed weapons' tile frames in the names' red (inventory, sacrifice, merchants); off: gold as legendaries");
     bool transFix = fixes::transition::Enabled();
     if (ImGui::Checkbox("Menus: hold the transition call", &transFix)) fixes::transition::SetEnabled(transFix);
     ImGui::SameLine();
@@ -281,14 +277,6 @@ void Testing() {
     ImGui::SameLine();
     ImGui::TextDisabled("on: a move's transition timed to a few frames of its animation is still taken when one long "
                         "frame steps over it (Death Grip hook swings at low FPS); off: the game's once-per-frame check");
-    bool poleBlock = fixes::polejump::BlockEnabled();
-    if (ImGui::Checkbox("Pole jump: stick away + Jump jumps", &poleBlock)) fixes::polejump::SetBlockEnabled(poleBlock);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: on a pole, stick away from it + Jump jumps off anywhere (no climb); off: the game's (climbs)");
-    bool poleFeed = fixes::polejump::FeedEnabled();
-    if (ImGui::Checkbox("Pole jump: Jump alone jumps off", &poleFeed)) fixes::polejump::SetFeedEnabled(poleFeed);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: on a pole, Jump with the stick at rest jumps off backwards; off: the game's (nothing)");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();
@@ -334,10 +322,6 @@ void Testing() {
     if (ImGui::Checkbox("Ball: Abyssal Forge stuck balls", &forgeBall)) fixes::rolleyball::SetAbyssalForgeFix(forgeBall);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a DLC ball that won't move while Death tries at it (90 s) or fell out goes back to its spot");
-    bool dollRoom = fixes::dollrotate::Headroom();
-    if (ImGui::Checkbox("Inventory: room above Death's head", &dollRoom)) fixes::dollrotate::SetHeadroom(dollRoom);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the inventory picture shows the tips of his horns (camera a little back); off: the game's framing");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.

@@ -17,8 +17,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   5 s (the high-FPS white overlay after leaving a menu). F2 Testing switch "Menus: hold the transition call", off.
 - **Possessed weapons' frames in red**: in the inventory grid (and its overview of equipped items), the possessed
   weapon's sacrifice list and the merchant lists, a possessed weapon's tile frame (and its equipped border) is now
-  the same red as its name (no pink), instead of the game's pale frame. F2 Testing switch "Inventory: possessed frames in
-  red", on.
+  the same red as its name (no pink), instead of the game's pale frame.
 - **Game version notice**: on a game version DS2Fix isn't made for (such as Steam's publicbeta branch), Mod Settings >
   General starts with a **Game version** row that says which features are off and how to get the right version back
   (Steam: Properties > Betas > None, or Verify integrity of game files); the title / pause menu shows it once per
@@ -87,6 +86,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   follow the prompts the game itself shows; the name editor's button bar does the same.
 
 ### Changes
+- **No more F2 Testing switches** for possessed frames in red, the room above Death's head in the inventory picture
+  and both pole jump helps (stick away + Jump, Jump alone): always on.
 - **New Game Plus again** is confirmed in play and no longer has an F2 Testing switch.
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.
