@@ -243,6 +243,7 @@ add_library(DS2Fix SHARED
     src/itemtexttest.cpp
     src/soundtest.cpp
     src/idletest.cpp
+    src/splitsteptest.cpp
     src/cputest.cpp
     src/loadfaulttest.cpp
     src/stilltest.cpp

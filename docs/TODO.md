@@ -353,7 +353,9 @@ Released in v0.6.0, F2 test switches still in:
   climb), 0 move checks. Next run: let go of the wall first (Jump with the stick back / Down to the floor).
 - [ ] **Middle-click split stops first** (footsteps loop). F2: "Middle-click split: stop first" (dev `sw=splitstill=`).
   2026-12-12: on, W held, the split came ~50 ms after the click ("used after the move stick was held at rest"), off at
-  once; the loop itself not measured (the captions event log names each event once): needs a repeat count (idletest). The gear wheel with
+  once; the loop itself not measured (the captions event log names each event once): needs a repeat count (idletest).
+  Probe `DS2Fix_splitsteptest` (tries=5, delay=12; recipe: devtest god=1, gear=soulsplitter,
+  goto=Z1_OS_03/12956,-4499,13042) built; first run 2026-12-12 cut short before the first try (NG+ intro + travel), no numbers yet. The gear wheel with
   one lock-on target is always on (2026-12-12 at Samael: on stepped the gear, off left the wheel to the game).
 
 Accessibility (picture), work/acc-visual:

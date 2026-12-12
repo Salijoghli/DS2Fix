@@ -63,6 +63,7 @@
 #include "dxvktest.h"
 #include "soundtest.h"
 #include "idletest.h"
+#include "splitsteptest.h"
 #include "cputest.h"
 #include "loadfaulttest.h"
 #include "backuptest.h"
@@ -311,6 +312,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     itemtexttest::Install(g_dir);  // item panel / skill description text check; nothing without the flag file
     soundtest::Install(g_dir);  // roll sound check; nothing without the flag file
     idletest::Install(g_dir);   // idle footstep check; nothing without the flag file
+    splitsteptest::Install(g_dir);  // middle-click split footstep check; nothing without the flag file
     stilltest::Install(g_dir);  // pause menu still picture check; nothing without the flag file
     cputest::Install(g_dir);    // CPU per thread and the limiter wait; nothing without the flag file
     loadfaulttest::Install(g_dir);  // page faults of the first frames after a load; nothing without the flag file
