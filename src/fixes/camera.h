@@ -97,9 +97,9 @@ bool JumpHoldEnabled();
 // Horse probe only: riding Despair the aim camera is the game's own (no DS2Fix distance / side / height / aim higher).
 bool HorseGameAimOn();
 void SetHorseGameAim(bool on);
-// F2 Dev > Testing switches (session only, all on by default; each goes once its fix is confirmed in game): the
-// on-foot camera rides along with a moving lift; a jump on a moving lift gets no jump camera hold; rail cameras
-// (elevator rides) get no height / side offset. Any thread.
+// The on-foot camera rides along with a moving lift and a jump on a moving lift gets no jump camera hold (always on;
+// the dev toolkit's sw=liftride / sw=liftjump turn them off for comparisons). F2 Dev > Testing switch (session only,
+// on by default): rail cameras (elevator rides) get no height / side offset. Any thread.
 bool LiftRide();
 void SetLiftRide(bool on);
 bool LiftJumpGame();
