@@ -770,6 +770,17 @@ got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripwall/L<n>`.
 - The input latch (seventh pass) doesn't matter here: hangs with it off 2 of 12, on 2 of 9 grabs (launch 1); the
   presses were ordinary (80-150 ms) and the release needs no press at all.
 
+## Jump camera hold and Teleport Slash (reported in play, 2026-12-13)
+
+- Teleport Slash's dash ("Wrath - Teleport Slash - Dash Strike1/2/3", flags 0x3846: AirAttack, grounded flag set)
+  puts Death at the target in one camera update. The hold took it as an air attack take-off and kept the pre-dash
+  height: at a target 69 units higher (Z1_OS_RN01A 21318,156,13108) the held camera sat 53 below the game's for
+  0.25 s, then the lift rule (ground touched above the take-off height) stepped it up 55 units in one frame; in the
+  user's session the release after it took 10.6 s and started 82 units / 22.5 deg off the game's camera.
+  `jumpcam::IsTeleportName` ("teleport" in the move state name) now never starts a hold (like a roll). Retest: 4
+  casts with the hold on, 0 holds, rendered = game camera. The skill only fires on the ground (12 casts with Death
+  put 55-90 units up never fired), so a teleport inside a running hold isn't handled.
+
 ## How the lift, horse aim and arena fixes work (reported in play, 2026-12-02)
 
 - **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
