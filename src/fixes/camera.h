@@ -106,6 +106,10 @@ bool LiftJumpGame();
 void SetLiftJumpGame(bool on);
 bool RailNoOffset();
 void SetRailNoOffset(bool on);
+// F2 Dev > Testing switch "Soul Splitter: keep the camera" (session only, off by default; dev sw=splitcam): a split /
+// rejoin's new camera state keeps the old distance and view (splitcamlogic.h). Any thread.
+bool SplitKeep();
+void SetSplitKeep(bool on);
 // Test only (dev toolkit camoff): the height / side offset applied to the view now, and whether the active camera state
 // is a rail camera (TrackCameraState). Read from another thread: a snapshot, good enough for a log line.
 void TestOffsetNow(float& height, float& side, bool& rail);

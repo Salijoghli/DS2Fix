@@ -292,6 +292,10 @@ void Testing() {
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
     ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
+    bool splitCam = fixes::camera::SplitKeep();
+    if (ImGui::Checkbox("Soul Splitter: keep the camera", &splitCam)) fixes::camera::SetSplitKeep(splitCam);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: a split / rejoin keeps the camera's distance and view; off: the game moves it (often closer)");
     bool tpSlash = fixes::tpslash::Enabled();
     if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
     ImGui::SameLine();

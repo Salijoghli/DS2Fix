@@ -373,6 +373,15 @@ inline constexpr PatchSpec kCamAerialUpdate{
     "camera.aerialUpdate", "48 8B 07 F3 0F 10 8D C8 01 00 00 48 8B CF FF 90 08 01 00 00 4C 8D 85 C8 01 00 00", 0,
     0x17A53E, 0};
 
+// StateCamera update (0x14028B934; rdi = camera): the active state (+0x180) runs through the CameraState base update
+// 0x14014D238 (state, camera matrix +0xA0, dt), which blends the camera matrix toward the state's pose while the
+// state's transition timer (+0x6C, from +0x68) runs (0x14014D784). kCamStateCameraUpdated: right after that call
+// (`lea rbx, [rdi+0xE0]`, before the matrix is copied to +0xE0 for shake and the view); rsi = camera + 0xA0. Mid hook.
+inline constexpr PatchSpec kCamStateCameraUpdated{
+    "camera.stateCameraUpdated",
+    "48 8D B7 A0 00 00 00 0F 28 D6 48 8B D6 48 8B 8F 80 01 00 00 E8 ?? ?? ?? ?? 48 8D 9F E0 00 00 00", 0x19, 0x28B9FC,
+    0};
+
 // Ground contacts of a character (moving platforms). The character physics component's contact loop (0x1407359A0;
 // r14 = component, its character at +0x130; rbx = the current entry of its contact list; r13 = a direction) hands
 // each contact to the game's filter (0x14073559C) and contact handler (0x140735A9C). A contact: normal at +0x10, its
@@ -2279,7 +2288,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kAttachObjectCamClassRef, kAnimCamClassRef, kWorldGetNear,
                                  kCamPlatformMaxDist, kCamPlatformMinDist, kCamWallClimbMaxDist, kCamWallClimbMinDist,
                                  kCamAimBlend, kCamAimUpdate, kCamAimHeight, kCamShakeAdd, kCamWorldMatrix, kCamNpcUpdate,
-                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamGroundContact,
+                                 kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamStateCameraUpdated, kCamGroundContact,
                                  kBarsDrawCinematic, kBarsDrawFocus,
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
