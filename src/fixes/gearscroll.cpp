@@ -236,7 +236,7 @@ long g_lastWheel = 0;            // game thread
 bool g_focus = false, g_focusLogged = false;  // game thread: focus camera active, logged for this focus session
 // Split from standing (F2 Dev > Testing "Middle-click split: stop first").
 constexpr int kStillReads = 3;
-std::atomic<bool> g_splitStill{true};
+std::atomic<bool> g_splitStill{false};  // off until the user checks it
 bool g_splitPending = false;  // game thread: a split waits for the zero move stick reads
 double g_splitT = 0;
 // Gear wheel with a single focus target (F2 Dev > Testing).

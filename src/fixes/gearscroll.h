@@ -7,7 +7,7 @@ void Reload();  // re-read settings (menu)
 void InstallInputFilters();
 // Gear wheel with one focus target (always on): during focus (lock-on) a wheel notch that switched no target (only one
 // in reach) switches gear.
-// Middle-click split: stop first (F2 Dev > Testing, on by default): the keyboard move stick reads zero for a few
+// Middle-click split: stop first (F2 Dev > Testing, off by default until checked): the keyboard move stick reads zero for a few
 // frames before DS2Fix's middle click uses Soul Splitter; off = it is used at once.
 bool SplitStill();
 void SetSplitStill(bool on);
