@@ -1102,11 +1102,12 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "jumphold") camera::SetJumpHold(on);
         else if (name == "doorway") envvolume::SetDoorEnabled(on);
         else if (name == "cubeless") envvolume::SetCubelessEnabled(on);
+        else if (name == "volfull") envvolume::SetFullBoxEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
                          "dust, liftride, liftjump, railoffset, tpslash, endguard, videokeys, cutvanilla, sacwarn, possframe, headroom, "
-                         "jumphold, doorway, cubeless, portalclip or occluders");
+                         "jumphold, doorway, cubeless, volfull, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down

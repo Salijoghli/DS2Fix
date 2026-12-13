@@ -266,6 +266,11 @@ void Testing() {
     ImGui::SameLine();
     ImGui::TextDisabled("on: an interior seen through its doorway (or the outside from inside) doesn't switch the whole view's "
                         "lighting as the camera turns; off: the game's");
+    bool volFull = fixes::envvolume::FullBoxEnabled();
+    if (ImGui::Checkbox("Shadows: ambient volume by its whole box", &volFull)) fixes::envvolume::SetFullBoxEnabled(volFull);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: the camera anywhere inside an area's ambient volume keeps its shade steady (Vulgrim); off: only "
+                        "its inner half");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();

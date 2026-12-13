@@ -10,6 +10,11 @@ bool Enabled();
 void SetEnabled(bool on);
 // Ambient draws changed so far (checks).
 unsigned Applied();
+// "Inside" by the volume's whole box (c103 +- c115: c115 is the half extent), not only its inner half (Vulgrim's ground,
+// in the outer half of the crag's volume B: the game's marking misses there switched the shade as the camera moved).
+// F2 Testing switch until confirmed (on by default; not saved).
+bool FullBoxEnabled();
+void SetFullBoxEnabled(bool on);
 // An ambient volume whose cube maps are missing (a 2D stand-in on stages 3 / 4) draws black over the volumes drawn
 // before it; their order changes with the camera's yaw (a cave wall at Z2_OS_08_06 going black past one angle). Both
 // of its draws are left out. F2 Testing switch until confirmed (on by default; not saved).
@@ -22,7 +27,7 @@ void Install();
 bool DoorEnabled();  // F2 Testing switch until confirmed (on by default; not saved)
 void SetDoorEnabled(bool on);
 unsigned DoorSkipped();  // zones behind a doorway left out so far (checks)
-// The ambient volumes drawn since the last call with the camera inside (centre, full size), with the fix on or off, and
+// The ambient volumes drawn since the last call with the camera inside (centre, c115), with the fix on or off, and
 // how many of their draws the fix changed. Render thread (the darkening detector, at Present).
 constexpr int kMaxFrameBoxes = 6;
 struct Box {

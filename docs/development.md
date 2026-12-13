@@ -4521,6 +4521,43 @@ Measured (dev `envlog`, `visin`, `objin`, `sw=occluders`, `drawdiff`, data build
   luma at every yaw, lava_cave within its own lava flicker (on vs on up to 5.6). The visibility diagnostics (visin /
   objin / sw=occluders / envlog visuals / drawdiff) are installed only in test sessions.
 
+### Shade switching at Vulgrim: c115 is the half extent (2026-12-13, work/vulshadow)
+The player's report (Z1_OS_01/19079,54,12904, camera 19187,-108,12990 yaw 124 pitch -5, doorway switch on): "shadows
+switching" while moving near Vulgrim / the Weeping Crag dungeon entrance, the darkening second. Data
+build/session/vulshadow-2026-12-13 (launches A, A2 with the local game MCP build for `track` / `framecap`; B, C, D with
+this branch). Pre-NG+ save, FOV x1.7, 60 FPS.
+- **Half size, settled.** The volume ambient shader (f8147a790d272e56) takes p = ProbeTrans * world (c0..c3: identity
+  rotation and scale, translation -c103) and alpha = prod(1 - saturate((|p| - c115 (1 - w)) / (c115 w))), w = c115.w
+  (0.1): the ambient fades out at |p| = c115, so c115 is the HALF extent. The engine's bounds for these lights (type 13,
+  0x1408C0A24) are centre +- 0.5 * size(+0x190), the cave note's c103 +- c115. The box mesh is 8 vertices per volume in
+  its own vertex buffer, World = pure translation. envvolumelogic::CameraInside tested c103 +- c115 / 2: the inner half.
+- At the report camera only one volume is drawn, V1 (25315,2885,13132, c115 10000x10000x4000, Z1_OS_01's): the camera
+  is inside it by the whole box, not by the inner half, so the fix never engaged there. The crag's B (16733,-771,13645,
+  3500x5000x2500) reaches x 20233; near the region border (camera ~18870,560, place handover: goto=Z1_OS_01/
+  19057,561,13016) the drawn set hands over from {V1} to {V1, B} to {B} (and A, the small 17211 / 15487 boxes) within
+  a few frames as the camera moves. The far plane is ~30000 (z = 1.000667 w - 20), so no clipping.
+- Turning at the report camera (360 deg at pitch -5, pitch -25..15, doorway on / off): no step, zone type 1 and mask 0x2
+  throughout, sun shadow flag 1 every frame (track), no zone or doorway involvement. The camera itself at the
+  handover: A2's strafe went 84 -> 48 in one frame with the camera moved 5 units, no turn (`Darkening:` line,
+  camera inside none by the inner-half test).
+- Same view, switch toggled in place (C, handover spot, 3 pitches x 4 yaws, on / off / on): on and on identical, off
+  differs at 9 of 12 views by 4-20 % (shade: off 34.9-38.2 vs on 35.4-42.7, both ways: the parts the game's marking
+  misses keep the volume drawn before), q0 picture: the shaded ground under the rock lit in on, dark in off. A stop-and-go
+  strafe through the handover: off 3-12 % darker at every stop.
+- Sweeps (D, camsweep): handover off: one whole-picture switch (x0.84, held) at sweep yaw 230; on: none. Report spot and
+  crag_inB: no switch either way. W/A/S/D walks at the handover: no flagged step either way, on 19 % brighter
+  throughout. Fix: `CameraInside` tests the whole box (c103 +- c115; `halfPerSize` kHalfIsSize, kHalfOfSize = the old
+  test). F2 Testing "Shadows: ambient volume by its whole box", dev `sw=volfull=0|1`, on by default. Clean spots (B, 4
+  yaws, on / off / on): crag_inB, courtyard, runedoor, tree, cave_cull and the report view: off within the on-vs-on
+  spread (at most 0.6 luma); lava_cave: the lava flickers (on vs on up to 3.1 luma, one off shot 71 vs 56 at the first
+  yaw), its shaded half within 0.5 in all 12 shots. The lava_cave darkening the cave_cull work saw with a c115 test (65
+  -> 58) did not come back here (that test was a different build and view). Also found: launch A crashed (access
+  violation in dinput8, no dump: the local game MCP build) in the dev envlog frame-list diagnostic (shadows.cpp
+  OnFrameListItem reads item - 0xA0 to check for a mesh visual; some items end there). The reads are guarded now;
+  diagnostics only, test sessions with envlog on. Open: the player's look in game (whether the switching is gone); the
+  handover from V1 to B itself is the game's (two areas' volumes with different ambient): with the switch on both are
+  drawn whole, the remaining change at the region border is the content's.
+
 ## Research: FPS drop at the Lord of Bones throne climb
 
 A single Reddit comment: on the DirectX 12 `closed` beta branch (the "Gen9" build, put on PC only in that branch in
