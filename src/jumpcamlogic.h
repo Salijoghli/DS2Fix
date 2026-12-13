@@ -6,8 +6,8 @@
 // Take-off: the first update in which Death is in an air move state: InAir / AirAttack flag, a launch (IsLaunchName)
 // or a slam on its way down. The platform camera's grounded flag alone is not one (it reads clear during rolls and on
 // stairs and slopes, where the game's own camera must follow Death), and a roll / dodge (IsEvadeName) never starts a
-// hold. The take-off height is Death's height on the last update that was not a take-off. The camera is held from
-// that update on ("tentative"); the take-off is then
+// hold, nor does a teleport attack (IsTeleportName). The take-off height is Death's height on the last update that
+// was not a take-off. The camera is held from that update on ("tentative"); the take-off is then
 //  - a jump or an attack when an AirAttack move state shows up or Death rises kRise above his take-off height: held
 //    until he lands;
 //  - a fall (walked off a ledge, down stairs, knocked off) when he drops kDrop below it first: released, the game's
@@ -53,6 +53,7 @@ struct Frame {
     bool slam = false;      // move state of a slam (IsSlamName)
     bool launch = false;    // move state of a ground-to-air attack (IsLaunchName)
     bool evade = false;     // move state of a roll / dodge on the ground (IsEvadeName)
+    bool teleport = false;  // move state of a teleport attack (IsTeleportName): never a take-off
     bool traversal = false; // traversal move state (IsTraversalName) or not a CharacterMoveState
     bool groundName = false; // ground move state by name (IsGroundName)
     uintptr_t move = 0;     // the move state's desc (identity only)
@@ -103,7 +104,10 @@ struct Tracker {
         bool attack = f.airAttack || freeze;
         switch (phase) {
             case Phase::Ground:
-                if (!(airState || slam) || (f.evade && !attack)) {  // grounded flag alone, or a roll: no take-off
+                // Grounded flag alone, a roll, or a teleport attack (Teleport Slash puts Death at its target in one
+                // update (seen 55-75 units higher), flagged AirAttack while grounded: held from the old height,
+                // the view looked up from below him and then stepped up): no take-off.
+                if (!(airState || slam) || (f.evade && !attack) || f.teleport) {
                     groundFocus = f.focus;
                     haveGround = true;
                     break;
@@ -344,6 +348,10 @@ inline bool IsGroundName(const char* s) {
         if (NameHas(s, w)) return true;
     return false;
 }
+
+// Whether a move state is a teleport attack ("Wrath - Teleport Slash - Dash Strike1 / 2 / 3"): Death is put at the
+// target, on the ground, at its height; the game's camera follows that like a step, not like a jump.
+inline bool IsTeleportName(const char* s) { return s && NameHas(s, "teleport"); }
 
 // Whether a move state is a roll / dodge on the ground ("Evade - Dash", "Dark - Dash Forward", "Gun2H - Dash Left"):
 // never a take-off. Air dodges ("Evade - Switch - Air") are not.

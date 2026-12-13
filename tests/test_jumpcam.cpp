@@ -605,3 +605,28 @@ TEST_CASE("jump camera: a slam from a fall starts a hold and holds it") {
     k.Step(Air(300, 0.4, kSlamFall, false, false));
     CHECK(k.Drop(300) == 0.0f);
 }
+
+TEST_CASE("jump camera: Teleport Slash's dash is no take-off") {
+    // Seen in game: "Wrath - Teleport Slash - Dash Strike2", flags InAir off / AirAttack on, grounded, Death +69 in
+    // one update; the hold kept the old height (view from 53 below) and then stepped up 55 in one frame.
+    CHECK(IsTeleportName("+0x18 Wrath - Teleport Slash - Dash Strike3"));
+    CHECK_FALSE(IsTeleportName("+0x18 Evade - Dash"));
+    CHECK_FALSE(IsTeleportName(nullptr));
+    Tracker k;
+    k.Step(Ground(100, 0.0));
+    Frame dash = Ground(169, 0.02, 30);
+    dash.airAttack = true;
+    dash.teleport = true;
+    k.Step(dash);
+    CHECK(k.phase == Phase::Ground);
+    CHECK_FALSE(k.Holding());
+    dash.now = 0.5;
+    k.Step(dash);
+    CHECK_FALSE(k.Holding());
+    k.Step(Ground(160, 1.6, kIdleMove));
+    CHECK(k.holds == 0u);
+    // A jump afterwards takes off from the new height.
+    k.Step(Air(162, 2.0, kJump));
+    CHECK(k.Holding());
+    CHECK(k.focus0 == 160.0f);
+}

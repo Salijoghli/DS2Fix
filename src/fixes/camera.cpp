@@ -1444,7 +1444,8 @@ uint64_t g_trackFrame = 0;     // framelimiter frame of its last update
 uintptr_t g_moveVt = 0;        // vtable of the last move state checked ...
 bool g_moveIsChar = false;     // ... it is a CharacterMoveState (has a CharMoveStateDesc)
 constexpr int kNameCache = 32;
-constexpr uint8_t kNameJump = 1, kNameSlam = 2, kNameLaunch = 4, kNameEvade = 8, kNameTraversal = 16, kNameGround = 32;
+constexpr uint8_t kNameJump = 1, kNameSlam = 2, kNameLaunch = 4, kNameEvade = 8, kNameTraversal = 16, kNameGround = 32,
+                  kNameTeleport = 64;
 uintptr_t g_nameDesc[kNameCache] = {};  // move state descs whose name was checked ...
 uint8_t g_nameKind[kNameCache] = {};    // ... kName* bits (jumpcamlogic.h IsJumpName, IsSlamName, ...)
 int g_nameNext = 0;
@@ -1548,7 +1549,8 @@ uint8_t NameKind(uintptr_t ms, uintptr_t desc) {
     MoveName(ms, desc, name, sizeof name);
     uint8_t kind = (jumpcam::IsJumpName(name) ? kNameJump : 0) | (jumpcam::IsSlamName(name) ? kNameSlam : 0) |
                    (jumpcam::IsLaunchName(name) ? kNameLaunch : 0) | (jumpcam::IsEvadeName(name) ? kNameEvade : 0) |
-                   (jumpcam::IsTraversalName(name) ? kNameTraversal : 0) | (jumpcam::IsGroundName(name) ? kNameGround : 0);
+                   (jumpcam::IsTraversalName(name) ? kNameTraversal : 0) | (jumpcam::IsGroundName(name) ? kNameGround : 0) |
+                   (jumpcam::IsTeleportName(name) ? kNameTeleport : 0);
     g_nameDesc[g_nameNext] = desc;
     g_nameKind[g_nameNext] = kind;
     g_nameNext = (g_nameNext + 1) % kNameCache;
@@ -1626,6 +1628,7 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
     f.evade = (kind & kNameEvade) != 0;
     f.traversal = !desc || (kind & kNameTraversal) != 0;
     f.groundName = (kind & kNameGround) != 0;
+    f.teleport = (kind & kNameTeleport) != 0;
     unsigned holdsBefore = g_tracker.holds;
     bool on = g_jumpHold.load(std::memory_order_relaxed);
     if (on != g_holdLogOn) {  // the probe switch, as the hold log sees it
