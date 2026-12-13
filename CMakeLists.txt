@@ -143,6 +143,7 @@ add_library(DS2Fix SHARED
     src/fixes/gearscroll.cpp
     src/fixes/keybinds.cpp
     src/fixes/shadows.cpp
+    src/fixes/drawdiff.cpp
     src/fixes/lightfade.cpp
     src/fixes/actorlight.cpp
     src/fixes/tpslash.cpp

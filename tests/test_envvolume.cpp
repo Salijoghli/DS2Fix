@@ -69,3 +69,26 @@ TEST_CASE("envvolume: a zone of another type seen through a doorway is left out"
     CHECK_FALSE(SkipDoorwayZone(0, 1));   // a room without the sun behind a dungeon doorway: as before
     CHECK_FALSE(SkipDoorwayZone(1, 0));
 }
+
+TEST_CASE("envvolume: a volume without cube maps (cave Z2_OS_08_06) is left out, both draws") {
+    // The cave volume and the camera at the black-out (2026-12-13 frame capture).
+    const float centre[4] = {29425.0f, -13498.2f, -2405.1f, 1.0f}, size[4] = {2500.0f, 2500.0f, 2500.0f, 0.1f};
+    const float cam[4] = {29729.2f, -13898.2f, -2616.8f, 1.0f};
+    CHECK(IsVolumeDraw(true, kCmpAlways, 0, false));    // marking
+    CHECK(IsVolumeDraw(true, kCmpNotEqual, 0xF, true));  // ambient
+    CHECK_FALSE(IsVolumeDraw(true, kCmpAlways, 0xF, false));
+    CHECK_FALSE(IsVolumeDraw(false, kCmpAlways, 0, false));
+    CHECK_FALSE(IsVolumeDraw(true, kCmpNotEqual, 0xF, false));
+    CHECK(SkipVolumeWithoutCubes(true, true, true, false, false, true, cam, centre, size));
+    // its neighbours have cube maps: drawn as the game draws them
+    CHECK_FALSE(SkipVolumeWithoutCubes(true, true, true, true, true, true, cam, centre, size));
+    CHECK_FALSE(SkipVolumeWithoutCubes(true, true, true, true, false, true, cam, centre, size));
+    // another shader, other states, nothing bound, or constants that are not a volume's
+    CHECK_FALSE(SkipVolumeWithoutCubes(false, true, true, false, false, true, cam, centre, size));
+    CHECK_FALSE(SkipVolumeWithoutCubes(true, true, true, false, false, false, cam, centre, size));
+    CHECK_FALSE(SkipVolumeWithoutCubes(true, false, true, false, false, true, cam, centre, size));
+    const float noFade[4] = {2500.0f, 2500.0f, 2500.0f, 0.0f};
+    CHECK_FALSE(SkipVolumeWithoutCubes(true, true, true, false, false, true, cam, centre, noFade));
+    const float notPos[4] = {29729.2f, -13898.2f, -2616.8f, 0.0f};
+    CHECK_FALSE(SkipVolumeWithoutCubes(true, true, true, false, false, true, notPos, centre, size));
+}

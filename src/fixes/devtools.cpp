@@ -23,6 +23,7 @@
 //     (enemyinfo::RegisteredBoss, the HUD's boss bar).
 // Places and scenes: src/devplaces_list.h (tools/devplaces.py from media/worlds.bin).
 #include "fixes/devtools.h"
+#include "fixes/drawdiff.h"
 
 #include <windows.h>
 
@@ -67,6 +68,7 @@
 #include "fixes/envvolume.h"
 #include "fixes/resolution.h"
 #include "fixes/sacrifice.h"
+#include "fixes/shadows.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "fixes/transition.h"
@@ -1098,8 +1100,13 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "possframe") possessedframe::SetEnabled(on);
         else if (name == "headroom") dollrotate::SetHeadroom(on);
         else if (name == "jumphold") camera::SetJumpHold(on);
+        else if (name == "doorway") envvolume::SetDoorEnabled(on);
+        else if (name == "cubeless") envvolume::SetCubelessEnabled(on);
+        else if (name == "portalclip") shadows::SetTestPortalClip(on);
+        else if (name == "occluders") shadows::SetTestOccluders(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump, railoffset, tpslash, endguard, videokeys, cutvanilla, sacwarn, possframe, headroom or jumphold");
+                         "dust, liftride, liftjump, railoffset, tpslash, endguard, videokeys, cutvanilla, sacwarn, possframe, headroom, "
+                         "jumphold, doorway, cubeless, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down
@@ -1183,10 +1190,21 @@ void Execute(void* movie, const std::string& raw) {
                                 cheats::dev::SkillReport(cls.c_str()), keys, keybinds::GameplayInput(7),
                                 gearscroll::ActiveRadialSlot(), gear));
     }
-    if (cmd == "envvolume") {  // the F2 Testing switch "Shadows: ambient volume around the camera" (comparisons)
+    if (cmd == "envvolume") {  // always on (camera sweep test 2026-12-13); dev switch for comparisons
         envvolume::SetEnabled(arg != "0");
         return Note(std::format("envvolume {} (draws changed so far {})", envvolume::Enabled() ? "on" : "off",
                                 envvolume::Applied()));
+    }
+    if (cmd == "drawdiff") {  // test only: drawdiff=<lines>[,<min primitives>]: big draws gained / lost per frame
+        auto p = Split(arg, ',');
+        return Note(drawdiff::Arm(std::atoi(p[0].c_str()), p.size() > 1 ? std::atoi(p[1].c_str()) : 0));
+    }
+    if (cmd == "objin") return Note(shadows::SetTestObjectsIn(Trim(arg)));  // test only: zone objects forced into view
+    if (cmd == "visin") return Note(shadows::SetTestVisualsIn(Trim(arg)));  // test only: visuals forced into view
+    if (cmd == "envlog") {  // test only: envlog=<n>: log the ambient volumes drawn when the set changes (n lines)
+        envvolume::SetLogVolumes(std::atoi(arg.c_str()));
+        shadows::SetZoneLog(std::atoi(arg.c_str()));
+        return Note("envlog " + arg);
     }
     if (cmd == "moviecall") {  // moviecall=<swf>|<path>(<arg>, ...): a function of a drawn movie
         size_t bar = arg.find('|');

@@ -4449,6 +4449,78 @@ is in the session folder). Follow-up (T7-T13, same spot, slow turn):
   clears flag 4 at light+0x70 of other zones' lights and calls their vtable +0x10, 0x1409BBD71..), e.g. the sun's own
   light in the outdoor environment being dropped while the camera is in that zone.
 
+### Shadow hunt: camera sweeps at 10 spots (2026-12-13, work/shadowhunt)
+
+Tool: `tools/session/camsweep.py` (per spot and switch state a 360-degree mouse turn, ~20 s, and a pitch sweep; the
+game's own picture read ~20 times a second as 32x18 tiles; screenshots at the quarter turns) and `camsweep_check.py`
+(steps between two samples, ~1 degree of turn apart). Pre-NG+ save, FOV x1.7, 60 FPS. Data:
+build/session/shadowhunt-2026-12-13 (sA..sI). Random spots: Python `random.Random(20261213)` over devplaces regions with
+a spawn point (3 outdoor, 3 dungeon, 1 town, one per world): Z1_OS_RN_5B, Z3_Earth_07 (waypoint
+Z3_Earth_07_Nos_Cine_WP_01), Z2_OS_08_06, Spire_Rm03, DLC3_Rm06, Z4_LD_08Pst (Z4_Boss_Repulse_Wpt_Past_C), Z2_Town
+(WP_BoneShipBegin). Results (ambient volume switch off / on, unless noted):
+- shadowdir: off = the crag's held dark state, back with a x1.31 step (shaded half x1.37) at one yaw; on = no step.
+- Tree (tree, tree2): two switches per turn in both ambient volume states (yaw ~68 darker: whole x0.85 / x0.90,
+  shaded half x0.77 / x0.81; back near yaw ~315); the doorway switch on (dev `sw=doorway=1`) removes both.
+- Vulgrim (vulgrim, vulgrim2), crag_inB, Z1_OS_RN_5B, Spire_Rm03, DLC3_Rm06, Z4_LD_08Pst, Z2_Town: no step (largest
+  one-sample change x0.88..x1.10, content sliding by).
+- Z3_Earth_07: x1.8-2.7 flashes of ~0.2-1 s in both states: the area's lightning (rain storm), not a lighting fault;
+  the darkening detector logs them as "brighter" steps.
+- Z2_OS_08_06 (place cave_cull): one straight-edged region on the left goes to fog / black at one yaw (x0.86 whole),
+  back when turning back. Boosted screenshots show no texture in it: geometry is missing, not light. Not changed by
+  FOV x1.0 / 1.35 / 1.7, draw distance 0.5 / 1 / 3 (fades and CullDistance scale with it), the doorway frustum clip
+  skipped (`sw=portalclip=0`, hook shadows.zonePortalClip at 0x1409BC0B0) or the ambient volume switch. The zones
+  combined (the combine 0x1409BBEAC: zone list per view update) and the ambient volumes drawn don't change at that
+  yaw (`envlog`). Open: which visual is culled there and by what (TODO).
+Side note: the zone combine adds an object with the box 24596,-16186,-4511 .. 29596,-11186,489 whose centre is the
+cave's ambient volume centre (c103 27096,-13686,-2011, c115 2500 each way): if that object is the volume, c115 is a
+half size and envvolumelogic::CameraInside tests a box half as wide as the volume (a guess; the test stays on the safe
+side, but the fix may miss cameras in the outer half).
+Dev diagnostics added: `envlog=<n>` (logs changes of the ambient volumes drawn, the zones combined and the objects the
+combine adds to the view), `sw=doorway=0|1`, `sw=portalclip=0|1`.
+
+### Cave wall black-out at cave_cull (2026-12-13, work/cavecull)
+Ten launches at Z2_OS_08_06 (pre-NG+ save, FOV x1.7, the shadow hunt's turn 100 -> 180 -> 100, the wall goes black at
+yaw ~141 and back at ~140 in every pass). Static path of mesh and light visibility, read from the exe:
+- zone update 0x1409BB778: occluder volumes from the manager's +0x50 list (WorldOccluder / WorldPlaneOccluder, item =
+  object +0x90, vtable +0x18 in view, +0x20 builds 4 eye planes + the quad's plane, 0x14096571C); then the zone combine
+  0x1409BBEAC per zone (zone objects +0x28: lights and box lights, frustum test 0x1409BAAA8; the zone's visual lists +8 /
+  +0x18 pushed to the frame list manager +0xA0 by 0x1409BD7AC / 0x1409BD878, then a job per visual 0x1409BAFEC: box =
+  visual +0xC0, frustum + occluder test 0x1409BAC78 -> +0x70 bit 2); portals: vtable +0x18 test, +0x20 adds 4 planes
+  (0x14093A4D8);
+- frame list pass 0x1409BD924: vtable +0x48 (0x14093D958: cull distance, fades -> +0x70 bit 5 = skipped), then +0x38
+  (in view: mesh parts into the view's per-layer lists +0x158) or +0x40 (not in view);
+- box lights (type 13) have bounds centre +- size * 0.5 (0x1408C0A24); for two cave volumes these are c103 +- c115.
+Measured (dev `envlog`, `visin`, `objin`, `sw=occluders`, `drawdiff`, data build/session/cavecull-2026-12-13/sR1..sR10):
+- occluders: none hide anything there;
+- the view frustum is the render camera's (near plane through c52, half-FOV 51.3 deg); the visuals it drops at that yaw
+  are outside it;
+- `visin=all` (every visual passed as in view): the wall's draws (ib with 681 / 432 triangles) stay in the depth and
+  material passes every frame, and the wall still goes black; `objin=all` and both together: no change;
+- the ambient volume test with c115 as the half extent engages for the volume round the camera (28078,-11983,-2326,
+  5000x2250x2500) but the wall still goes black, and it makes lava_cave darker (65 -> 58): not the cause, and c115's
+  meaning stays open. So the wall is drawn but gets no light. Found (2026-12-13, frame captures with drawlum on a local
+  game MCP build, good yaw 137 vs bad 145, capdiff; data build/session/cavecull2-2026-12-13): the light buffer pass
+  (2560x1440 A16B16G16R16F) starts with the ambient volumes, two draws each with one pixel shader (marking, then
+  ambient; alpha blend SRCALPHA / INVSRCALPHA, so the last volume drawn wins where they overlap). One volume, V (centre
+  29425,-13498,-2405, c115 2500x2500x2500), has a **1x1 2D texture (A8R8G8B8, the engine's stand-in) on stages 3 and 4**
+  where the shader samples cube maps (pDiffuseMap / pSpecularMap): its ambient comes out black with alpha = the box
+  weight. The camera (29740,-13910,-2617) is inside V. The volumes' draw order changes with the yaw: good frame 27096 /
+  V / B (28078,-11983,-2326, 5000x2250x2500) / 27370 / 29425,-10160, bad frame 27370 / B / V / 29425,-10160. Drawn
+  before B, V darkens an empty buffer (no effect); drawn after B it erases B's ambient (light buffer mean 0.0076 ->
+  0.0000 at V's ambient draw), and the wall goes black. envlog never listed V because the volume filter only looked at
+  draws with cube maps. (The shadowed spot light and its 4096 shadow pass were also missing from the first bad capture
+  but present in the later fixed one: not the cause.) Fix (envvolume.cpp, envvolumelogic.h SkipVolumeWithoutCubes,
+  test_envvolume): the volume shader is learned from the volume ambient draws with cube maps (GetPixelShader on those
+  few draws); a draw with that shader, volume states (marking or ambient), volume constants (c115.w the edge fade, 0..1)
+  and 2D textures on stages 3 and 4 is drawn with colour writes and the stencil off (both draws: no marks left for the
+  next volume). F2 Testing "Shadows: ambient volumes without cube maps", dev `sw=cubeless=0|1`, on by default. Measured
+  (same launch, picture luma, top-left third / whole): off: yaw 141 -> 142 24.5 -> 16.8 / 26.0 -> 22.2, back at 141
+  turning back (as before); on: 24.5 -> 23.1 / 25.9 -> 25.5 (the view turning), at 145 on 23.2 vs off 16.9; capture
+  fixgood vs fixbad: no pass differs in brightness. Clean spots (crag_inB, vulgrim, courtyard, lava_cave, runedoor,
+  tree; 4 yaws on / off / on): the fix never engaged there (its log line names only V's centre); on vs off within 0.5
+  luma at every yaw, lava_cave within its own lava flicker (on vs on up to 5.6). The visibility diagnostics (visin /
+  objin / sw=occluders / envlog visuals / drawdiff) are installed only in test sessions.
+
 ## Research: FPS drop at the Lord of Bones throne climb
 
 A single Reddit comment: on the DirectX 12 `closed` beta branch (the "Gen9" build, put on PC only in that branch in

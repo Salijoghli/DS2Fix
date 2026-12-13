@@ -71,6 +71,7 @@
 #include "fixes/chestbands.h"
 #include "fixes/cutweapons.h"
 #include "fixes/dust.h"
+#include "fixes/drawdiff.h"
 #include "fixes/envvolume.h"
 #include "fixes/dialogskip.h"
 #include "fixes/menustuck.h"
@@ -244,6 +245,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         fixes::renderer::InstallEarly(g_dir);  // [Graphics] Renderer: Vulkan hands Direct3DCreate9 to DXVK
         d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present
         fixes::envvolume::InstallEarly();  // draw filter: ambient volume around the camera (before the device)
+        if (testinput::Active()) fixes::drawdiff::Install();  // diagnostic draw observer (dev drawdiff), test sessions only
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy

@@ -91,4 +91,15 @@ struct NearStats {
     float pullMax;    // the largest move (world units)
 };
 NearStats GetNearStats();
+// Diagnostic (dev envlog=<n>): log the zones combined in a view update whenever that list changes, n lines at most.
+void SetZoneLog(int lines);
+// Test only (dev sw=portalclip=0): the zone behind a doorway in view is combined with the whole frustum, not the one
+// narrowed to the doorway's opening.
+void SetTestPortalClip(bool on);
+// Test only (dev sw=occluders=0): world occluders hide nothing (envlog lists the boxes they hide when on).
+void SetTestOccluders(bool on);
+// Test only (dev visin=all | none | x,y,z/...): visuals passed as in view (all, or those with that box min).
+std::string SetTestVisualsIn(const std::string& arg);
+// Test only (dev objin=all | none | x,y,z/...): zone objects (lights, ambient volumes) passed as in view.
+std::string SetTestObjectsIn(const std::string& arg);
 }

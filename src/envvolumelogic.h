@@ -40,6 +40,27 @@ inline bool CameraInside(const float cam[4], const float centre[4], const float 
     return true;
 }
 
+// A volume without its cube maps (the cave at Z2_OS_08_06, 2026-12-13): the box's two draws come with a plain 2D
+// texture (the engine's 1x1 stand-in) on stages 3 and 4, which the shader samples as cube maps: its ambient comes out
+// black, alpha blended over whatever the volumes drawn before it put there. The volumes' draw order changes with the
+// camera's yaw, so a black box drawn after its neighbour erased the neighbour's ambient (a cave wall going black past
+// one yaw, back when turning back), and drawn before it changed nothing. Both draws of such a volume are left out (no
+// stencil marks, no colour): the picture the game shows when it draws that volume first.
+constexpr unsigned kCmpAlways = 8;  // D3DCMP_ALWAYS
+// One of a volume's two draws by its states: the marking draw (stencil always, no colour) or the ambient draw.
+inline bool IsVolumeDraw(bool stencilOn, unsigned stencilFunc, unsigned colourWrite, bool blend) {
+    if (!stencilOn) return false;
+    if (stencilFunc == kCmpAlways) return colourWrite == 0;
+    return stencilFunc == kCmpNotEqual && colourWrite != 0 && blend;
+}
+// The draw is the volume shader's (the pixel shader seen on volume ambient draws with cube maps), its stages 3 and 4
+// hold textures that are not cube maps, and the constants are a volume's (size's w = the edge fade, 0..1).
+inline bool SkipVolumeWithoutCubes(bool volumeShader, bool tex3, bool tex4, bool cube3, bool cube4, bool volumeStates,
+                                   const float cam[4], const float centre[4], const float size[4]) {
+    if (!volumeShader || !volumeStates || !tex3 || !tex4 || cube3 || cube4) return false;
+    return Plausible(cam, centre, size) && size[3] > 0.0f && size[3] < 1.0f;
+}
+
 // Zones seen through a doorway (the Tree of Death entrance, Z2_OS_Tree, 2026-12-11): each frame the zone update
 // combines the zones round the camera (their type: 1 outdoors, 2 an interior; their environment: the cube maps every
 // ambient volume samples, and the lights), then follows the doorways (portals) in view into the neighbouring zones

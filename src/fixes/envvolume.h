@@ -10,6 +10,12 @@ bool Enabled();
 void SetEnabled(bool on);
 // Ambient draws changed so far (checks).
 unsigned Applied();
+// An ambient volume whose cube maps are missing (a 2D stand-in on stages 3 / 4) draws black over the volumes drawn
+// before it; their order changes with the camera's yaw (a cave wall at Z2_OS_08_06 going black past one angle). Both
+// of its draws are left out. F2 Testing switch until confirmed (on by default; not saved).
+bool CubelessEnabled();
+void SetCubelessEnabled(bool on);
+unsigned CubelessSkipped();  // draws left out so far (checks)
 // The Tree of Death entrance: a zone of another type seen through a doorway (the interior from outside, or the
 // outside from inside) no longer switches the whole view's lighting (ambient, sun shadow) as the camera turns.
 void Install();
@@ -23,4 +29,6 @@ struct Box {
     float centre[3], size[3];
 };
 int TakeFrameBoxes(Box* out, int max, unsigned& engaged);
+// Diagnostic (dev envlog=<n>): log the set of ambient volumes drawn whenever it changes between frames, n lines at most.
+void SetLogVolumes(int lines);
 }  // namespace fixes::envvolume
