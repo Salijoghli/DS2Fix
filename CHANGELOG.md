@@ -62,6 +62,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Hard-edged light patches inside areas**: 0.7.2's fix for the darkening inside an area's ambient light left
   straight-edged lighter or darker patches on the ground and rocks where two areas' light overlap (e.g. the icy caves
   at the start of the story). The darkening fix now cleans up after itself like the game does, so the patches are gone.
+- **Shade switching near Vulgrim**: by the Weeping Crag's dungeon entrance (and wherever the camera is in the outer
+  half of an area's ambient light box) the shaded ground and rocks turned darker or lighter as the camera moved. The
+  darkening fix only counted the camera as inside a box in its inner half; it now uses the whole box.
 - **Cave wall going black at one camera angle**: in a cave (area Z2_OS_08_06) the wall over
   the archway turned black when the camera turned past one angle and came back when it turned back. One of the area's
   light boxes is missing its light data and drew black over its neighbour's light whenever the game happened to draw it
