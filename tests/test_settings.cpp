@@ -415,16 +415,15 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     CHECK_FALSE(fixes::postfx::FlashAvailable());
     CHECK_FALSE(fixes::accessinput::LockOnToggleAvailable());
     CHECK_FALSE(fixes::accessinput::HoldToMashAvailable());
-    CHECK_FALSE(fixes::accessinput::AimAssistAvailable());
-    CHECK_FALSE(fixes::accessinput::AutoRunAvailable());
-    CHECK_FALSE(fixes::accessinput::CameraKeysAvailable());
+    CHECK(fixes::accessinput::AimAssistAvailable());   // game test 2026-12-13
+    CHECK(fixes::accessinput::AutoRunAvailable());     // game test 2026-12-13
+    CHECK(fixes::accessinput::CameraKeysAvailable());  // game test 2026-12-13
     CHECK(fixes::accessinput::RemapAvailable());  // controller remapping: off by default instead ([Controller] Remap)
     const std::pair<const wchar_t*, const wchar_t*> rows[] = {
         {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
         {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Vision", L"FlashReduction"},
         {L"Controls", L"LockOnToggle"},
-        {L"Controls", L"HoldToMash"},   {L"Controls", L"AimAssist"},     {L"Controls", L"AutoRunKey"},
-        {L"Controls", L"CameraLeftKey"}, {L"Controls", L"CameraRightKey"}, {L"Controls", L"CameraKeySpeed"},
+        {L"Controls", L"HoldToMash"},
     };
     for (auto& [section, key] : rows) {
         CAPTURE(settings::Narrow(section));

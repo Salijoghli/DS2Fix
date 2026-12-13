@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Aim assist, auto-run key and camera turn keys** (all off by default; Mod Settings > Controls > Accessibility): the
+  rows are no longer greyed out. **Aim assist** (0-100%) pulls the view onto the enemy under or next to the reticle
+  while aiming; **Auto-run** starts and stops running forward on a key (left / right steer, Back stops it, menus end
+  it); **Cam left / Cam right** turn the camera with keys, like the mouse.
 - **Menu-close freeze diagnostics**: the log names a menu-close transition that lost its start call or stayed up
   5 s (the high-FPS white overlay after leaving a menu). F2 Testing switch "Menus: hold the transition call", off.
 - **Possessed weapons' frames in red**: in the inventory grid (and its overview of equipped items), the possessed

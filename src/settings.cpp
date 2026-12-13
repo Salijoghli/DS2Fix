@@ -740,7 +740,7 @@ std::vector<Setting> Build() {
         {
             Setting x{kAcc, L"Controls", L"AutoRunKey", "Auto-run key",
                       "Starts and stops running forward on its own: steer with left / right, Back stops it. Menus and "
-                      "cutscenes end it. A controller button can do the same (Auto-run in the Controller tab).",
+                      "cutscenes end it.",
                       K::Key, 0, 0, 0, nullptr, L"", {}, false, Reload, fixes::accessinput::AutoRunAvailable, kDesigned};
             x.shortLabel = "Auto-run";
             x.tip = "Starts and stops running forward on its own (steer left / right, Back stops it).";
