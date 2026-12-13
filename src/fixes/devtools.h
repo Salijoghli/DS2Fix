@@ -68,7 +68,13 @@
 //                                shortpresses (short-press latch), dust, liftride, liftjump (lift camera ride / lift
 //                                jump without the jump hold), enemywins (Deathgrip enemy targets win over Soul
 //                                Splitter), aimscale (aim target name at lock-on size), sacwarn (question before a
-//                                legendary is sacrificed), jumphold ("Jump camera: hold through jumps")
+//                                legendary is sacrificed), jumphold ("Jump camera: hold through jumps"), doorway ("Shadows:
+//                                zones seen through a doorway"), cubeless ("Shadows: ambient volumes without cube
+//                                maps"), portalclip (0: the zone behind a doorway in view is
+//                                combined with the whole frustum, not the one narrowed to the doorway; diagnosis only)
+//   envlog=<n>                   test only: log, whenever they change between frames, the ambient volumes drawn (centre,
+//                                size, camera), the zones combined in the view update and the objects it adds to the
+//                                view (box); n lines at most each, 0 = off
 //   face=<x>,<y>,<z>             test only: turn Death toward that point (e.g. a crystal switch before an attack)
 //   cutlate=<0|1>                test only: scene skips without the delay run or hold, so a script step timed after the
 //                                skip still comes (Samael's intro walk; checks the control-back watch)

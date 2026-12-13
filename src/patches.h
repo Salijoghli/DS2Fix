@@ -731,6 +731,46 @@ inline constexpr PatchSpec kZoneToView{
 // The zone combine following a doorway in view into the zone behind it (fixes/envvolume.cpp): rbx = zone manager
 // ([rbx+0x18] = the zone type combined so far), r8 = the zone behind the doorway, skipped when 0: `test r8, r8; je`
 // right before the combine is called for it (0x1409BC0ED).
+// Test only (diagnosis of things vanishing as the camera turns): in the combine, an object of the zone that passed the
+// frustum test is added to the view: `call [rax+0x20]` (rdi = object, [rsp+0x30] = its box when tested).
+inline constexpr PatchSpec kZoneObjectAdd{
+    "shadows.zoneObjectAdd", "48 8B 07 48 8B 94 24 98 00 00 00 48 8B CF FF 50 20 C6 47 29 01", 14, 0x9BBFFC, 0};
+// Test only: a doorway in view narrows the frustum to its opening before the zone behind it is combined:
+// `call [rax+0x20]` (rcx = doorway, r8 = the frustum at manager +0xD0); skipping it keeps the whole frustum.
+inline constexpr PatchSpec kZonePortalClip{
+    "shadows.zonePortalClip", "48 8B 0F 48 8B 94 24 88 00 00 00 48 8B 01 48 8D AB D0 00 00 00 4C 8B C5 FF 50 20", 24, 0x9BC0B0, 3};
+// World occluders (fixes/shadows.cpp, diagnosis of a cave wall vanishing as the camera turns). The zone update builds
+// one occlusion volume per WorldOccluder / WorldPlaneOccluder in view (manager +0x50 list, item = occluder +0x90;
+// item vtable +0x20 = 0x14096571c: 4 planes from the eye through the quad's edges plus the quad's own plane) right
+// after `call [rax+0x20]` (rax = the volume: planes at +0x10, count +0x18; [rbx] = the item; [rbp-0x30] = the eye).
+inline constexpr PatchSpec kOccluderBuilt{
+    "shadows.occluderBuilt", "48 8D 55 D0 48 8B 01 FF 50 20 4C 8B F0 4D 39 65 00", 10, 0x9BB99C, 0};
+// The occlusion test of one box against one volume (0x1409bae50, rcx = volume, rdx = box min / max): 1 = every corner
+// inside every plane = hidden. Called by the visual frustum test (0x1409bac78, box = visual +0xC0) and the zone object
+// frustum test (0x1409baaa8). Inline hook.
+inline constexpr PatchSpec kOccluderTest{
+    "shadows.occluderTest", "48 8B C4 48 83 EC 58 4C 63 41 18 0F 29 70 E8 0F 29 78 D8 49 C1 E0 05", 0, 0x9BAE50, 0};
+// The frustum test of one box (0x1409bac78, rcx = frustum: planes at +0x10 (n, d at +0x10, 32 bytes each), count +0x18,
+// planes on at +0x31, occlusion volumes at +0 / +8 when +0x30; rdx = box min / max; r8b = use the occluders): 1 = in
+// view. The zone update's per-visual job (0x1409bafec) calls it with the visual's box (+0xC0). Inline hook.
+inline constexpr PatchSpec kVisualFrustumTest{
+    "shadows.visualFrustumTest",
+    "48 8B C4 48 89 58 08 48 89 70 10 57 48 83 EC 60 80 79 31 00 0F 29 70 E8 0F 29 78 D8 48 8B FA 44 0F 29 40 C8 44 0F 29 "
+    "48 B8 0F 84 4A 01 00 00 48 8B 41 10 4C 63 49 18",
+    0, 0x9BAC78, 0};
+// The frustum test of a zone object's box (0x1409baaa8; same layout as kVisualFrustumTest): lights and ambient volumes
+// of a zone (zone combine 0x1409bbfe5). Inline hook (test only).
+inline constexpr PatchSpec kZoneObjectFrustumTest{
+    "shadows.zoneObjectFrustumTest",
+    "48 8B C4 48 89 58 08 48 89 70 10 57 48 83 EC 60 80 79 31 00 0F 29 70 E8 0F 29 78 D8 48 8B FA 44 0F 29 40 C8 44 0F 29 "
+    "48 B8 0F 84 4A 01 00 00 48 8B 41 10 4C 63 41 18",
+    0, 0x9BAAA8, 0};
+// The frame list's per-item pass (0x1409bd924, rdi = item: a visual's interface, Visual +0xA0): after the visibility
+// update (vtable +0x48), `mov ecx, [rdi+0x70]`: bit 5 = skipped, else bit 2 (in the frustum) -> +0x38 (main passes) or
+// +0x40. Mid hook (test only, dev envlog).
+inline constexpr PatchSpec kFrameListItem{
+    "shadows.frameListItem", "48 8B 3B 48 83 C3 08 F6 47 70 01 74 0C 48 8B 07 48 8B D6 48 8B CF FF 50 48 8B 4F 70 8B C1", 0x19,
+    0x9BD96B, 0};
 inline constexpr PatchSpec kZoneDoorway{
     "envvolume.zoneDoorway", "41 80 78 6C 00 75 2A 4D 85 C0 74 25 8B 43 10 4C 8B 8C 24 98 00 00 00", 7, 0x9BC0CF, 0};
 // Sun cascade fit (0x140821400): `movss [rdi+0xDC], xmm0`, the store of the cascade's near plane (xmm0 = the nearest
@@ -2238,7 +2278,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup, kSetSkillHotkey, kGetSkillByHotkey,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,

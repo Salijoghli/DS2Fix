@@ -62,6 +62,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Hard-edged light patches inside areas**: 0.7.2's fix for the darkening inside an area's ambient light left
   straight-edged lighter or darker patches on the ground and rocks where two areas' light overlap (e.g. the icy caves
   at the start of the story). The darkening fix now cleans up after itself like the game does, so the patches are gone.
+- **Cave wall going black at one camera angle**: in a cave (area Z2_OS_08_06) the wall over
+  the archway turned black when the camera turned past one angle and came back when it turned back. One of the area's
+  light boxes is missing its light data and drew black over its neighbour's light whenever the game happened to draw it
+  second. DS2Fix now leaves that broken box out, so the wall keeps its light at every angle.
 - **Dust frozen in the air after a fast travel**: right after loading a save, a fast travel or a level change Dust
   could hang in the air near Death for half a minute, because DS2Fix only noticed him once he had perched on Death.
   He is now found at once and sent back to Death within about a second.
@@ -94,7 +98,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **No more F2 Testing switches** for possessed frames in red, the room above Death's head in the inventory picture,
   both pole jump helps (stick away + Jump, Jump alone), Esc / Start held over a scene's end (no pause menu) and rail
   cameras without the height / side offset, and moves whose short timing window one slow frame stepped over (the
-  Death Grip swing release): always on.
+  Death Grip swing release) and an area's ambient light drawn whole while the camera is inside it, and area lights missing
+  their cube maps left out: always on.
 - **New Game Plus again** is confirmed in play and no longer has an F2 Testing switch.
 - **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
   longer have an F2 Testing switch; they're simply on.

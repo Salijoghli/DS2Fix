@@ -48,6 +48,7 @@ SetPsConstF_t g_SetPsConstF;
 // Draw filter (fixes; set before the device exists): the textures bound on stages 0..15 and the pixel shader
 // constants c0..c255 as last set, kept by the render thread.
 bool (*g_drawBefore)(IDirect3DDevice9*) = nullptr;
+void (*g_drawObserver)(IDirect3DDevice9*, int, unsigned, unsigned, bool) = nullptr;
 void (*g_drawAfter)(IDirect3DDevice9*) = nullptr;
 IDirect3DBaseTexture9* g_boundTex[16] = {};
 float g_psConst[256][4] = {};
@@ -244,6 +245,7 @@ HRESULT STDMETHODCALLTYPE HookClear(IDirect3DDevice9* device, DWORD n, const D3D
 }
 HRESULT STDMETHODCALLTYPE HookDrawPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, UINT start, UINT count) {
     if (g_atlasBound) ++g_atlasDraws;
+    if (g_drawObserver) g_drawObserver(device, 0, start, count, false);
     bool changed = g_drawBefore && g_drawBefore(device);
     HRESULT hr = g_DrawPrimitive(device, t, start, count);
     if (changed) g_drawAfter(device);
@@ -252,6 +254,7 @@ HRESULT STDMETHODCALLTYPE HookDrawPrimitive(IDirect3DDevice9* device, D3DPRIMITI
 HRESULT STDMETHODCALLTYPE HookDrawIndexedPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
                                                    UINT start, UINT count) {
     if (g_atlasBound) ++g_atlasDraws;
+    if (g_drawObserver) g_drawObserver(device, base, start, count, true);
     bool changed = g_drawBefore && g_drawBefore(device);
     HRESULT hr = g_DrawIndexedPrimitive(device, t, base, minIdx, nv, start, count);
     if (changed) g_drawAfter(device);
@@ -416,6 +419,7 @@ void SetDrawFilter(bool (*before)(IDirect3DDevice9*), void (*after)(IDirect3DDev
     g_drawAfter = after;
     g_drawBefore = before;
 }
+void SetDrawObserver(void (*fn)(IDirect3DDevice9*, int, unsigned, unsigned, bool)) { g_drawObserver = fn; }
 IDirect3DBaseTexture9* BoundTexture(unsigned stage) { return stage < 16 ? g_boundTex[stage] : nullptr; }
 const float* PsConstant(unsigned reg) { return reg < 256 ? g_psConst[reg] : nullptr; }
 void SetAtlasSize(unsigned atlasSize) { g_atlasSize.store(atlasSize); }

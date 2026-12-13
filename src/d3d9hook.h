@@ -79,6 +79,9 @@ void EnableAtlasCounting();
 // DrawIndexedPrimitive on the render thread and returns true when it changed device state, then `after` runs once the
 // draw is made to put it back. Setting it also keeps the textures bound per stage and the pixel shader constants.
 void SetDrawFilter(bool (*before)(IDirect3DDevice9* device), void (*after)(IDirect3DDevice9* device));
+// Diagnostic observer (one; needs a draw filter set so the draw hooks exist): every DrawPrimitive / DrawIndexedPrimitive
+// with its arguments, before the draw, on the render thread.
+void SetDrawObserver(void (*fn)(IDirect3DDevice9* device, int base, unsigned start, unsigned count, bool indexed));
 // The texture bound on a stage / a pixel shader constant (4 floats) as last set; render thread, with a draw filter set.
 IDirect3DBaseTexture9* BoundTexture(unsigned stage);
 const float* PsConstant(unsigned reg);

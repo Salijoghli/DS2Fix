@@ -261,10 +261,6 @@ void Testing() {
     if (ImGui::Checkbox("Menus: hold the transition call", &transFix)) fixes::transition::SetEnabled(transFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: leaving a menu at high FPS can't leave the white wipe stuck on screen (#17); off: as the game");
-    bool envFix = fixes::envvolume::Enabled();
-    if (ImGui::Checkbox("Shadows: ambient volume around the camera", &envFix)) fixes::envvolume::SetEnabled(envFix);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: an area's ambient light drawn whole while the camera is inside it (no 1 s darkening); off: the game's");
     bool doorFix = fixes::envvolume::DoorEnabled();
     if (ImGui::Checkbox("Shadows: zones seen through a doorway", &doorFix)) fixes::envvolume::SetDoorEnabled(doorFix);
     ImGui::SameLine();
