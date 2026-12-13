@@ -174,6 +174,8 @@
 #include "campauselogic.h"
 #include "jumpcamlogic.h"
 #include "liftlogic.h"
+#include "splitcamlogic.h"
+#include "fixes/splitstore.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -194,7 +196,7 @@ std::atomic<float> g_distance{1.0f}, g_height{0.0f}, g_side{0.0f}, g_shake{1.0f}
 SafetyHookInline g_maxHook, g_minHook, g_aimHook, g_matrixHook;
 SafetyHookMid g_groundHook;  // camera.groundContact
 SafetyHookMid g_wallMaxHook, g_wallMinHook, g_aimHeightHook, g_shakeHook, g_npcHook, g_followHook, g_rotateHook,
-    g_wallCenterHook, g_aerialUpdateHook;
+    g_wallCenterHook, g_aerialUpdateHook, g_stateCamUpdatedHook;
 
 // What the hooks have seen (game thread).
 std::atomic<uintptr_t> g_world{0};        // World, from GetCameraMatrix
@@ -202,6 +204,17 @@ std::atomic<uintptr_t> g_gameplayCam{0};  // camera object of the last gameplay 
 std::atomic<uintptr_t> g_npcState{0};     // the NPC dialogue camera state
 float g_platMaxGame = 200.0f;             // on-foot max distance (game value) and camera FOV, for the aim blend
 float g_platFov = 45.0f;
+// Soul Splitter split / rejoin: the new camera state keeps the old one's distance and pose (splitcamlogic.h). Game
+// thread (the platform camera update before its clamp, and the min distance getter). F2 Dev > Testing switch, off.
+splitcam::Keep g_splitKeep;
+splitcam::Freeze g_splitFreeze;
+splitcam::Near g_splitNear;
+constexpr int kSplitterSlots[4] = {0x78, 0x18, 0x20, 0x28};  // DeathSplitter: Death, stone body, the two souls
+std::atomic<bool> g_splitKeepOn{true};  // on: retest 2026-12-13e passed (split and rejoin keep the view)
+int g_splitsSeen = -1;  // splitstore::Splits() at the last platform camera frame
+double CamSeconds();
+// A split since the last platform camera frame, or Death is split now (a rejoin): asked on a camera state switch.
+bool SplitterSwitch() { return splitstore::Splits() != g_splitsSeen || gearscroll::SplitNow(); }
 float g_platHeight = NAN;                 // on-foot focus height (PlatformCameraStateDesc FocusActorHeightOffset)
 uintptr_t g_lastAimState = 0;
 std::atomic<double> g_aimSeenT{-1.0};  // timing::Seconds of the last aim camera blend step
@@ -326,6 +339,7 @@ void NoteGameDistance(uintptr_t state, float minGame, float maxGame) {
 float __fastcall MinDistDetour(uintptr_t state) {
     float f = g_minHook.call<float>(state);
     NoteGameDistance(state, f, g_platMaxGame);
+    f = g_splitKeep.Min(state, CamSeconds(), f, g_splitKeepOn.load(std::memory_order_relaxed), SplitterSwitch);
     return f * g_distance.load(std::memory_order_relaxed);
 }
 
@@ -1403,6 +1417,21 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
     g_rideDzFrame = frame;
 }
 
+// The object's world position (vtbl[0x70], as ObjectZ).
+bool ObjectPos(uintptr_t obj, float* out) {
+    __try {
+        using PosFn = const float*(__fastcall*)(void*, float*);
+        float tmp[4];
+        const float* p = reinterpret_cast<PosFn>((*reinterpret_cast<void***>(obj))[0x70 / 8])(
+            reinterpret_cast<void*>(obj), tmp);
+        if (!p || !std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) return false;
+        out[0] = p[0], out[1] = p[1], out[2] = p[2];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void OnAutoCenterFollow(safetyhook::Context& ctx) {  // rbx = Options, rdi = state, rsi = character, r14 = matrix
     RideStep(ctx.rdi, ctx.rsi, reinterpret_cast<float*>(ctx.r14));
     if (!ctx.rbx) return;
@@ -1588,7 +1617,154 @@ void Record(uintptr_t ms, uintptr_t desc, uint16_t flags, float focus, bool slam
     RecordMove(ms, desc, flags);
 }
 
+// Right before the distance clamp: a split / rejoin's new state starts from the old state's camera position, moved
+// with the focus body, and keeps that target while its transition blend runs (splitcamlogic.h). The update keeps the
+// camera position at rsp+0x50 from here on (clamp 0x14017B478 / 0x14017B880, auto-rotate, then the view built toward
+// the look-at and written to its matrix).
+void SplitKeepStep(uintptr_t state, uintptr_t chr, float* camPos) {
+    float pos[3];
+    uintptr_t cam = Read<uintptr_t>(state + 0x38);
+    if (!cam || !chr || !ObjectPos(chr, pos)) return;
+    const float* prev = reinterpret_cast<const float*>(cam + 0xA0);  // the camera as the last update left it
+    const bool on = g_splitKeepOn.load(std::memory_order_relaxed);
+    const bool switching = g_splitKeep.have && state != g_splitKeep.state && chr != g_splitKeep.body;
+    const bool splitter = switching && on && SplitterSwitch();
+    float before[3] = {camPos[0], camPos[1], camPos[2]};
+    // The state's transition timer (+0x6C): while it runs the base update blends the camera toward this frame's pose.
+    const bool blending = Read<float>(state + 0x6C) > 1e-4f;
+    const bool newSplit = splitstore::Splits() != g_splitsSeen;
+    auto r = g_splitKeep.Step(CamSeconds(), state, chr, pos, prev, camPos, splitter, on, blending);
+    g_splitsSeen = splitstore::Splits();
+    if (r.kept && !newSplit) {
+        float kept[16];  // the view before the rejoin (the held matrix) moved with the body: the kept pose
+        std::memcpy(kept, g_splitKeep.cam, sizeof kept);
+        for (int i = 0; i < 3; ++i) kept[12 + i] += r.move[i];
+        g_splitNear.Kept(state, CamSeconds(), kept);
+    }
+    static unsigned held = 0;
+    if (r.held) {
+        ++held;
+    } else if (held) {
+        if (g_splitKeep.keeps <= 20)
+            logger::Info("Camera: Soul Splitter: the kept camera target held for {} frames of the game's blend", held);
+        held = 0;
+    }
+    if (r.kept && g_splitKeep.keeps <= 20)
+        logger::Info("Camera: Soul Splitter {}: the new camera keeps the old distance and view ({:.0f} from the body, "
+                     "moved {:.0f} with the body you control; the game's start {:.0f} from the body; min distance held "
+                     "at {:.0f})",
+                     newSplit ? "split" : "rejoin", r.distBefore,
+                     std::sqrt(r.move[0] * r.move[0] + r.move[1] * r.move[1] + r.move[2] * r.move[2]),
+                     std::sqrt((before[0] - pos[0]) * (before[0] - pos[0]) + (before[1] - pos[1]) * (before[1] - pos[1]) +
+                               (before[2] - pos[2]) * (before[2] - pos[2])),
+                     g_splitKeep.carriedMin);
+    else if (switching && !r.kept && splitter && g_splitKeep.keeps <= 20)
+        logger::Info("Camera: Soul Splitter switch left to the game (gap or body move too large)");
+}
+
+// The camera state's kind for the rejoin freeze, by its class name (cached per vtable). Game thread.
+int SplitStateKind(uintptr_t state) {
+    static uintptr_t vts[8] = {};
+    static int kinds[8] = {};
+    static int next = 0;
+    uintptr_t vt = Read<uintptr_t>(state);
+    for (int i = 0; i < 8; ++i)
+        if (vts[i] == vt) return kinds[i];
+    int kind = splitcam::kOther;
+    if (void* cls = ClassOf(state)) {
+        if (const uint64_t* n = reinterpret_cast<GetNameFn>((*reinterpret_cast<void***>(cls))[2])(cls)) {
+            if (*n == gearlist::NameHash("PlatformCameraState")) kind = splitcam::kPlatform;
+            if (*n == gearlist::NameHash("FocusObjectCameraState")) kind = splitcam::kFocusObject;
+        }
+    }
+    vts[next] = vt, kinds[next] = kind, next = (next + 1) % 8;
+    return kind;
+}
+
+// While Death is split (the shared player data +0xE18 of a player body, +0x11 set from splitApart to the end of the
+// rejoin; gearscroll::SplitOf): which of his bodies (0 = the body in control, 1-4 = the DeathSplitter's, shared +0x18:
+// Death +0x78, stone body +0x18, souls +0x20 / +0x28; 5 = the splitter itself) the camera's focus object is, -1 if
+// none. FocusObjectCameraState (0x98 bytes, Update 0x1401CA9A4) holds no target of its own: it looks at the
+// StateCamera's focus object (camera +0x170, read through camera vtbl +0xA8, set by vtbl +0xA0). The rejoin's focus
+// camera looks at one of the bodies; a puzzle's looks at its own object. SEH: -1 when unreadable.
+int SplitFocusBody(uintptr_t body, uintptr_t cam, uintptr_t* target) {
+    *target = 0;
+    if (!body || !cam) return -1;
+    __try {
+        *target = *reinterpret_cast<const uintptr_t*>(cam + 0x170);
+        uintptr_t shared = *reinterpret_cast<const uintptr_t*>(body + 0xE18);
+        if (!*target || !shared || !*reinterpret_cast<const uint8_t*>(shared + 0x11)) return -1;
+        uintptr_t splitter = *reinterpret_cast<const uintptr_t*>(shared + 0x18);
+        if (!splitter) return -1;
+        uintptr_t bodies[6] = {body};
+        for (int i = 0; i < 4; ++i) bodies[i + 1] = *reinterpret_cast<const uintptr_t*>(splitter + kSplitterSlots[i]);
+        bodies[5] = splitter;
+        for (int i = 0; i < 6; ++i)
+            if (bodies[i] == *target) return i;
+        return -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// A platform camera state's focus point (state +0x140). SEH: false when unreadable.
+bool ReadFocusPoint(uintptr_t state, float* out) {
+    __try {
+        std::memcpy(out, reinterpret_cast<const float*>(state + 0x140), 12);
+        return std::isfinite(out[0]) && std::isfinite(out[1]) && std::isfinite(out[2]);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// StateCamera update, right after its state's update wrote the camera matrix (camera +0xA0): the rejoin's focus object
+// camera keeps the last platform-camera matrix (splitcamlogic.h Freeze). rdi = camera, rsi = its matrix. The split
+// bodies come from the last platform camera's focus body, read only on a focus object camera's first frames (right
+// after that body's last platform frame, so it is alive).
+void OnStateCameraUpdated(safetyhook::Context& ctx) {
+    uintptr_t cam = ctx.rdi;
+    if (!cam || cam != g_gameplayCam.load(std::memory_order_relaxed)) return;
+    uintptr_t state = Read<uintptr_t>(cam + 0x180);
+    if (!state) return;
+    const bool on = g_splitKeepOn.load(std::memory_order_relaxed);
+    const double now = CamSeconds();
+    const int kind = SplitStateKind(state);
+    static uintptr_t lastFocus = 0;
+    static unsigned focusLogs = 0;
+    int ref = -1;
+    uintptr_t target = 0;
+    if (kind == splitcam::kFocusObject && (state != lastFocus || (g_splitFreeze.focusState == state &&
+                                                                   now - g_splitFreeze.focusStart <= splitcam::kRejoinWindow)) &&
+        g_splitKeep.have && now - g_splitKeep.t <= 0.5)
+        ref = SplitFocusBody(g_splitKeep.body, cam, &target);
+    const bool started = kind == splitcam::kFocusObject && state != lastFocus;
+    if (kind == splitcam::kPlatform && g_splitNear.state == state) {
+        float focus[3];
+        if (ReadFocusPoint(state, focus)) {
+            const unsigned before = g_splitNear.guards;
+            g_splitNear.Frame(now, state, focus, reinterpret_cast<float*>(ctx.rsi), on);
+            static unsigned nearLogs = 0;
+            static uintptr_t nearLogged = 0;
+            if (g_splitNear.guards != before && nearLogged != state && nearLogs < 20) {
+                ++nearLogs;
+                nearLogged = state;
+                logger::Info("Camera: Soul Splitter rejoin: the camera kept off Death (it dropped next to him)");
+            }
+        }
+    }
+    g_splitFreeze.Frame(now, state, kind, ref >= 0, reinterpret_cast<float*>(ctx.rsi), on);
+    if (started && focusLogs < 20) {
+        ++focusLogs;
+        logger::Info("Camera: focus object camera started ({}; focus object {:#x}, split body {})",
+                     g_splitFreeze.frozen ? "Soul Splitter rejoin: held at the view before it, not turned behind Death"
+                                          : "the game's",
+                     target, ref);
+    }
+    lastFocus = kind == splitcam::kFocusObject ? state : 0;
+}
+
 void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, rsi = focus character
+    SplitKeepStep(ctx.rdi, ctx.rsi, reinterpret_cast<float*>(ctx.rsp + 0x50));
     // Moving platform ride: the look-at (+0x150, still last frame's height here) is held at its pre-ride height above
     // Death too (liftlogic::Hold), so the pitch stays.
     if (g_rideDzFrame == framelimiter::Frame() && g_rideDzState == ctx.rdi) {
@@ -1805,6 +1981,12 @@ void SetLiftJumpGame(bool on) {
                      on ? "keeps the game's camera" : "gets the jump camera hold like any jump");
 }
 bool RailNoOffset() { return g_railNoOffset.load(std::memory_order_relaxed); }
+bool SplitKeep() { return g_splitKeepOn.load(std::memory_order_relaxed); }
+void SetSplitKeep(bool on) {
+    if (g_splitKeepOn.exchange(on) != on)
+        logger::Info("Camera: a Soul Splitter split / rejoin {} (F2 Dev > Testing)",
+                     on ? "keeps the camera's distance and view" : "re-frames the camera as the game does");
+}
 void TestOffsetNow(float& height, float& side, bool& rail) {
     height = g_curHeight, side = g_curSide, rail = g_stateRail;
 }
@@ -1909,6 +2091,8 @@ void Install() {
     // read: only the grounded flag is left, which alone never starts a hold (jumpcamlogic.h).
     if (!g_isAName) logger::Write("Camera: jump camera hold NOT applied (class check not found)");
     HookMid(patches::kCamAerialUpdate, g_aerialUpdateHook, OnAerialUpdate, "jump camera hold (platform camera update)");
+    HookMid(patches::kCamStateCameraUpdated, g_stateCamUpdatedHook, OnStateCameraUpdated,
+            "Soul Splitter rejoin camera (state camera update)");
     logger::Write("Camera: installed");
     LogSettings();
 }

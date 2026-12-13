@@ -178,28 +178,64 @@ the page's window name is unknown (it comes from itemhelp's window hooks), so th
 movie calls DS2Fix (5 s): the unattended tour stops after the first tab unless keys keep coming (a Down press every 1.5
 s does).
 
-## Soul Splitter split and the camera distance (investigation, 2026-12-10)
+## Soul Splitter split and the camera distance (investigation 2026-12-10, measured 2026-12-13)
 
-Report (the player, 2026-12-09): when Death splits, the camera moves in closer. Measured in game (work/uibatch,
-temporary logging in `camera.cpp` MaxDistDetour: the PlatformCameraState, its desc `+0x40`, the desc's Max / Min
-FocusActorDistance `+0x44` / `+0x48` and focus height `+0x74`, the focus point `+0x140` and the rendered camera's
-distance to it, every 0.2 s for 4 s after any state / desc change):
-- Each split gives the controlled soul a **new PlatformCameraState** (a new object: 0x3f45190 -> 0x11cd76e0 at Z1_OS_Tree,
-  0x15dc74b0 -> 0x167dce60 in the Z1_OS_01 meadow). For the first camera update after the split one state with a
-  **different desc** is read (desc `0x1197d750`: MinFocusActorDistance **150**, Max 200, focus height 60; logged
-  `Camera: on-foot camera distance (game) 150..200 (desc)`), then the soul's state with Death's own desc (`0x118c4c28`:
-  120..200, height 60) for good (`... 120..200 (desc)` a second later).
-- The rendered distance did **not** change: 200.0 to the focus point before and after the split in the open meadow
-  (pitch 0), 103.8 -> 101.2 -> 103.8 next to a rock at the tree (obstructed, the clamp's collision). The focus point
-  stayed Death's place. Screenshots `build/shots/session-2026-12-10/A_meadow0..3`, `A_split0..2`: the camera
-  re-frames (Death from left of centre to the centre and back within ~2 s) but keeps its size on screen.
-- So "closer" is not the max distance or a desc of the split form in these two spots. Candidates left: the new state
-  starts from its own initial pose (the re-frame above: yaw / pitch / position rebuilt behind the soul), which may start
-  near the min distance when Death stands close to geometry; and the soul you control after a split is the other body
-  (the camera then follows it from its spawn offset, `MinDistanceToSpawnClones` / `MaxDistanceToSpawnClones` in
-  PlayerGearSplitterDesc). Not changed: the player decides (keep the distance as before the split = carry the old
-  state's distance / pose into the new state at the first update; or a setting). A report export from a spot where it
-  shows (Desktop zip) would give the place to measure.
+Report (the player, 2026-12-09): when Death splits, the camera moves in closer. 2026-12-10 checked two spots only and
+called it not reproduced. Measured properly on 2026-12-13 (pre-NG+ save, 7 spots: Z1_OS_01 meadow, Z1_OS_06 crag,
+Z1_Twn_Rm01 courtyard, Z1_LD_Rm08 lava cave, Z2_OS_Tree, Z2_OS_08_06 cave, Z3_LD_Rm12 room; 3 splits + rejoins each,
+camera read every frame from outside the game: the StateCamera through DS2Fix's camera global, cam +0x6C FOV, +0xA0
+matrix, +0x180 state, state +0x40 desc, +0x140 focus; scripts and data in build/session/splitcam-2026-12-13):
+- A split gives the body you control (the new soul, spawned ~50 units beside Death) a **new PlatformCameraState**
+  (one frame of FocusObjectCameraState in between). The camera stays where it was, but the focus jumps ~50 units to
+  the soul, and the new state only clamps the distance to min..max. With the camera on the side the soul appears on
+  (the normal pose after a rejoin, turned 120 deg): 161-163 -> 120 (the min), pitch -10.6 -> -14.4 deg, held for the
+  whole split, at every open / indoor spot (meadow 162.9 -> 120.0, crag 161.2 -> 120.0, courtyard 161.1 -> 120.0,
+  lava cave 161.0 -> 120.0, room 155 -> 139). From the other side the distance grows instead and is clamped at the
+  max (200 stayed 200). Near walls (tree 120 -> 102, cave 120 -> 76-79 at first) collision takes it in further.
+  FOV unchanged (45, DS2Fix scale on top).
+- A rejoin runs a FocusObjectCameraState for ~0.4 s that snaps the camera behind Death (yaw jump up to 180 deg), then
+  a new PlatformCameraState for Death whose first desc has min 150 (then 120..200): the camera ends at ~160, pitch
+  -10.6, whatever the view was before.
+- Why writing the pose did nothing (static RE 2026-12-13): the StateCamera update (0x14028B934) runs its state
+  (+0x180) through the CameraState base update 0x14014D238 with the camera's own matrix (+0xA0). While the state's
+  transition timer (+0x6C, counting down from the duration +0x68, ~0.3 s, > 1e-4) runs, the base update gives the
+  state's update (vtbl[0xD8], for PlatformCameraState a jump to its Update vtbl[0xD0]) a copy of the camera matrix,
+  then moves the camera matrix toward the state's pose by min(1, dt * duration / timer^2) (0x14014D784: position
+  lerp, rotation slerp): ~5 % on the first frame (2.7 of 50 units), and the next frame starts from the blended matrix.
+  So a one-frame write was lost; the state then clamped the distance to the new body from the old place again.
+- Fix (splitcamlogic.h Keep / Freeze, camera.cpp SplitKeepStep / OnStateCameraUpdated, F2 Dev > Testing "Soul
+  Splitter: keep the camera", dev `sw=splitcam=0|1`): on the first platform-camera frame of a new state whose focus
+  body changed while Soul Splitter splits / is split (within 1.5 s, the body moved at most 400) the camera position
+  before the clamp (aerial hook 0x14017A53E, rsp+0x50) is set to the old one moved with the body, and on every later
+  frame of that state while its blend runs (max 1 s) to the same target moved with the body since; the blend glides
+  there and the state carries on from it. The new state's min distance is capped at the old one's for 3 s. Rejoin:
+  a mid hook right after the base update call in the StateCamera update (kCamStateCameraUpdated, 0x14028B9FC, rdi =
+  camera, rsi = +0xA0) holds the gameplay camera's FocusObjectCameraState at the last platform-camera matrix (when it
+  starts within 0.3 s of the split flag changing, max 1 s), so the view doesn't turn behind Death; the new platform
+  state then keeps the pre-rejoin view moved to Death.
+- Retests 2026-12-13 d / d2 / d3 (build/session/splitcam-2026-12-13d*, same 7 spots): the split now keeps the
+  distance and pitch (switch on: meadow 200 -> 200, crag 198 -> 199, courtyard 195 -> 195, lava cave 195 -> 195, tree
+  186 -> 186, cave 120 -> 120; pitch unchanged; log "kept camera target held for 49-51 frames of the game's blend").
+  The rejoin keep works after the focus camera (distance and yaw before the rejoin come back), but the freeze never
+  triggered: the rejoin's focus camera still swings 60-150 deg and passes 1-3 units from Death for 0.4 s. Trigger
+  findings: gearscroll::SplitNow lags ~0.4 s; the split flag (+0x11) is still set when the focus camera starts (it
+  clears when it ends), so the flag change can't mark the rejoin; the FocusObjectCameraState holds none of the split
+  bodies' pointers in its first 0x400 bytes (scan found one in 3 of 19 rejoins).
+- Static RE 2026-12-13e: FocusObjectCameraState is only 0x98 bytes (created by its desc's vtbl +0x150, 0x1401CA774;
+  vtable 0x141426568, Update vtbl +0xD0 = 0x1401CA9A4; +0x84 DistToActor, +0x88, +0x8C CloseDistToActor, +0x80
+  DoCollision, +0x90 timer). It holds no target: Update reads the StateCamera's focus object, camera vtbl +0xA8
+  (0x14028A580) = camera +0x170 (set by vtbl +0xA0, 0x14028D748; StateCamera vtable 0x1414552A8). The freeze now
+  keys on camera +0x170 being one of Death's bodies (or the splitter) while +0x11 is set (camera.cpp SplitFocusBody).
+- Retest 2026-12-13e (build/session/splitcam-2026-12-13e, run E on + off, runs F / G on): the freeze fires on all 21
+  rejoins (camera +0x170 = Death, splitter +0x78), rejoin swing 0 deg on (off 37-178). After it, 3 of 21 rejoins
+  still dropped to 1-7 units from Death for 0.22-0.25 s (crag, tree, rune door; at the tree and cave the game's own
+  rejoin does it every time), sometimes from the new state's first frame, then the kept view at once. splitcam::Near
+  (camera.cpp, same hook): for 0.6 s after a rejoin keep a frame within 30 units of the focus point (state +0x140)
+  keeps the last frame that wasn't (the kept pose to begin with), moved with the focus. Run G: 2 guards, rejoin
+  minimum distance >= 84 at every spot but the rune door (11, the split's own distance there), split numbers as in
+  d / d3 (meadow 200, crag 199, courtyard 195, lava cave 195, tree 187, cave 120). Switch on by default.
+- The rejoin's focus object camera also passes through / right next to Death at walls (tree, cave: 0.1-1.2 from the
+  focus during the 0.4 s), the game's own (switch off too); shots build/shots/splitcam-2026-12-13b/tree_off0_rej*.
 
 ## How the camera editor works
 

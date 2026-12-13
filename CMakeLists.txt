@@ -337,6 +337,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_modpage.cpp
         tests/test_bosses.cpp
         tests/test_lift.cpp
+        tests/test_splitcam.cpp
         tests/test_minimap.cpp
         tests/test_climb.cpp
         tests/test_polejump.cpp

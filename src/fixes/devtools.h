@@ -63,7 +63,8 @@
 //   transfix=<0|1>               the F2 Testing switch "Menus: hold the transition call" (and its counts)
 //   sw=<name>=<0|1>              test only: the F2 Testing switches "Middle-click split: stop first" (splitstill),
 //                                "Captions: log sound event names" (captionlog), "Climb: / Move: stuck check per time"
-//                                (climbfix, movefix), "Rail cameras: no height/side offset" (railoffset), "Teleport
+//                                (climbfix, movefix), "Rail cameras: no height/side offset" (railoffset), "Soul Splitter: keep
+//                                the camera" (splitcam), "Teleport
 //                                Slash: lock-on target first" (tpslash); and always-on fixes off for comparisons:
 //                                shortpresses (short-press latch), dust, liftride, liftjump (lift camera ride / lift
 //                                jump without the jump hold), enemywins (Deathgrip enemy targets win over Soul

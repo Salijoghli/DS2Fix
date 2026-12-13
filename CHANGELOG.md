@@ -12,6 +12,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### Fixes
+- **Soul Splitter keeps the camera**: a split no longer pulls the camera in closer (it kept jumping from ~160 to 120),
+  and a rejoin no longer swings the view behind Death and through him: the camera keeps its distance and view.
+
 ## v0.7.3 (2026-12-13)
 
 ### New
