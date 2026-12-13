@@ -57,6 +57,7 @@
 
 #include "accessinputlogic.h"
 #include "config.h"
+#include "fixes/devtools.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -67,6 +68,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "testinput.h"
 #include "timing.h"
 
 namespace fixes::accessinput {
@@ -98,6 +100,11 @@ using GetPlayer_t = void*(__fastcall*)(void*);
 GetPlayer_t g_getPlayer = nullptr;
 SafetyHookMid g_builtHook;
 SafetyHookInline g_mashHook;
+
+// A test session (a probe flag file at launch) runs the features not checked in game yet too, so a game test can
+// check them (accessinput.h k*Available); its "(test)" log lines give the numbers.
+bool Avail(bool gate) { return gate || testinput::Active(); }
+bool Testing() { return testinput::Active(); }
 
 template <class T>
 T ReadSafe(uintptr_t p, T fallback) {
@@ -141,7 +148,12 @@ void* Player() {
 // input never looks like movement to the game).
 void SetAutoRun(bool on, const char* why, bool pad = false) {
     if (on) g_autoRunPad.store(pad, std::memory_order_relaxed);
-    if (g_autoRun.exchange(on) != on) logger::Info("AccessInput: auto-run {} ({})", on ? "on" : "off", why);
+    if (g_autoRun.exchange(on) == on) return;
+    logger::Info("AccessInput: auto-run {} ({})", on ? "on" : "off", why);
+    std::string world;
+    float p[3];
+    if (Testing() && devtools::Where(world, p))
+        logger::Info("AccessInput: (test) Death at {:.0f}, {:.0f}, {:.0f}", p[0], p[1], p[2]);
 }
 
 // ---- Lock-on toggle (controller)
@@ -229,6 +241,15 @@ void OnPad(DWORD user, XINPUT_GAMEPAD& g) {
     if (g_autoRun.load(std::memory_order_relaxed) && g_autoRunPad.load(std::memory_order_relaxed) &&
         gamestate::InGameplay() && !ai::autorun::PadStick(out.lx, out.ly))
         SetAutoRun(false, "stick pulled back");
+    if (Testing() && (in.lx != out.lx || in.rx != out.rx || in.ly != out.ly || in.ry != out.ry)) {
+        static ULONGLONG last = 0;
+        ULONGLONG t = GetTickCount64();
+        if (t - last > 2000) {
+            last = t;
+            logger::Info("AccessInput: (test) pad sticks in L {},{} R {},{} -> out L {},{} R {},{}", in.lx, in.ly, in.rx,
+                         in.ry, out.lx, out.ly, out.rx, out.ry);
+        }
+    }
     g.wButtons = out.buttons;
     g.bLeftTrigger = out.lt;
     g.bRightTrigger = out.rt;
@@ -255,6 +276,14 @@ void OnTick() {
     float dt = g_lastTick < 0 ? 0.0f : static_cast<float>(now - g_lastTick);
     g_lastTick = now;
     const bool play = gamestate::InGameplay();
+    if (Testing()) {
+        static int lastLocked = -1;
+        int locked = enemyinfo::LockedTarget() ? 1 : 0;
+        if (locked != lastLocked) {
+            lastLocked = locked;
+            logger::Info("AccessInput: (test) lock-on target {}", locked ? "set" : "none");
+        }
+    }
     if (!play && g_autoRun.load(std::memory_order_relaxed)) SetAutoRun(false, "left gameplay");
 
     if (int vk = g_autoRunKey.load(std::memory_order_relaxed)) {
@@ -358,6 +387,15 @@ void AimAssist(float* yawPitch, const float* prevOut, float dt, float minPitch, 
     const float cam[3] = {prevOut[12], prevOut[13], prevOut[14]};
     float y = yaw, p = pitch;
     auto r = ai::aimassist::Step(cam, y, p, feet, strength, dt);
+    if (Testing()) {
+        static double last = -1;
+        double t = timing::Seconds();
+        if (t - last > 0.25) {
+            last = t;
+            logger::Info("AccessInput: (test) aim assist {:.0f}%: {} ({:.2f} / {:.2f} degrees off)", strength * 100.0f,
+                         r.pull ? "pull" : "no pull", r.dYaw, r.dPitch);
+        }
+    }
     if (!r.pull) return;
     yaw = y;
     pitch = std::clamp(p, minPitch, maxPitch);
@@ -372,14 +410,14 @@ void AimAssist(float* yawPitch, const float* prevOut, float dt, float minPitch, 
 
 void Reload() {
     // Features disabled for now (accessinput.h k*Available) read as off: their ini values are ignored.
-    g_lockToggle = kLockOnToggleAvailable && config::GetBool(kControls, L"LockOnToggle", false);
-    g_holdMash = kHoldToMashAvailable && config::GetBool(kControls, L"HoldToMash", false);
-    g_aimAssist = kAimAssistAvailable
+    g_lockToggle = Avail(kLockOnToggleAvailable) && config::GetBool(kControls, L"LockOnToggle", false);
+    g_holdMash = Avail(kHoldToMashAvailable) && config::GetBool(kControls, L"HoldToMash", false);
+    g_aimAssist = Avail(kAimAssistAvailable)
                       ? std::clamp(config::GetFloat(kControls, L"AimAssist", 0.0f), 0.0f, 100.0f) / 100.0f
                       : 0.0f;
-    g_autoRunKey = kAutoRunAvailable ? config::GetKey(kControls, L"AutoRunKey", 0) : 0;
-    g_camLeft = kCameraKeysAvailable ? config::GetKey(kControls, L"CameraLeftKey", 0) : 0;
-    g_camRight = kCameraKeysAvailable ? config::GetKey(kControls, L"CameraRightKey", 0) : 0;
+    g_autoRunKey = Avail(kAutoRunAvailable) ? config::GetKey(kControls, L"AutoRunKey", 0) : 0;
+    g_camLeft = Avail(kCameraKeysAvailable) ? config::GetKey(kControls, L"CameraLeftKey", 0) : 0;
+    g_camRight = Avail(kCameraKeysAvailable) ? config::GetKey(kControls, L"CameraRightKey", 0) : 0;
     g_camSpeed = std::clamp(config::GetFloat(kControls, L"CameraKeySpeed", 1.0f), 0.2f, 3.0f);
     LoadMap();
     if (!g_autoRunKey.load() && !g_remapOn.load()) SetAutoRun(false, "setting changed");
@@ -390,31 +428,37 @@ void Reload() {
 void Install() {
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     g_padBuild = memory::Resolve(patches::kPadStateBuild);
-    // Features not checked in game yet (accessinput.h k*Available) get no hook and no per-frame work.
+    // Features not checked in game yet (accessinput.h k*Available) get no hook and no per-frame work (outside a test
+    // session).
+    const bool lockOk = Avail(kLockOnToggleAvailable), mashOk = Avail(kHoldToMashAvailable),
+               aimOk = Avail(kAimAssistAvailable), autoOk = Avail(kAutoRunAvailable), camOk = Avail(kCameraKeysAvailable);
+    if (Testing() && (lockOk != kLockOnToggleAvailable || mashOk != kHoldToMashAvailable || aimOk != kAimAssistAvailable ||
+                      autoOk != kAutoRunAvailable || camOk != kCameraKeysAvailable))
+        logger::Info("AccessInput: (test) test session: the features not checked in game yet are installed");
     auto off = [](const char* name, const char* key) {
         logger::Info("AccessInput: {}: not installed: being designed, disabled for now ([Controls] {} in DS2Fix.ini is "
                      "ignored)", name, key);
     };
-    if (!kLockOnToggleAvailable) off("lock-on toggle", "LockOnToggle");
+    if (!lockOk) off("lock-on toggle", "LockOnToggle");
     else if (uintptr_t a = memory::Resolve(patches::kPlayerInputBuilt))
         g_builtHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnInputBuilt);
-    if (!kHoldToMashAvailable) off("hold instead of mashing", "HoldToMash");
+    if (!mashOk) off("hold instead of mashing", "HoldToMash");
     else if (uintptr_t a = memory::Resolve(patches::kMashUpdate))
         hooks::Inline(g_mashHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&MashDetour));
-    if (!kAimAssistAvailable) off("aim assist", "AimAssist");
+    if (!aimOk) off("aim assist", "AimAssist");
     if (!kRemapAvailable)
         logger::Info("AccessInput: controller remapping: not installed: being designed, disabled for now ([Controller] in "
                      "DS2Fix.ini is ignored)");
     // The pad filter does the remapping and stops a controller's auto-run: only when one of them is available.
-    if (kRemapAvailable || kAutoRunAvailable) input::AddPadStateFilter(&OnPad);
-    if (!kAutoRunAvailable) off("auto-run", "AutoRunKey and the AutoRun controller target");
+    if (kRemapAvailable || autoOk) input::AddPadStateFilter(&OnPad);
+    if (!autoOk) off("auto-run", "AutoRunKey and the AutoRun controller target");
     else keymove::SetStickFilter(&OnKeyStick);
-    if (!kCameraKeysAvailable) off("camera keys", "CameraLeftKey / CameraRightKey / CameraKeySpeed");
-    if (kAutoRunAvailable || kCameraKeysAvailable) framelimiter::AddTickListener(&OnTick);
+    if (!camOk) off("camera keys", "CameraLeftKey / CameraRightKey / CameraKeySpeed");
+    if (autoOk || camOk || Testing()) framelimiter::AddTickListener(&OnTick);
     logger::Info("AccessInput: hooks: controller state {}{}, button mash {}",
-                 !kLockOnToggleAvailable ? "off" : g_builtHook ? "ok" : "MISSING",
-                 !kLockOnToggleAvailable || g_padBuild ? "" : " (pad map not found: no lock-on toggle)",
-                 !kHoldToMashAvailable ? "off" : g_mashHook ? "ok" : "MISSING");
+                 !lockOk ? "off" : g_builtHook ? "ok" : "MISSING",
+                 !lockOk || g_padBuild ? "" : " (pad map not found: no lock-on toggle)",
+                 !mashOk ? "off" : g_mashHook ? "ok" : "MISSING");
     Reload();
 }
 }  // namespace fixes::accessinput
