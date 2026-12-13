@@ -48,9 +48,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the same chance as the other models of their kind and level and random stats like them.
 
 ### Fixes
-- **Jump camera hold and Teleport Slash**: with the F2 Testing switch "Jump camera: hold through jumps" on, Teleport
-  Slash's dash no longer counts as a jump; the camera follows Death to a higher target as the game's own does
-  (before, it stayed at the old height looking up at him, then stepped up).
+- **No hang when closing right after a story video skip**: the game waited forever at exit for Steam leaderboard
+  lookups whose answers could no longer arrive; the close now goes on after 2 s.
 - **No false crash entry from Death Grip**: the movement log no longer trips a caught access violation (logged with a
   crash dump) when Death Grip aims at a target other than a grab point.
 - **Keyboard and mouse skip the opening story video**: in the new game / New Game Plus opening video, Space or a

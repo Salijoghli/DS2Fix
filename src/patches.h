@@ -969,6 +969,13 @@ inline constexpr PatchSpec kRolleyballUpdate{
     "48 8B C4 55 56 57 48 8D 6C 24 80 48 81 EC 80 01 00 00 48 C7 45 F8 FE FF FF FF 48 89 58 18 0F 29 70 D8 0F 29 78 C8 "
     "44 0F 29 40 B8 44 0F 29 48 A8 44 0F 29 50 98 0F 28 F1 48 8B D9 E8",
     0, 0x64B67C, 0};
+// Game shutdown (0x1401324E4) -> 0x1409EB6C8 on the game singleton's +0x38 object (gfc::SteamLeaderboardManager):
+// `while (IsBusy()) { Pump(); Sleep(100); }`. Hooked: the loop's busy test right after IsBusy (vtbl+0x10) returned,
+// `mov rcx, rdi; test al, al` (rdi = the manager). Mid hook (src/fixes/exitwait.cpp): al = 0 ends the wait.
+inline constexpr PatchSpec kLeaderboardExitWait{
+    "exitwait.leaderboard",
+    "48 8B 07 FF 50 28 B9 64 00 00 00 FF 15 ?? ?? ?? ?? 48 8B 07 48 8B CF FF 50 10 48 8B CF 84 C0 75 DF",
+    26, 0x9EB713, 0};
 // PlayerClimb (the climbing move state: vine / handhold walls; vtable 0x141570B30, class global via slot 8) update,
 // vtable slot 0x90 (0x140609F84, (state, float dt)): counts down a timer at +0x26C by dt, works out the character's
 // new transform and sets +0x263 when this frame's move exceeds 0.5 units (|delta|^2 > 0.25) or the rotation 0.01; the
@@ -2282,7 +2289,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
-                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
+                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kLeaderboardExitWait, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
