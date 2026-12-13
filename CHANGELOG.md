@@ -12,14 +12,14 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v0.7.3 (2026-12-13)
+
 ### New
 - **Lock-on toggle (pad), aim assist, auto-run key and camera turn keys** (all off by default; Mod Settings > Controls >
   Accessibility): the rows are no longer greyed out. **Lock-on toggle (pad)**: a press of LT locks on, the next press
   lets go (menus end it). **Aim assist** (0-100%) pulls the view onto the enemy under or next to the reticle
   while aiming; **Auto-run** starts and stops running forward on a key (left / right steer, Back stops it, menus end
   it); **Cam left / Cam right** turn the camera with keys, like the mouse.
-- **Menu-close freeze diagnostics**: the log names a menu-close transition that lost its start call or stayed up
-  5 s (the high-FPS white overlay after leaving a menu). F2 Testing switch "Menus: hold the transition call", off.
 - **Possessed weapons' frames in red**: in the inventory grid (and its overview of equipped items), the possessed
   weapon's sacrifice list and the merchant lists, a possessed weapon's tile frame (and its equipped border) is now
   the same red as its name (no pink), instead of the game's pale frame.
@@ -69,9 +69,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Hard-edged light patches inside areas**: 0.7.2's fix for the darkening inside an area's ambient light left
   straight-edged lighter or darker patches on the ground and rocks where two areas' light overlap (e.g. the icy caves
   at the start of the story). The darkening fix now cleans up after itself like the game does, so the patches are gone.
-- **Shade switching near Vulgrim**: by the Weeping Crag's dungeon entrance (and wherever the camera is in the outer
-  half of an area's ambient light box) the shaded ground and rocks turned darker or lighter as the camera moved. The
-  darkening fix only counted the camera as inside a box in its inner half; it now uses the whole box.
+- **Shade switching in the outer part of an area's light**: with the camera in the outer half of an area's ambient
+  light box (measured near Vulgrim, by the Weeping Crag's dungeon entrance), the shaded ground and rocks could turn
+  darker or lighter as the camera turned. The darkening fix counted the camera as inside a box only in its inner half;
+  it now uses the whole box.
 - **Cave wall going black at one camera angle**: in a cave (area Z2_OS_08_06) the wall over
   the archway turned black when the camera turned past one angle and came back when it turned back. One of the area's
   light boxes is missing its light data and drew black over its neighbour's light whenever the game happened to draw it
@@ -88,9 +89,6 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   starts loading, which at the 60 FPS loading cap was 1.7-1.9 s of a loading screen with nothing happening. DS2Fix now
   runs those frames at 240 FPS (about 0.5 s), then the loading screen goes back to 60. Together with the faster
   unpacking a travel went from 5.3-5.6 s to 3.3-3.4 s. With `[FrameLimiter] MaxFps` under 60 it stays off.
-- **Teleport Slash hits the enemy you're locked on to**: with several enemies around, the Harbinger skill often went
-  to another one than the locked-on enemy. Locked on, it now goes to that enemy whenever the skill would accept it
-  (alive and reachable); otherwise, and without lock-on, it picks as before.
 - **Faster name lookups (Soul Splitter split ~2 ms shorter)**: the game keeps every name in one table with a fixed
   3,001 slots for about 46,600 names, so each lookup searched a chain of about 9 entries. DS2Fix gives the table more
   slots once it outgrows them (about 1 entry per lookup). Everything that copies names gets quicker; the Soul Splitter
@@ -103,27 +101,6 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Shop key letters over controller buttons**: with a controller connected, the shop showed Q / E / A / D over the
   game's LB / RB / LT / RT after a keyboard key was pressed. The letters (and the category bar's left box) now
   follow the prompts the game itself shows; the name editor's button bar does the same.
-
-### Changes
-- **No more F2 Testing switches** for possessed frames in red, the room above Death's head in the inventory picture,
-  both pole jump helps (stick away + Jump, Jump alone), Esc / Start held over a scene's end (no pause menu) and rail
-  cameras without the height / side offset, and moves whose short timing window one slow frame stepped over (the
-  Death Grip swing release) and an area's ambient light drawn whole while the camera is inside it, and area lights missing
-  their cube maps left out: always on.
-- **New Game Plus again** is confirmed in play and no longer has an F2 Testing switch.
-- **Confirmed in play**: the shop keys (Q / E, A / D, with their key letters) no
-  longer have an F2 Testing switch; they're simply on.
-- **No more F2 Testing switches** for the camera editor and Appearance... without the pause menu, the shorter Soul
-  Splitter split (Death's data stored after the split, the bigger name table), turning Death in the inventory,
-  possessed names in red, no greyed Upgrade on a named maxed weapon and the Foundry's third heartstone: always on.
-- **No more F2 Testing switches** for the HUD layout from the first frame, chests from level 21 on, the faster
-  unpacking, Soul Splitter on the controller and Soul Splitter on the Use Gear key: always on.
-- **No more F2 Testing switches** for control back after a scene skip (no late scripted walk), the gear wheel with
-  one lock-on target and the speaker name of Absalom's shared fight lines: always on.
-- **No more F2 Testing switches** for the frame limiter's timer wait, the pause menu at 30 FPS, the still picture
-  behind the pause menu and the unmirrored medallion with the health bars at the top right: always on.
-- **No more F2 Testing switch** for quick presses at low frame rates (a press let go before the next frame still
-  counts): always on.
 
 ## v0.7.2 (2026-12-11)
 

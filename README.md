@@ -76,21 +76,21 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 **World map, saves and extras**
 - Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more) that stay put when zooming
 - Automatic backups before the game overwrites a save, with a way to restore one
+- New Game Plus again after finishing a New Game Plus run
 - Cheats (off by default)
 
 ## Settings
 
 Choose **Mod Settings** in the pause or title menu: every setting is there. Changes are saved to `DS2Fix.ini` at
 once and most apply right away; settings marked * apply the next time the game starts. You can also edit
-`DS2Fix.ini` with a text editor while the game is closed; each setting is explained there. **F2** opens the developer
-menu (diagnostics and test tools).
+`DS2Fix.ini` with a text editor while the game is closed; each setting is explained there.
 
 ## Reporting a problem
 
-Choose **Mod Settings** (pause menu) → **General** → **Stability** → **Export problem report** (or F2 → **Dev** →
-**Diagnostics**), then send the zip it puts on your Desktop with a few words about what happened and when. If the game
-crashed, start it once more and export then; the logs of the last 5 sessions are included. Save games are not, and
-your user and computer name are blanked out.
+Choose **Mod Settings** (pause menu) → **General** → **Stability** → **Export problem report**, then send the zip it
+puts on your Desktop with a few words about what happened and when. If the game crashed, start it once more and export
+then; the logs of the last 5 sessions are included. Save games are not, and your user and computer name are blanked
+out.
 
 ## More
 
