@@ -190,6 +190,7 @@ add_library(DS2Fix SHARED
     src/fixes/envvolume.cpp
     src/scriptvm.cpp
     src/fixes/dialogskip.cpp
+    src/fixes/exitwait.cpp
     src/fixes/menustuck.cpp
     src/fixes/savebackup.cpp
     src/dinput8.def)
@@ -314,6 +315,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_envvolume.cpp
         tests/test_introlo.cpp
         tests/test_dialogskip.cpp
+        tests/test_exitwait.cpp
         tests/test_scriptfixes.cpp
         tests/test_leveldefer.cpp
         tests/test_jumpcam.cpp

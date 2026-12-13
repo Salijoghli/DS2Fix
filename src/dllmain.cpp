@@ -74,6 +74,7 @@
 #include "fixes/drawdiff.h"
 #include "fixes/envvolume.h"
 #include "fixes/dialogskip.h"
+#include "fixes/exitwait.h"
 #include "fixes/menustuck.h"
 #include "fixes/resolution.h"
 #include "fixes/shadows.h"
@@ -192,6 +193,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::chestbands::Install();  // chests from level 21 roll their 17-20 band (loaded loot tables, in memory)
     fixes::cutweapons::Install();  // cut weapons in chests ([Loot] CutWeapons, off by default; item roll hooks)
     fixes::dialogskip::Install();  // Space line skip lost after a talk (game bug)
+    fixes::exitwait::Install();    // close hang while Steam leaderboard lookups are out (game bug)
     fixes::appearance::Install();
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it

@@ -82,6 +82,20 @@ the unloaded module. The logger's statics live in the library init segment (`#pr
 `src/log.cpp`), so they outlive every other file's, and its last one logs `DS2Fix: closed cleanly` once the
 teardown is done (`tools/exitcheck.ps1`).
 
+**Close hang while Steam leaderboard lookups are out** (`src/fixes/exitwait.cpp`, 2026-12-13; hang dumps of the
+videokeys / videokeys2 sessions, 2026-12-12). A close within about a second of a story video skip hung the game in its
+shutdown for minutes (pad or keyboard skip alike). The main thread sat in 0x1409EB6C8, called by the game singleton's
+(0x141FF3210) shutdown 0x1401324E4 on its +0x38 object, `gfc::SteamLeaderboardManager` (vtable 0x14137B6F8, RTTI
+name): `if (+0x72 && +0x74) while (IsBusy()) { Pump(); Sleep(100); }`. IsBusy (vtable +0x10, 0x14077E2C0) = the
+current request (+0x90) still has a Steam API call out (+0x18, the SteamAPICall_t handle, != 0). The request (made by vtable +0x20, 0x14077DD38, as the
+leaderboards are set up) asks Steam to find each leaderboard (a `CCallResult` for `LeaderboardFindResult_t`, callback
+1104, at request +0x28). Steam delivers call results only inside `SteamAPI_RunCallbacks`, which the game calls from
+its main loop; Pump (vtable +0x28, 0x14077DE7C) does nothing while lookups are out. So a close while they are in flight
+can never finish the wait. The hang dumps hold only stacks (no heap); the stacks show the main thread in this loop's Sleep. Fix: a mid hook on the loop's busy test (0x1409EB713) ends the
+wait after 2 s (`exitwaitlogic.h`); the shutdown then flushes the leaderboard lists and releases the manager as after
+a finished request. Logged: `ExitWait: a Steam leaderboard lookup is still out at the close (call 0x...)` and `ExitWait:
+stopped waiting ... after 2.0 s`. Always on.
+
 Hooks go in while the game runs (the hook thread `InitHooks` runs beside the game thread from the first logo on),
 so a hooked function can be called the moment its jump is written. Two rules follow, both kept by helpers:
 - **Inline hooks**: `hooks::Inline(g_hook, target, detour)` (`src/inlinehook.h`), never

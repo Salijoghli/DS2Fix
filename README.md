@@ -35,6 +35,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - No black bars when locked on or in cutscenes
 - Optional Vulkan renderer (DXVK, included)
 - The game keeps running when you Alt-Tab away
+- Less heat: the frame cap waits without spinning the CPU, and the paused game runs at 30 FPS behind a still picture
 
 **Camera and controls**
 - Camera options with a live camera editor; the camera stands still behind the pause menu
