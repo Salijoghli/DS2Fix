@@ -422,8 +422,19 @@ bool InImage(const void* p) {
 // drops it when its world goes, this is the check for what is left (its memory is looked up before it is read: a
 // freed world's pages faulted here, logged as first-chance exceptions after the end credits; the guard stays for a
 // page that goes between the look-up and the read).
+// The look-ups go through a per-thread cache (gearowner::LookupCache): a VirtualQuery on the player's heap region
+// costs 0.1-0.5 ms and these checks run many times a frame.
+bool OwnerReadable(const void* p, size_t n) {
+    thread_local gearowner::LookupCache cache;
+    auto v = reinterpret_cast<uintptr_t>(p);
+    double now = timing::Seconds();
+    if (cache.Hit(v, n, now)) return true;
+    if (!memory::Readable(p, n)) return false;
+    cache.Store(v, n, now);
+    return true;
+}
 bool OwnerAlive(void* owner) {
-    if (!owner || !memory::Readable(owner, 12)) return false;
+    if (!owner || !OwnerReadable(owner, 12)) return false;
     __try {
         auto* p = static_cast<char*>(owner);
         return InImage(*reinterpret_cast<void**>(p)) && *reinterpret_cast<uint32_t*>(p + 8) != 0xdeaddeadu;
@@ -436,13 +447,13 @@ bool OwnerAlive(void* owner) {
 // (+0x48) with the list (+0x40) already gone, and the game's getComponent (0x14095FB78, under getActiveGear and the
 // inventory reads) then reads address 0 (a first-chance exception and a crash dump each time, 2026-12-09 session).
 bool OwnerComponentsOk(void* owner) {
-    if (!memory::Readable(static_cast<char*>(owner) + 0x40, 12)) return false;
+    if (!OwnerReadable(static_cast<char*>(owner) + 0x40, 12)) return false;
     __try {
         auto* p = static_cast<char*>(owner);
         int count = *reinterpret_cast<int*>(p + 0x48);
         auto* list = *reinterpret_cast<void**>(p + 0x40);
         return gearowner::ComponentsIntact(count, count > 0 && gearowner::CountPlausible(count) && list &&
-                                                      memory::Readable(list, static_cast<size_t>(count) * 8));
+                                                      OwnerReadable(list, static_cast<size_t>(count) * 8));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }

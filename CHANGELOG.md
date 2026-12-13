@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### Fixes
+- **Much higher frame rate** (DirectX 9 and Vulkan): a DS2Fix check on the player (behind gear switching and the gun
+  keys) asked Windows about memory in a way that got slower the longer you played. It ran many times a frame and took
+  most of the game's CPU time. It now checks at most every half second. In our tests: about 190 fps instead of 46-72
+  in a busy cave, and 30-80 % more elsewhere.
 - **Soul Splitter keeps the camera**: a split no longer pulls the camera in closer (it kept jumping from ~160 to 120),
   and a rejoin no longer swings the view behind Death and through him: the camera keeps its distance and view.
 

@@ -90,3 +90,35 @@ TEST_CASE("gearowner: an owner being taken apart is not read") {
     CHECK(ComponentsIntact(gearowner::kMaxComponents, true));
     CHECK_FALSE(gearowner::CountPlausible(gearowner::kMaxComponents + 1));
 }
+
+TEST_CASE("gearowner: a readable range is reused for half a second, then looked up again") {
+    gearowner::LookupCache c;
+    const uintptr_t owner = 0x122d50c0;
+    CHECK_FALSE(c.Hit(owner, 12, 10.0));  // nothing known yet
+    c.Store(owner, 12, 10.0);
+    CHECK(c.Hit(owner, 12, 10.0));
+    CHECK(c.Hit(owner, 12, 10.49));
+    CHECK(c.Hit(owner + 4, 8, 10.2));          // inside the range
+    CHECK_FALSE(c.Hit(owner + 4, 12, 10.2));   // runs past it
+    CHECK_FALSE(c.Hit(owner - 8, 12, 10.2));   // starts before it
+    CHECK_FALSE(c.Hit(owner, 12, 10.5));       // too old: looked up again
+    CHECK_FALSE(c.Hit(owner, 12, 9.0));        // clock before the look-up (never trusted)
+    c.Store(owner, 12, 10.5);                  // refreshed in place
+    CHECK(c.Hit(owner, 12, 10.9));
+}
+
+TEST_CASE("gearowner: the look-up cache keeps the owner, its fields and the list apart") {
+    gearowner::LookupCache c;
+    c.Store(0x1000, 12, 1.0);
+    c.Store(0x1040, 12, 1.0);
+    c.Store(0x9000, 56, 1.0);
+    CHECK(c.Hit(0x1000, 12, 1.1));
+    CHECK(c.Hit(0x1040, 12, 1.1));
+    CHECK(c.Hit(0x9000, 56, 1.1));
+    CHECK_FALSE(c.Hit(0x9000, 64, 1.1));  // a longer list (more components) is looked up
+    c.Store(0x9000, 64, 1.2);
+    c.Store(0xA000, 8, 1.2);              // a fifth range pushes out the oldest slot
+    CHECK_FALSE(c.Hit(0x1000, 12, 1.3));
+    CHECK(c.Hit(0x9000, 64, 1.3));
+    CHECK(c.Hit(0xA000, 8, 1.3));
+}
