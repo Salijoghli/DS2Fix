@@ -12,6 +12,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### New
+- **Vulkan is the default renderer**: on the fixed build it runs faster than DirectX 9 everywhere we measured, with
+  steadier frames (1 % lows about twice as high). Picks DirectX 9 by itself if Vulkan can't start. A DS2Fix.ini that
+  already says `Renderer = DirectX9` keeps it. Mod Settings > Graphics > Display > Renderer.
+
 ### Fixes
 - **Much higher frame rate** (DirectX 9 and Vulkan): a DS2Fix check on the player (behind gear switching and the gun
   keys) asked Windows about memory in a way that got slower the longer you played. It ran many times a frame and took

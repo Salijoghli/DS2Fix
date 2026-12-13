@@ -303,11 +303,11 @@ std::vector<Setting> Build() {
          true});
     {
         Setting r{"Graphics/Display", L"Graphics", L"Renderer", "Renderer",
-                  "DirectX9 = the game's own renderer. Vulkan = the same game drawn through DXVK (Direct3D 9 on Vulkan, "
-                  "shipped with DS2Fix in DS2Fix\\dxvk): can run smoother on some PCs; DXVK's own settings go in "
+                  "Vulkan (default) or the game's own DirectX9. Vulkan draws the same game through DXVK (Direct3D 9 on "
+                  "Vulkan, shipped with DS2Fix in DS2Fix\\dxvk), with steadier frame times. DXVK's own settings go in "
                   "DS2Fix\\dxvk\\dxvk.conf. If Vulkan can't start, the game runs on DirectX 9 (DS2Fix.log says why). "
                   "Takes effect after restarting the game.",
-                  K::Choice, 0, 0, 0, nullptr, L"DirectX9", {L"DirectX9", L"Vulkan"}, true};
+                  K::Choice, 0, 0, 0, nullptr, L"Vulkan", {L"DirectX9", L"Vulkan"}, true};
         // Vulkan is offered only while DS2Fix\dxvk\d3d9.dll is there (a value already set is still shown).
         r.choiceAvailable = [](const Setting&, const wchar_t* choice) {
             return _wcsicmp(choice, L"Vulkan") != 0 || fixes::renderer::DxvkAvailable();
