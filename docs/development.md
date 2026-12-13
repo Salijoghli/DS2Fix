@@ -2385,6 +2385,23 @@ locked on before aiming, that enemy) and its position (WorldObject vtable `+0x70
 matrix was built from the state's yaw / pitch (`+0xA0 / +0xA4`; back row `(sin p sin y, -sin p cos y, cos p)`), and
 eases them toward it (`aimassist::Step`). The game's look step then adds the player's own input.
 
+## VirtualQuery on hot paths (frame rate, found 2026-12-13)
+
+`memory::Readable` / `LooksLikeObject` ask VirtualQuery, and VirtualQuery sizes the region it answers for by walking
+its pages: on a small region it costs a few microseconds, on the game's big heap regions far more. The player object
+(the gear owner) sits in a heap region of 27-100+ MB that grows during a session; one look-up there took 0.12-0.46 ms
+(timed from outside with VirtualQueryEx on the same address). gearscroll's owner checks (`OwnerAlive`,
+`OwnerComponentsOk`, three look-ups per `Owner()`) ran many times a frame: the gun's input context hook calls
+`Owner()`, and the gear ticks check the owner several times. A thread sampler (suspend + RIP + scanned return
+addresses) on the game thread found 75-85 % of its samples in `ntdll` under `Readable` from those two functions, on
+DirectX 9 and Vulkan alike: the game was "CPU-bound" mostly on DS2Fix's look-ups. How bad it got depended on the
+region's size, so it varied by launch and grew with play time: that is why the earlier Vulkan vs DirectX 9 rounds at
+the Z2_OS_08_06 cave disagreed (Vulkan 46 or 63 fps, DirectX 9 68-72 in one launch and 48 in another).
+Fix: the owner checks look up through a per-thread `gearowner::LookupCache` (a range found readable is reused for
+0.5 s; the reads after it stay under SEH, so a page freed in that window is a caught fault). Rule for new code: no
+`memory::Readable` / `LooksLikeObject` on a per-frame or per-call path without a cache like this; prefer SEH-guarded
+reads there.
+
 ## How hooks are written safely, and the hang watchdog
 
 Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page

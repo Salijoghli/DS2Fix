@@ -11,6 +11,9 @@
 // Soul Splitter's souls are other gear owners than getPlayer only for a moment (the player is the soul in control), so
 // outside loads a different player doesn't drop the owner. Pure logic, unit tested (tests/test_gearowner.cpp).
 
+#include <cstddef>
+#include <cstdint>
+
 namespace gearowner {
 struct Watch {
     const void* parked = nullptr;  // the owner put aside while a load runs
@@ -48,4 +51,38 @@ inline bool CountPlausible(int count) { return count <= kMaxComponents; }
 inline bool ComponentsIntact(int count, bool listReadable) {
     return count <= 0 || (CountPlausible(count) && listReadable);
 }
+
+// Recent memory look-ups of the owner checks. VirtualQuery sizes the region it answers for by walking its pages, and
+// the player sits in a heap region of 30-100+ MB that grows during a session: one look-up took 0.1-0.5 ms, and the
+// owner checks ran many times a frame (the gun's input context hook, the gear ticks), so the game thread spent most
+// of each frame in VirtualQuery (2026-12-13: 75-85% of its samples, 46-50 fps instead of ~70 at the cave spot, on
+// DirectX 9 and Vulkan alike). A range found readable is taken as still readable for kReuseSec; the reads after the
+// check stay under SEH, so a page freed in that time is a caught fault, not a crash.
+struct LookupCache {
+    static constexpr double kReuseSec = 0.5;
+    static constexpr int kSlots = 4;  // the owner, its component fields, the component list (+1 spare)
+    struct Slot {
+        uintptr_t lo = 0, hi = 0;  // [lo, hi) found readable
+        double at = -1;            // when
+    };
+    Slot slots[kSlots];
+    int next = 0;
+
+    // [p, p + n) was found readable less than kReuseSec ago.
+    bool Hit(uintptr_t p, size_t n, double now) const {
+        for (const Slot& s : slots)
+            if (s.at >= 0 && now >= s.at && now - s.at < kReuseSec && p >= s.lo && p + n <= s.hi) return true;
+        return false;
+    }
+    // [p, p + n) was just found readable (only readable answers are kept).
+    void Store(uintptr_t p, size_t n, double now) {
+        for (Slot& s : slots)
+            if (s.lo == p && s.hi == p + n) {
+                s.at = now;
+                return;
+            }
+        slots[next] = Slot{p, p + n, now};
+        next = (next + 1) % kSlots;
+    }
+};
 }  // namespace gearowner
