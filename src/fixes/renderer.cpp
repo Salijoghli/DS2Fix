@@ -80,7 +80,8 @@ void OnDeviceFailed(long hr) {
 void InstallEarly(const std::wstring& gameDir) {
     g_dxvkDir = gameDir + L"DS2Fix\\dxvk\\";
     std::wstring value = config::GetString(L"Graphics", L"Renderer");
-    bool vulkan = _wcsicmp(value.c_str(), L"Vulkan") == 0;
+    // Default (no value): Vulkan while DXVK is installed.
+    bool vulkan = _wcsicmp(value.c_str(), L"Vulkan") == 0 || (value.empty() && DxvkAvailable());
     if (!value.empty() && !vulkan && _wcsicmp(value.c_str(), L"DirectX9") != 0)
         logger::Warn("Renderer: [Graphics] Renderer = {} is not DirectX9 or Vulkan; using DirectX9", Narrow(value));
     g_status.askedVulkan = vulkan;
