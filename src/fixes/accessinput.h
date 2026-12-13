@@ -7,7 +7,7 @@ namespace fixes::accessinput {
 // Not checked in game yet: while false (outside a test session, see accessinput.cpp) a feature's hook / per-frame work is not installed, its [Controls] values in
 // DS2Fix.ini are ignored and its Mod Settings rows are greyed out. Set each to true once it has been checked in game.
 // Controller remapping (the Controller tab, [Controller]) follows kRemapAvailable.
-constexpr bool kLockOnToggleAvailable = false;  // [Controls] LockOnToggle (controller)
+constexpr bool kLockOnToggleAvailable = true;   // [Controls] LockOnToggle (controller)
 constexpr bool kHoldToMashAvailable = false;    // [Controls] HoldToMash
 constexpr bool kAimAssistAvailable = true;      // [Controls] AimAssist
 constexpr bool kAutoRunAvailable = true;        // [Controls] AutoRunKey (keyboard)

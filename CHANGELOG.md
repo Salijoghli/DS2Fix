@@ -13,8 +13,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
-- **Aim assist, auto-run key and camera turn keys** (all off by default; Mod Settings > Controls > Accessibility): the
-  rows are no longer greyed out. **Aim assist** (0-100%) pulls the view onto the enemy under or next to the reticle
+- **Lock-on toggle (pad), aim assist, auto-run key and camera turn keys** (all off by default; Mod Settings > Controls >
+  Accessibility): the rows are no longer greyed out. **Lock-on toggle (pad)**: a press of LT locks on, the next press
+  lets go (menus end it). **Aim assist** (0-100%) pulls the view onto the enemy under or next to the reticle
   while aiming; **Auto-run** starts and stops running forward on a key (left / right steer, Back stops it, menus end
   it); **Cam left / Cam right** turn the camera with keys, like the mouse.
 - **Menu-close freeze diagnostics**: the log names a menu-close transition that lost its start call or stayed up

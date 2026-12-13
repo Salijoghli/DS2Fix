@@ -413,7 +413,7 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     CHECK_FALSE(fixes::narration::Available());
     CHECK_FALSE(fixes::audio::MonoAvailable());
     CHECK_FALSE(fixes::postfx::FlashAvailable());
-    CHECK_FALSE(fixes::accessinput::LockOnToggleAvailable());
+    CHECK(fixes::accessinput::LockOnToggleAvailable());  // game test 2026-12-13
     CHECK_FALSE(fixes::accessinput::HoldToMashAvailable());
     CHECK(fixes::accessinput::AimAssistAvailable());   // game test 2026-12-13
     CHECK(fixes::accessinput::AutoRunAvailable());     // game test 2026-12-13
@@ -422,7 +422,6 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     const std::pair<const wchar_t*, const wchar_t*> rows[] = {
         {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
         {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Vision", L"FlashReduction"},
-        {L"Controls", L"LockOnToggle"},
         {L"Controls", L"HoldToMash"},
     };
     for (auto& [section, key] : rows) {
