@@ -33,7 +33,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Borderless fullscreen, wider field of view, more draw distance, stable lighting, shadow resolution
 - Graphics presets, ambient occlusion, film grain and other post effects; bloom above 1 keeps lava coloured
 - No black bars when locked on or in cutscenes
-- Optional Vulkan renderer (DXVK, included)
+- Vulkan renderer (DXVK, included) by default; DirectX 9 is still a choice
 - The game keeps running when you Alt-Tab away
 - Less heat: the frame cap waits without spinning the CPU, and the paused game runs at 30 FPS behind a still picture
 
