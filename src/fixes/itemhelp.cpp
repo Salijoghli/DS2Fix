@@ -1342,6 +1342,50 @@ bool SafeShopDraw(void* root) {
     }
 }
 
+// The Serpent Tome (ui_tome/tomemenu): its Share view's item header (shopnamelogic.h: the inventory header's Label,
+// 382.95 px at 24), fitted like the inventory's. The tome's movie is found by its URL while the tome window is in front.
+NameFit g_tomeFit = {"_root.m_PageMC.m_ShareMC.m_ItemHeader.textField", false};
+void* g_tomeRoot = nullptr;      // the tome movie g_tomeFit was measured in
+void* g_tomeNot[8] = {};         // movies drawn with the tome window in front that aren't the tome
+int g_tomeNotCount = 0;
+void* g_tomeWindow = nullptr;    // the tome window those were seen with
+bool IsTomeRoot(void* root) {
+    void* w = gamestate::ActiveWindowNow();
+    const char* name = w ? gamestate::WindowName(w) : nullptr;
+    if (!name || !strstr(name, "ui_tome/")) return false;
+    if (w != g_tomeWindow) {
+        g_tomeWindow = w;
+        g_tomeRoot = nullptr;
+        g_tomeNotCount = 0;
+        ResetFit(g_tomeFit);
+    }
+    if (root == g_tomeRoot) return true;
+    for (int i = 0; i < g_tomeNotCount; ++i)
+        if (g_tomeNot[i] == root) return false;
+    std::string url;
+    gfx::GetString(root, "_root._url", url);
+    if (textscroll::UrlKey(url).find("tomemenu") != std::string::npos) {
+        g_tomeRoot = root;
+        ResetFit(g_tomeFit);
+        logger::Info("ItemHelp: tome movie found ({})", textscroll::UrlKey(url));
+        return true;
+    }
+    if (g_tomeNotCount < 8) g_tomeNot[g_tomeNotCount++] = root;
+    return false;
+}
+void TomeDraw(void* root) {
+    if (!IsTomeRoot(root)) return;
+    FitName(root, g_tomeFit, menutext::RarityName() || menutext::LevelMarker());
+}
+bool SafeTomeDraw(void* root) {
+    __try {
+        TomeDraw(root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // The sacrifice screen's title (m_PossessedName: the movie sets htmlText = the weapon's name, white from the field's
 // own format) in the possessed red too. Read every frame: the movie's next htmlText (on every highlight) brings its
 // white back.
@@ -1406,6 +1450,12 @@ void OnDraw(void* root) {
         shopFailed = true;
         ++g_faultsOther;
         logger::Write("ItemHelp: exception in the merchant name fit; names left at the game's size there");
+    }
+    static bool tomeFailed = false;
+    if (!tomeFailed && root && !SafeTomeDraw(root)) {
+        tomeFailed = true;
+        ++g_faultsOther;
+        logger::Write("ItemHelp: exception in the tome name fit; names left at the game's size there");
     }
     if (!InventoryOpen()) {
         if (GenPanel* g = GenFor(root, false)) {

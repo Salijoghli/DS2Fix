@@ -3290,8 +3290,15 @@ rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check.
   paths only); the rows get `setTextFormat` only (no `setNewTextFormat`), so the next item's name the renderer sets on
   scrolling comes in at the game's size. The font: `$MenuFontLarge` is Ascender Serif (font_default.swf, DefineFont3 id
   1); the game's textWidth is its advances' plain sum at the size, without kerning (matches every width logged in the
-  inventory within 1 px; unit tested). The tome (`ui_tome/tomemenu`, the Serpent Tome's gifts) is not dumped: its name
-  fields are unknown, no fit there.
+  inventory within 1 px; unit tested). The tome (`ui_tome/tomemenu`, TomeMenu.swf, dumped 2026-12-15 with the
+  dump build: hook on Scaleform's SWF header check at 0x140A30150, rsi = the Scaleform File, branch research/dump):
+  items have a name only in its Share view (the item picker for sending a gift; the gift view shows a gift's items as
+  icons, `m_GiftItemMC.m_Item1..5`): `_root.m_PageMC.m_ShareMC.m_ItemHeader.textField`, SH_CLIK_Library's `Header`
+  Label (sprite 258, character 257, `$MenuFontLarge` 24, -40..7619 twips = 382.95 px; read back in game: `_width`
+  382.95, "Chaos Fang (Legendary)" textWidth 238.6) = the inventory header's field; `OnInventoryItemChange` sets
+  `.text = name` and the textField's colour. itemhelp fits it like the inventory header while the `ui_tome/` window is
+  in front (the movie found by its URL `tomemenu`; log `ItemHelp: tome movie found`). The Share view opens with
+  `moviecall=tomemenu|_root.toggleMode(share)` (it lists Steam friends to send to: never press Select there).
 
 ## The game's menus behind the Mod Settings page
 
