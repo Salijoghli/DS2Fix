@@ -510,6 +510,19 @@ inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h, bool 
     return {x, in.t, x + w, in.t + h};
 }
 
+// The DS2Fix version line (a w x h text box): right after the page title's text ("Mod Settings", its right end and
+// bottom line on the stage), sharing its bottom line, kVersionGap after it; kept inside the visible stage (kMargin in).
+// With the title not measured (titleR <= 0): the top right corner of the visible stage.
+constexpr double kVersionGap = 14, kVersionSize = 15, kVersionColor = 0xA0A0A0;
+inline Rect VersionPlace(const Rect& vis, double titleR, double titleB, double w, double h) {
+    Rect in{vis.l + kMargin, vis.t + kMargin, vis.r - kMargin, vis.b - kMargin};
+    double x = titleR > 0 ? titleR + kVersionGap : in.r - w;
+    double y = titleR > 0 ? titleB - h : in.t;
+    x = std::max(in.l, std::min(x, in.r - w));
+    y = std::max(in.t, std::min(y, in.b - h));
+    return {x, y, x + w, y + h};
+}
+
 // Where a row's tooltip may go: the visible stage down to the list area's bottom (below it the page's bottom band,
 // with the nav prompts, draws over the tooltip; review in game 2026-12-08: the last row's went under it).
 inline Rect TipRoom(const Area& a) { return {a.vis.l, a.vis.t, a.vis.r, std::min(a.vis.b, a.bottom + kMargin)}; }

@@ -21,6 +21,7 @@
 #include "log.h"
 #include "memory.h"
 #include "settings.h"
+#include "versionlogic.h"
 
 namespace diag {
 namespace {
@@ -302,6 +303,10 @@ std::vector<std::string> LateInfo() {
 std::wstring GameDir() { return g_gameDir; }
 std::wstring OptionsFilePath() { return g_optionsPath; }
 std::vector<std::string> HeaderLines() { return g_header; }
+const std::string& DisplayVersion() {
+    static const std::string v = versionlogic::Display(DS2FIX_VERSION, DS2FIX_NEWEST_TAG);
+    return v;
+}
 
 void WriteHeader(const std::wstring& gameDir) {
     g_startTick = GetTickCount64();
@@ -311,7 +316,8 @@ void WriteHeader(const std::wstring& gameDir) {
     TIME_ZONE_INFORMATION tz{};
     DWORD tzr = GetTimeZoneInformation(&tz);
     long bias = -(tz.Bias + (tzr == TIME_ZONE_ID_DAYLIGHT ? tz.DaylightBias : 0));
-    Add(std::format("DS2Fix    {} (commit {}, built {})", DS2FIX_VERSION, DS2FIX_COMMIT, DS2FIX_BUILD_DATE));
+    Add(std::format("DS2Fix    {} (commit {}, built {}; shown in game as {})", DS2FIX_VERSION, DS2FIX_COMMIT,
+                    DS2FIX_BUILD_DATE, DisplayVersion()));
     Add(std::format("Started   {:04}-{:02}-{:02} {:02}:{:02}:{:02} (UTC{}{:02}:{:02}), process id {}", t.wYear, t.wMonth,
                     t.wDay, t.wHour, t.wMinute, t.wSecond, bias < 0 ? '-' : '+', std::abs(bias) / 60,
                     std::abs(bias) % 60, GetCurrentProcessId()));

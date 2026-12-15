@@ -22,6 +22,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Movable minimap**: with the HUD layout preset at Custom, the minimap can be moved and resized like the other HUD
   parts; its quest markers, Dust and the waypoint stay on it at any place, size and screen shape. Mod Settings >
   Interface > HUD layout > Minimap (`[HUDLayout] MinimapX / MinimapY / MinimapScale`).
+- **DS2Fix version in game**: the Mod Settings page shows the DS2Fix version next to its title, so you can tell
+  which version you run without opening the log.
 
 ### Fixes
 - **Skip prompt in story cutscenes**: in the game's own skippable cutscenes (the story scenes, the portal
