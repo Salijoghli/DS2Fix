@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Even faster loading screens**: fast travel, area changes and Restart from checkpoint take about a quarter less
+  time (a travel 3.1-3.4 s -> 2.1-2.6 s, Restart from checkpoint 2.4 s -> 1.8 s at 60 FPS, DirectX 9 and Vulkan). The
+  game's loader now gets its work back from the main thread within a fraction of a millisecond instead of once per
+  frame. F2 Testing switch "Loading: streaming every ms" (on).
 - **Render scale with FSR 1**: the 3D picture can be drawn at 50 to 100 % of the screen size and scaled up with AMD
   FidelityFX Super Resolution 1 (or plain bilinear) before the HUD, for more frame rate on weaker PCs; the HUD and menus
   stay sharp, and the inventory's 3D Death is drawn at full size. 100 % (off) by default. Mod Settings > Graphics >

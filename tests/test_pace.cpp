@@ -41,6 +41,19 @@ TEST_CASE("Pace: the timer wait is one wait for the slot, no spin unless asked")
     CHECK(Next(Ms(9.81), Ms(10), Method::Timer, spin200, kMinTimer).kind == Kind::Spin);
 }
 
+TEST_CASE("Pace: with polling wait work the timer wakes every poll, the work keeps the slot as its deadline") {
+    // Off: one wait to the slot.
+    CHECK(TimerWake(0, Ms(16.6), 0) == Ms(16.6));
+    // 1 ms polls: woken after 1 ms, again and again, never past the slot.
+    CHECK(TimerWake(0, Ms(16.6), Ms(1)) == Ms(1));
+    CHECK(TimerWake(Ms(15), Ms(16.6), Ms(1)) == Ms(16));
+    CHECK(TimerWake(Ms(16), Ms(16.6), Ms(1)) == Ms(16.6));
+    CHECK(TimerWake(Ms(16.6), Ms(16.6), Ms(1)) == Ms(16.6));
+    // The step's deadline (what the work is given) stays the slot.
+    Step s = Next(Ms(5), Ms(16.6), Method::Timer, 0, kMinTimer);
+    CHECK(s.until == Ms(16.6));
+}
+
 TEST_CASE("Pace: timer due times are relative, in 100 ns units, never 0") {
     CHECK(DueTime100ns(0, Ms(5), kFreq) == -50000);
     CHECK(DueTime100ns(0, 0, kFreq) == -1);

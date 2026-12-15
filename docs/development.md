@@ -4682,6 +4682,39 @@ after the travel 4.91 -> 2.92 s, again in place 4.77 -> 2.88 s.
 The LoadTimes line has `| unpacking: <MB> in <s> (zlib-ng | the game's zlib)` and the phases `first read`, `first
 unpack` (the loader's first inflate) and `(start at 240 FPS)`. Both are always on (no switch or dev command any more).
 
+**Streaming every 0.25 ms in the wait** (2026-12-15, `framelimiter::SetWaitPoll`, `loadtimeslogic::WaitPollUs`, F2
+Testing "Loading: streaming every ms", on). Where the rest of a load went after the fast start: a load thread sampler
+(local experiment, every ~1-2 ms the game thread and the threads that read or unpack: stacks walked with
+RtlVirtualUnwind, counted as busy / waiting per exe call chain, before / after the first unpack; plus unpacked MB and
+frames per 100 ms) showed the unpacking loader thread about half the time in zlib-ng and a quarter waiting at
+0x1409FA11E: its request to the main thread (0x1409F9FC8 stores itself in mgr+0x170, increments +0x168, waits on the
+event +0x178 INFINITE; the main thread's slice 0x1409F10C8 runs 0x1409FA148 with a deadline of budget + time, clears
++0x170 and sets the event; the loader then does its part, 0x1409FA148(req, 1, 0), and posts again while that returns
+true). The main thread meanwhile sat ~90 % in the frame limiter's wait. The wait was meant to run the slice every
+millisecond ("streaming in the frame limiter's wait", above), but since the limiter waits on a high-resolution timer
+(v0.7.1, less heat) Pace calls the wait work once and then sets the timer to the slot: each request waited up to a
+frame again. With loading screens at 240 FPS (dev `safecap=240`) the wait at 0x1409FA11E dropped by two thirds and
+loads got 0.4-0.6 s shorter, which pointed there. Now, while a load runs with that streaming on, the timer wakes every
+0.25 ms (pacelogic::TimerWake; the wait work still gets the slot as its deadline) and runs the slice again; the
+loading screen itself stays at 60 FPS. The load line's phases say `streaming every 0.25 ms in the wait`.
+
+Measured in one launch per renderer (pre-NG+ save, 60 FPS cap, same four loads per round, after a warm-up round;
+dev `sw=loadpoll=0|1`, `loadpoll=<us>`), seconds for Z1_OS_06 / Z1_Twn_Rm01 / Z2_LD_Rm12 (another world) / Restart
+from checkpoint:
+
+| Variant | DirectX 9 | Vulkan |
+|---|---|---|
+| off (as v0.7.4) | 3.19-3.28 / 3.37-3.40 / 2.52-2.67 / 2.41-2.42 | 3.10-3.24 / 3.40-3.41 / 2.39-2.41 / 2.36-2.43 |
+| every 1 ms | 2.39-2.58 / 2.68-3.03 / 1.78-1.84 / 1.90-1.95 | 2.31-2.32 / 2.60-2.61 / 1.68 / 1.95 |
+| every 0.25 ms (chosen) | 2.26 / 2.61 / 1.66 / 1.82 | 2.12-2.15 / 2.38-2.39 / 1.52-1.55 / 1.76-1.86 |
+| off, loading screens at 240 FPS | 2.62 / 2.89 / 1.95 / 1.97 | - |
+| off, uncapped (launch before) | 2.55 / 2.80 / 1.98 / 1.87 | - |
+
+The fast start's stretch got shorter too (first unpack 0.39-0.41 s -> 0.22-0.28 s on the first travel). No errors,
+hangs or crashes in the 3 launches (about 75 loads). Still open: the start's ~110 frames themselves (at 240 FPS plus the
+0.25 ms polls about 0.2-0.5 s; the loader's waits before the first unpack are in the same request at 0x1409F2A9F /
+0x1402C5688, not a separate counter found yet) and libdeflate (below).
+
 ## Research: the high-FPS menu / loading freeze (#17, #33; 2026-12-12, work/loadfreeze)
 
 What players see (Steam threads in #17): after leaving the inventory, map or pause menu, a white textured panel covers

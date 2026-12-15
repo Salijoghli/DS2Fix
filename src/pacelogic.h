@@ -40,6 +40,12 @@ constexpr Step Next(int64_t now, int64_t target, Method m, int64_t spin, int64_t
     return {Kind::Timer, target - spin};
 }
 
+// Timer method with wait work that polls (loading screens: a loader thread's request to the main thread waits until
+// the main thread looks again): the timer wakes every `pollTicks` (0 = once, at `until`) so the work runs again.
+constexpr int64_t TimerWake(int64_t now, int64_t until, int64_t pollTicks) {
+    return pollTicks > 0 && now + pollTicks < until ? now + pollTicks : until;
+}
+
 // Relative due time for SetWaitableTimer (100 ns units, negative = relative), at least 1.
 constexpr int64_t DueTime100ns(int64_t now, int64_t until, int64_t freq) {
     int64_t t = (until - now) * 10000000 / freq;

@@ -38,6 +38,11 @@ void AddTickListener(void (*fn)(), std::source_location site = std::source_locat
 // while the limiter waits for the next frame slot, with the QPC time the wait must be over by; returns false to sleep
 // the 1 ms after all. nullptr = none.
 void SetWaitWork(bool (*fn)(int64_t untilQpc));
+// With the timer wait, the work above runs once at the start of the wait and the timer then sleeps to the slot. While
+// `us` > 0 the timer wakes every `us` microseconds instead, so the work runs again (loadtimes sets it each frame for
+// loading screens: the loader's requests to the main thread are served within ~1 ms, as with the Sleep(1) wait).
+// 0 = off. Any thread.
+void SetWaitPoll(int us);
 // The wait: a high-resolution waitable timer, or the old Sleep(1) steps + 2 ms busy spin when the timer isn't
 // available (before Windows 10 1803). SetTimerWait: test probes only (cputest's sleep / timer phases). Any thread.
 bool TimerWait();

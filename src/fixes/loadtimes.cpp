@@ -25,6 +25,10 @@
 //     streaming slice (1 ms budget) instead, so loader-thread requests are served within ~1 ms rather than once per
 //     frame. The loading screen itself still renders at the 60 fps cap (no high-fps hang). Only when the game ran its
 //     own slice in the last frame (it skips it while the device isn't ready). Restart from checkpoint: 6.25 s -> 2.6 s.
+//     Since the limiter waits on a timer (v0.7.1) it ran the slice once at the start of each wait and then slept to the
+//     slot, so during a load the timer wakes every 0.25 ms instead (framelimiter::SetWaitPoll, loadtimeslogic::
+//     WaitPollUs; F2 Testing "Loading: streaming every ms", dev sw=loadpoll / loadpoll=<us>). 2026-12-15: travels
+//     3.1-3.4 s -> 2.1-2.6 s, Restart from checkpoint 2.4 s -> 1.8-1.9 s.
 //     Every loading screen is paced at that cap (framelimiter::SetLoadActive), also the ones the map loader doesn't
 //     run: with the gameplay cap off, a Restart from checkpoint (pause count already 0) had no wait to stream in.
 //   - buffered archive reads: the game opens its archives with FILE_FLAG_NO_BUFFERING, which bypasses the Windows
@@ -100,6 +104,8 @@ double Sec(int64_t ticks) { return g_freq.QuadPart ? static_cast<double>(ticks) 
 std::atomic<bool> g_waitStreaming{true};
 std::atomic<bool> g_testMode{false};
 bool g_boosting = false;               // game thread
+std::atomic<bool> g_poll{true};       // F2 Testing "Loading: streaming every ms" (loadtimeslogic::WaitPollUs)
+std::atomic<int> g_pollUs{ll::kWaitPollUs};
 bool g_buffered = true;  // decided in InstallEarly
 
 // ---- counters
@@ -749,6 +755,12 @@ void OnFrame() {
         framelimiter::SetLoadBoost(0);
     }
     g_active = g_load.on;
+    {
+        int poll = ll::WaitPollUs(g_load.on, g_waitStreaming.load(std::memory_order_relaxed),
+                                  g_poll.load(std::memory_order_relaxed), g_pollUs.load(std::memory_order_relaxed));
+        framelimiter::SetWaitPoll(poll);
+        if (g_load.on && poll > 0) g_load.rec.pollUs = poll;
+    }
     g_timeCalls.store(ll::TimeCalls(g_load.on, g_startup.on, g_probeCalls.load()), std::memory_order_relaxed);
     framelimiter::SetLoadActive(active);  // not a blocking load in gameplay: no loading screen, keep the gameplay cap
     if (!screen && !window.empty()) g_lastWindow = window;
@@ -795,6 +807,15 @@ void SetTestWaitStreaming(bool on) {
 }
 
 bool WaitStreaming() { return g_waitStreaming.load(); }
+
+bool WaitPoll() { return g_poll.load(); }
+void SetWaitPoll(bool on) {
+    if (g_poll.exchange(on) != on) logger::Info("LoadTimes: streaming every {} us in the frame limiter's wait {}", g_pollUs.load(), on ? "on" : "off");
+}
+void SetTestWaitPollUs(int us) {
+    g_pollUs = us > 0 ? us : ll::kWaitPollUs;
+    logger::Info("LoadTimes: test: streaming every {} us in the frame limiter's wait", g_pollUs.load());
+}
 
 bool BufferedReads() { return g_buffered; }
 

@@ -87,6 +87,8 @@
 //                                HOTKEY_ABILITY4) with the Tab radial's setter, which equips it
 //   skills[=<class|name>]        test only: log what ability hotkeys 0-7 hold (class, Level, equipped), their keys, the
 //                                skill held or not, wrath now / max, the active gear's radial slot and the gear
+//   loadpoll=<us>                test only: how often the loading screen's streaming runs in the frame limiter's wait
+//                                with "Loading: streaming every ms" on (sw=loadpoll; default 250, 0 = default)
 //   safecap=<fps>                test only: loading / paused frames capped at fps instead of 60 / 30 / the fast start
 //                                (0 = uncapped, -1 = back); for the high-FPS menu / loading freeze (#17)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
