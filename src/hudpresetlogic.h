@@ -56,16 +56,22 @@ inline int LineLevel(const wchar_t* line, bool partsDefault) {
     return level;
 }
 
-// A [HUDLayout] key that a preset sets (<Part>X / Y / Scale).
+// The minimap's keys (MinimapX / Y / Scale, minimapmovelogic.h): not one of the preset parts above (every preset puts
+// the minimap where the game does: X 0, Y 0, Scale 100), used only with Custom.
+inline constexpr const wchar_t* kMinimapKey = L"Minimap";
+
+// A [HUDLayout] key that a preset sets (<Part>X / Y / Scale, the minimap's too).
 inline bool IsMember(const wchar_t* section, const wchar_t* key) {
     if (_wcsicmp(section, L"HUDLayout") != 0) return false;
-    for (auto* p : kPartKeys) {
+    auto is = [&](const wchar_t* p) {
         size_t n = std::wcslen(p);
-        if (_wcsnicmp(key, p, n) != 0) continue;
+        if (_wcsnicmp(key, p, n) != 0) return false;
         const wchar_t* rest = key + n;
-        if (_wcsicmp(rest, L"X") == 0 || _wcsicmp(rest, L"Y") == 0 || _wcsicmp(rest, L"Scale") == 0) return true;
-    }
-    return false;
+        return _wcsicmp(rest, L"X") == 0 || _wcsicmp(rest, L"Y") == 0 || _wcsicmp(rest, L"Scale") == 0;
+    };
+    for (auto* p : kPartKeys)
+        if (is(p)) return true;
+    return is(kMinimapKey);
 }
 
 struct Rect {

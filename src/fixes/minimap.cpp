@@ -22,6 +22,12 @@
 // gives when started fresh at that size (minimaplogic::FreshGame, unit tested). The waypoint (waypoint.cpp)
 // is drawn in the same pass and follows.
 //
+// Movable minimap ([HUDLayout] MinimapX / MinimapY / MinimapScale, minimapmovelogic.h): fixes/hud.cpp moves the clip
+// by a hudcanvas stage transform and passes it here (SetMove); the stage circle goes through the same transform before
+// it is mapped to pixels (minimaplogic::Correct), so the markers follow the clip at any place, scale and aspect ratio.
+// With the minimap moved the result differs from the game's numbers at every screen shape, so the draw always uses
+// DS2Fix's placement then; at the game's place (identity) nothing changes.
+//
 // Probe support: while sampling, a mid hook in the base MapTileIcon HUD draw (vtbl[0x250],
 // 0x14096928C) reads each marker's place on screen (the canvas' top matrix times its offset from the centre).
 
@@ -29,8 +35,11 @@
 
 #include <windows.h>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <format>
+#include <string>
 #include <mutex>
 
 #include <safetyhook.hpp>
@@ -57,11 +66,15 @@ std::atomic<bool> g_sampling{false};
 std::atomic<uint64_t> g_draws{0}, g_corrected{0};
 std::atomic<DWORD> g_collectThread{0};  // the thread inside a sampled minimap draw (0 = none)
 
+std::mutex g_moveMutex;
+double g_moveK = 1, g_moveX = 0, g_moveY = 0;  // SetMove (g_moveMutex)
+
 std::mutex g_sampleMutex;
 Sample g_last;      // last finished sample (g_sampleMutex)
 Sample g_building;  // the draw being sampled (only the drawing thread, while g_collectThread is it)
 
 int g_loggedW = 0, g_loggedH = 0;  // drawing thread only
+double g_loggedK = 1, g_loggedX = 0, g_loggedY = 0;
 bool g_loggedBad = false;
 
 template <class T>
@@ -120,15 +133,18 @@ void Write(void* self, const ml::Placement& p) {
     At<float>(self, kY) = p.y;
 }
 
-void LogSize(int w, int h, bool fix, const ml::Placement& game, const ml::Placement& want) {
-    if (w == g_loggedW && h == g_loggedH) return;
-    g_loggedW = w, g_loggedH = h;
+void LogSize(int w, int h, bool fix, const ml::Placement& game, const ml::Placement& want, double mk, double mx, double my) {
+    bool moved = !(mk == 1 && mx == 0 && my == 0);
+    if (w == g_loggedW && h == g_loggedH && mk == g_loggedK && mx == g_loggedX && my == g_loggedY) return;
+    g_loggedW = w, g_loggedH = h, g_loggedK = mk, g_loggedX = mx, g_loggedY = my;
     ml::Circle g = ml::PassCircle(game), n = ml::PassCircle(want);
     if (fix)
         logger::Info("Minimap: {}x{}: markers placed on the minimap (ring at {:.0f},{:.0f} r {:.0f} px; the game's at "
                      "{:.0f},{:.0f} r {:.0f}: {})",
                      w, h, n.x, n.y, n.r, g.x, g.y, g.r,
-                     ml::Wide(w, h) ? "wider than 16:9" : "made for the size the game started at (live resolution change)");
+                     moved ? std::format("minimap moved: scale {:.0f}%, offset {:.1f},{:.1f} stage units", mk * 100, mx, my)
+                     : ml::Wide(w, h) ? std::string("wider than 16:9")
+                                      : std::string("made for the size the game started at (live resolution change)"));
     else
         logger::Info("Minimap: {}x{}: the game's marker placement is used (ring at {:.0f},{:.0f} r {:.0f} px)", w, h, g.x,
                      g.y, g.r);
@@ -141,12 +157,14 @@ void __fastcall DrawDetour(void* self, void* canvas) {
     ml::Placement game, want;
     float wh[2] = {};
     bool fix = false, have = false;
+    double mk = 1, mx = 0, my = 0;
+    GetMove(mk, mx, my);
     if ((on || sampling) && self && ReadFields(self, f) && WindowSize(self, wh)) {
         have = true;
         game = ml::Of(f);
-        if (ml::Correct(f, wh[0], wh[1], want)) {
+        if (ml::Correct(f, wh[0], wh[1], want, mk, mx, my)) {
             fix = ml::Differs(game, want);
-            if (on) LogSize(static_cast<int>(wh[0]), static_cast<int>(wh[1]), fix, game, want);
+            if (on) LogSize(static_cast<int>(wh[0]), static_cast<int>(wh[1]), fix, game, want, mk, mx, my);
         } else if (f.radius != 0 && !g_loggedBad) {  // radius 0: not initialised yet (the draw draws nothing then)
             g_loggedBad = true;
             logger::Info("Minimap: unexpected minimap values (MapRadius {}, radius {}), the game's placement is used",
@@ -160,6 +178,7 @@ void __fastcall DrawDetour(void* self, void* canvas) {
         g_building.w = static_cast<int>(wh[0]);
         g_building.h = static_cast<int>(wh[1]);
         g_building.corrected = fix;
+        g_building.moveK = mk, g_building.moveX = mx, g_building.moveY = my;
         g_building.game = game;
         g_building.used = fix ? want : game;
         g_building.fields = f;
@@ -207,6 +226,17 @@ void OnIconPos(safetyhook::Context& ctx) {
     k.outOfRange = (ctx.r15 & 0xFF) != 0;
 }
 }  // namespace
+
+void SetMove(double k, double tx, double ty) {
+    if (!(k > 0) || !std::isfinite(k) || !std::isfinite(tx) || !std::isfinite(ty)) k = 1, tx = ty = 0;
+    std::lock_guard lock(g_moveMutex);
+    g_moveK = k, g_moveX = tx, g_moveY = ty;
+}
+
+void GetMove(double& k, double& tx, double& ty) {
+    std::lock_guard lock(g_moveMutex);
+    k = g_moveK, tx = g_moveX, ty = g_moveY;
+}
 
 void SetMarkerFix(bool on) {
     if (g_on.exchange(on) != on) logger::Info("Minimap: marker placement fix {} (test probe)", on ? "on" : "off");

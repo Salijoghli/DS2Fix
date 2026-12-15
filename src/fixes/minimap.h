@@ -10,6 +10,12 @@
 namespace fixes::minimap {
 void Install();
 
+// Movable minimap ([HUDLayout] Minimap*, minimapmovelogic.h): fixes/hud.cpp moves the minimap clip by the hudcanvas
+// stage transform p -> (tx, ty) + k p and gives the same transform here (identity: k 1, t 0 = the game's place); the
+// markers' circle is moved with it, so they stay on the minimap. Any thread.
+void SetMove(double k, double tx, double ty);
+void GetMove(double& k, double& tx, double& ty);
+
 // For the test probe: the marker placement on (default) / off to compare. Any thread.
 void SetMarkerFix(bool on);
 bool MarkerFix();
@@ -24,6 +30,7 @@ struct Sample {
     uint64_t frame = 0;  // framelimiter frame of the draw (0 = none yet)
     int w = 0, h = 0;    // the window size the HUD gives the minimap (HudMinimap vtbl[0x348])
     bool corrected = false;           // this draw used DS2Fix's placement
+    double moveK = 1, moveX = 0, moveY = 0;  // the minimap's move (SetMove) this draw used
     minimaplogic::Placement game;     // the game's values (+0x1A0, +0x1C4, +0x1C8, +0x1CC)
     minimaplogic::Placement used;     // the values the marker pass got
     minimaplogic::Fields fields;      // the HudMinimap fields as the game had them (properties and init values)

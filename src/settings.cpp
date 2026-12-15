@@ -195,7 +195,8 @@ std::vector<Setting> Build() {
              "the health bars at the top right, growing toward the middle, the potion slots under them, the gear icon "
              "at the top left. Bottom left / Bottom right: the health bars at the bottom with the potion slots above "
              "them and the gilt counter beside them; the button prompts and the boss health bar go to the top, the "
-             "gear icon to the top left. The minimap can't be moved: with Bottom right the health bars sit left of it. "
+             "gear icon to the top left. The minimap stays where it is (move it with Custom): with Bottom right the health "
+             "bars sit left of it. "
              "Works with every preset and with the values below (X counts toward the middle for mirrored parts).",
              K::Choice, 0, 0, 0, nullptr, hudpresets::kCornerNames[0], corners, false, ApplyHudPreset});
     }
@@ -208,7 +209,8 @@ std::vector<Setting> Build() {
                    Part{L"ActiveGearX", L"ActiveGearY", L"ActiveGearScale", "Gear"},
                    Part{L"BossHealthX", L"BossHealthY", L"BossHealthScale", "Boss health"},
                    Part{L"ButtonPromptsX", L"ButtonPromptsY", L"ButtonPromptsScale", "Button prompts"},
-                   Part{L"SoulsX", L"SoulsY", L"SoulsScale", "Gilt and XP pop-ups"}}) {
+                   Part{L"SoulsX", L"SoulsY", L"SoulsScale", "Gilt and XP pop-ups"},
+                   Part{L"MinimapX", L"MinimapY", L"MinimapScale", "Minimap"}}) {
         // Shown only with the preset at Custom (HudPartRowsVisible).
         Setting rx{"Interface/HUD layout", L"HUDLayout", p.x, p.name, "Move right (+) or left (-).", K::Float, 0, -1280, 1280, "X %.0f",
                   nullptr, {}, false, fixes::hud::Reload};
@@ -1086,6 +1088,14 @@ void ApplyHudPreset() {
                 v.f = values[p][c];
                 Write(*s, v);
             }
+        // Every preset puts the minimap where the game does (it moves only with Custom).
+        for (const wchar_t* key : {L"MinimapX", L"MinimapY", L"MinimapScale"}) {
+            const Setting* s = FindSetting(L"HUDLayout", key);
+            if (!s || std::fabs(Read(*s).f - s->def) < 0.001f) continue;
+            Value v;
+            v.f = s->def;
+            Write(*s, v);
+        }
         g_applyingHudPreset = false;
     }
     fixes::hud::Reload();  // the line itself (fixes::hud re-applies the preset when the screen changes)
