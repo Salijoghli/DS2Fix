@@ -80,3 +80,27 @@ TEST_CASE("shopnames: with the level marker the rows shrink long names, the head
     CHECK(ShownSize(wide, kHeader) == 20);  // 520.6 of 528.65: still fits
     CHECK(ShownSize(std::string(60, 'W'), kRow) == 14);  // ceil(22 * 0.6): cut rather than unreadable
 }
+
+TEST_CASE("shopnames: the tome's item header is the inventory header") {
+    // TomeMenu.swf's Share view m_ShareMC.m_ItemHeader: SH_CLIK_Library's Header Label (382.95 px, 24), as the inventory's.
+    CHECK(Room(kTomeHeader.width) == doctest::Approx(Room(kInventoryHeader.width)).epsilon(0.001));
+    CHECK(kTomeHeader.size == kInventoryHeader.size);
+    // Read back in the tome (2026-12-15, rarity tag on): textWidth 238.6.
+    CHECK(std::abs(TextWidth("Chaos Fang (Legendary)", 24) - 238.6) <= 1.0);
+}
+
+TEST_CASE("shopnames: long tagged names shrink in the tome as in the inventory") {
+    std::string scepter = itemhelplogic::NameWithTags("Scepter of the Deposed King", 4, false);
+    CHECK_FALSE(Fits(scepter, kTomeHeader));
+    CHECK(ShownSize(scepter, kTomeHeader) == ShownSize(scepter, kInventoryHeader));
+    CHECK(ShownSize(scepter, kTomeHeader) == 22);
+    std::string both = itemhelplogic::NameWithTags("Scepter of the Deposed King", 4, true);
+    double s = ShownSize(both, kTomeHeader);
+    CHECK(s < 22);
+    CHECK(s >= std::ceil(24 * 0.6));
+    CHECK(TextWidth(both, s) <= Room(kTomeHeader.width));
+    std::string pauldron = itemhelplogic::NameWithTags("Juggernaut Pauldron of Health", 1, false);
+    CHECK(TextWidth(pauldron, ShownSize(pauldron, kTomeHeader)) <= Room(kTomeHeader.width));
+    // Short names keep the game's size.
+    CHECK(ShownSize("Chaos Fang (Legendary)", kTomeHeader) == 24);
+}

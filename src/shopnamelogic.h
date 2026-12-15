@@ -1,7 +1,7 @@
 #pragma once
-// Item names in the merchant screens (fixes/itemhelp.cpp, the name fit): the name fields of ui_merchant/MerchantMenu.swf
-// (merchants, Vulgrim and the trainer all use it; dumped 2026-12-10) and the font they draw in, testable offline (unit
-// tested in tests/test_shopnames.cpp). Accessibility > Text's tags ([ItemPanel] RarityName / LevelMarker) make names
+// Item names in the merchant screens and the tome (fixes/itemhelp.cpp, the name fit): the name fields of
+// ui_merchant/MerchantMenu.swf (merchants, Vulgrim and the trainer all use it; dumped 2026-12-10) and the font they
+// draw in, testable offline (unit tested in tests/test_shopnames.cpp). Accessibility > Text's tags ([ItemPanel] RarityName / LevelMarker) make names
 // longer than the game made these fields for; like the inventory header, a name too wide for its field gets the whole
 // text at the size that fits (itemhelplogic::FitSize, at least 60 %). The game measures at run time (the field's
 // textWidth), so this header is the reference: the fields' sizes, and the font's advances that reproduce the game's
@@ -18,6 +18,11 @@
 //     sets .text = name and textColor.
 //   - the trainer's header _root.m_PageMC.m_Trainer.m_ItemName (character 71, 24, 530.35 px): skills, never equipment,
 //     so never tagged.
+// The Serpent Tome (ui_tome/tomemenu, TomeMenu.swf, dumped 2026-12-15): items have a name only in its Share view (the
+// inventory grid to pick a gift's items): _root.m_PageMC.m_ShareMC.m_ItemHeader (the "Header" Label of SH_CLIK_Library,
+// sprite 258) .textField: character 257, $MenuFontLarge 24 (fontHeight 480), bounds -40..7619 twips = 382.95 px, plain
+// text, the same field as the inventory's item header; frame 2's OnInventoryItemChange sets .text = name and the
+// textField's textColor. The gift view shows a gift's items as icons only (m_GiftItemMC.m_Item1..5, no name field).
 // A field keeps 2 px gutters on each side: 4 px less room for the text than its width (as the inventory header's).
 //
 // The font: $MenuFontLarge comes from gfxfontlib (font_default.swf), "Ascender Serif" (DefineFont3 id 1, 1024 units per
@@ -116,6 +121,8 @@ struct Field {
 constexpr Field kRow = {"list row", 460, 22};
 constexpr Field kHeader = {"item header", 532.65, 20};
 constexpr int kRows = 4;  // m_Renderer1..4
+// The tome's item header (Share view): the inventory header's Label, read back in game at 382.95 px.
+constexpr Field kTomeHeader = {"tome item header", 382.95, 24};
 // The inventory's item header, for comparison (379 units of room at 24: the room logged by the inventory's fit).
 constexpr Field kInventoryHeader = {"inventory header", 383, 24};
 
