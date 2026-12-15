@@ -27,6 +27,7 @@
 #include "fixes/shop.h"
 #include "fixes/possessedframe.h"
 #include "fixes/framelimiter.h"
+#include "fixes/loadtimes.h"
 #include "input.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
@@ -288,6 +289,10 @@ void Testing() {
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();
     ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
+    bool loadPoll = fixes::loadtimes::WaitPoll();
+    if (ImGui::Checkbox("Loading: streaming every ms", &loadPoll)) fixes::loadtimes::SetWaitPoll(loadPoll);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: during loads the loader's requests to the main thread are served every 0.25 ms; off: about once per frame");
     bool splitStill = fixes::gearscroll::SplitStill();
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();

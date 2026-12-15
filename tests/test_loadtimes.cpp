@@ -81,6 +81,21 @@ TEST_CASE("loadtimes: log line") {
     CHECK(s.find("Restart from checkpoint [speed-ups off] 5.25 s (cut off)") == 0);
 }
 
+TEST_CASE("loadtimes: streaming every ms in the wait only during a load with the streaming on") {
+    CHECK(WaitPollUs(true, true, true, kWaitPollUs) == 250);
+    CHECK(WaitPollUs(false, true, true, kWaitPollUs) == 0);  // no load: the timer sleeps to the slot
+    CHECK(WaitPollUs(true, false, true, kWaitPollUs) == 0);  // the streaming in the wait off (loadtest "off")
+    CHECK(WaitPollUs(true, true, false, kWaitPollUs) == 0);  // the switch off
+    CHECK(WaitPollUs(true, true, true, 0) == 0);
+    Record r = Make(2.0, 1, 0.5, 0.1, 2);
+    r.pollUs = 1000;
+    CHECK(Format(r).find(", streaming every 1 ms in the wait") != std::string::npos);
+    r.pollUs = 250;
+    CHECK(Format(r).find(", streaming every 0.25 ms in the wait") != std::string::npos);
+    r.pollUs = 0;
+    CHECK(Format(r).find("streaming every") == std::string::npos);
+}
+
 TEST_CASE("loadtimes: files, averages, names") {
     std::vector<FileShare> f = {{"a.upak", 10}, {"b.upak", 0}, {"c.bin", 30}, {"d", 20}};
     auto top = TopFiles(f, 2);

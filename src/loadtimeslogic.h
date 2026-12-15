@@ -71,6 +71,7 @@ struct Record {
     double queueBusyTo = -1;                  // the streaming queue last had pending packages
     double firstRead = -1, firstUnpack = -1;  // the first file read / loader inflate call of the load (per frame)
     double boostFps = 0;                      // the start ran at this cap until firstUnpack (StartBoost; 0 = no)
+    int pollUs = 0;                           // the frame limiter's timer woke this often for the streaming (WaitPollUs)
     bool cutOff = false;                      // ended by the time limit, not by the game
     std::vector<FileShare> files;             // most read files, largest first
 };
@@ -142,6 +143,18 @@ inline bool StartBoost(bool loadOn, bool screen, double firstUnpack, double sinc
 // chosen for a weak or hot PC is kept). A MaxFps of 60 or more only paces gameplay, so the stretch still gets the boost.
 inline double BoostCap(double loadingCap) { return loadingCap > 0 && loadingCap < 60.0 ? 0.0 : kBoostFps; }
 
+// After the start, a loader thread posts request after request to the main thread's streaming step and waits for each
+// (0x1409FA11E: mgr+0x170 / +0x168, then the event +0x178). The frame limiter's wait runs that step ("streaming in the
+// frame limiter's wait"), but its timer wait (since v0.7.1) ran it only once at the start of each wait and then slept
+// to the next frame, so each request waited up to a frame again. While a load runs with that streaming on, the timer
+// wakes every kWaitPollUs so the step runs again (0 = off). Measured 2026-12-15 (60 FPS, DX9 and Vulkan): travels
+// 3.1-3.4 s -> 2.1-2.6 s, another world 2.4-2.7 s -> 1.5-1.7 s, Restart from checkpoint 2.4 s -> 1.8-1.9 s; 1000 us
+// gave about 0.15 s less of that, 240 FPS loading screens (the other way to serve the requests sooner) less still.
+inline constexpr int kWaitPollUs = 250;
+inline int WaitPollUs(bool loadOn, bool waitStreaming, bool pollOn, int us) {
+    return loadOn && waitStreaming && pollOn && us > 0 ? us : 0;
+}
+
 // Which inflate unpacked a load's streams: zlib-ng (fastunpack), the game's own zlib, or some of each (switched
 // during the load, or streams opened before the switch).
 inline const char* UnpackedBy(uint64_t calls, uint64_t ngCalls) {
@@ -192,6 +205,10 @@ inline std::string Format(const Record& r) {
     }
     if (r.boostFps > 0) {
         std::snprintf(b, sizeof b, " (start at %.0f FPS)", r.boostFps);
+        phases += b;
+    }
+    if (r.pollUs > 0) {
+        std::snprintf(b, sizeof b, ", streaming every %.2g ms in the wait", r.pollUs / 1000.0);
         phases += b;
     }
     s += phases;

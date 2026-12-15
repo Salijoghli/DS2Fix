@@ -77,6 +77,7 @@ int64_t Now() {
 
 std::atomic<int64_t> g_waitTicks{0};               // QPC ticks spent waiting in Pace (load time measurement)
 std::atomic<bool (*)(int64_t)> g_waitWork{nullptr};  // work for the wait (loadtimes: streaming on loading screens)
+std::atomic<int> g_waitPollUs{0};  // timer wait: wake this often for the wait work (loadtimes, loading screens)
 
 // High-resolution waitable timer for the wait (pacelogic::Method::Timer); nullptr = not available (before Windows 10
 // 1803), the Sleep(1) + spin wait then. F2 Testing can switch back to the old wait (g_timerWanted).
@@ -112,6 +113,7 @@ void Pace(double fps) {
     const int64_t start = now;
     const int64_t target = g_sched.Begin(now, period);
     auto work = g_waitWork.load(std::memory_order_relaxed);
+    const int64_t poll = work ? freq * g_waitPollUs.load(std::memory_order_relaxed) / 1000000 : 0;
     for (;;) {
         pacelogic::Step st = pacelogic::Next(now, target, method, spin, minTimer);
         if (st.kind == pacelogic::Kind::Done) break;
@@ -123,9 +125,10 @@ void Pace(double fps) {
             Sleep(1);
         } else {
             LARGE_INTEGER due;
-            due.QuadPart = pacelogic::DueTime100ns(now, st.until, freq);
+            const int64_t wake = pacelogic::TimerWake(now, st.until, poll);
+            due.QuadPart = pacelogic::DueTime100ns(now, wake, freq);
             if (SetWaitableTimerEx(g_timer, &due, 0, nullptr, nullptr, nullptr, 0))
-                WaitForSingleObject(g_timer, static_cast<DWORD>((st.until - now) * 1000 / freq) + 50);
+                WaitForSingleObject(g_timer, static_cast<DWORD>((wake - now) * 1000 / freq) + 50);
             else
                 Sleep(1);
         }
@@ -287,6 +290,7 @@ bool LoadActive() { return g_loadActive.load(std::memory_order_relaxed); }
 void SetLoadBoost(double fps) { g_loadBoost.store(fps, std::memory_order_relaxed); }
 double LoadingCap() { return g_safeFps; }
 void SetWaitWork(bool (*fn)(int64_t untilQpc)) { g_waitWork = fn; }
+void SetWaitPoll(int us) { g_waitPollUs.store(us > 0 ? us : 0, std::memory_order_relaxed); }
 double WaitSeconds() {
     return g_freq.QuadPart ? static_cast<double>(g_waitTicks.load(std::memory_order_relaxed)) / g_freq.QuadPart : 0.0;
 }
