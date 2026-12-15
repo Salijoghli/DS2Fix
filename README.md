@@ -22,7 +22,7 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - No more freeze in loading screens and menus on high-refresh monitors, and less streaming stutter
 - No freeze at startup, also when the game starts in the background; faster loading screens
 - Fixes the crash with very high damage numbers, and the game running out of interface memory
-- Missing sound effects in busy moments
+- Missing sound effects in busy moments, and a freeze when the sound device changes
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort push ball, enemies
   that get stuck in arena fights, scenes that never end, a menu left invisible while holding the controls
 - Minimap markers stay on the minimap on ultrawide screens
