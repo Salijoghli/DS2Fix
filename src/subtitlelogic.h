@@ -366,6 +366,22 @@ inline std::string WithSpeaker(const std::string& html, const std::string& name,
     return html.substr(0, at) + "<font color=\"" + col + "\">" + esc + ":</font> " + html.substr(at);
 }
 
+// The game's dark shade over the bottom of the screen while a subtitle is up: the HUD control "CutsceneShadow" (a
+// _UIControl drawing the material ui_tutorial_gradient), faded in and out by the DSSubtitles script's displayText.
+// [Subtitles] HideShade keeps its visible flag (UIElement +0xF8 bit 0) cleared; once the setting is off, the flag
+// DS2Fix cleared is given back. `weHid` = DS2Fix cleared it. Returns the flags to keep and whether to write them.
+struct ShadeStep {
+    uint32_t flags;
+    bool weHid;
+    bool write;
+};
+inline ShadeStep Shade(uint32_t flags, bool hide, bool weHid) {
+    const bool visible = (flags & 1u) != 0;
+    if (hide) return visible ? ShadeStep{flags & ~1u, true, true} : ShadeStep{flags, weHid, false};
+    if (weHid && !visible) return {flags | 1u, false, true};
+    return {flags, false, false};
+}
+
 // Whether plain subtitle text already starts with a speaker name ("Name: ").
 inline bool HasSpeaker(std::string_view text, std::string_view name) {
     return !name.empty() && text.size() > name.size() + 1 && text.substr(0, name.size()) == name &&

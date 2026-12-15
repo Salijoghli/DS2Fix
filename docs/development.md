@@ -2992,16 +2992,25 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   shadow; its box in subtitleText units x 0..1000, y 8.7..112.45 **[C]**. The AS also writes `txt1..txt16` (outline
   copies) and has `bg.turnon` for `showBG`, but this SWF has no `txt<n>` clips and sprite 3 (`bg`) has no shapes, so the
   game's subtitle background draws nothing **[C]**.
-- **The dark fade at the bottom in dialogue** (to-do, 2026-12-10, not found yet): not in this movie (sprite 3 `bg` is
-  empty; `txtFld`'s only filter is a 5 px drop shadow), not in NPCDialog.swf (its art is the option wheel:
-  `m_RadialBackground` at (655, 578) and the option buttons, no gradient fill) and not in hudcanvas.swf (no gradient
-  fill at all: fill styles 0x40-0x43 bitmaps and solids only). In game (Vulgrim at Z1_OS_RN_5B) his attention line
-  showed a subtitle with no dark fade, and interacting opens his shop directly, so no conversation was reached. Drawn
-  in that session (dev `movies`): hudcanvas, HudHealth, HudActiveGear, HudQuestText (0,799 2560x800), HudAutoSave,
-  subtitles (0,1187 2560x299). Next: in a real conversation (an NPC with dialogue options), dev `movies` to list the
-  movies drawn and `movieset=<swf>|<clip>._visible=0` to find the clip; if no movie has it, it is the conversation
-  camera's post effect (depth of field / vignette). These dev commands also run in menus and conversations (from the
-  frame tick when the HUD doesn't update).
+- **The dark fade at the bottom with a spoken line** (`[Subtitles] HideShade`, found 2026-12-14) **[C]**: not a
+  Scaleform movie. The HUD window (`ui_hud/hud` in scripts.obsp) has a plain `_UIControl` child named
+  `CutsceneShadow` (properties `Opacity`, `Visual` = MaterialVisual with `MaterialName = ui_tutorial_gradient`), and
+  the `DSSubtitles` script class's `displayText(txt, showBG)` (the class behind `ui_core/subtitles` and
+  `cutscenesubtitle`) calls `CutsceneShadow.clearAllActions()` + `fadeTo(...)` after invoking the movie: in with a
+  line, out when the text is empty. So every subtitled line darkens the screen (conversations, barks like
+  `vo_despair_cannot_use_death_01_b` "This is no place for a horse." when the Mount key (C) is pressed indoors, Dust),
+  but not the Bink cutscene subtitles (`videosubtitles`). Measured at Z1_LD_Rm01 (2560x1440, rows as a share of the
+  height): the gradient starts at ~74 % and is near black at the bottom, uniform across the width, drawn before the
+  minimap (which stays bright); average brightness of the bottom 10 % rows 30.3 -> 4.7 within ~0.5 s, back after
+  ~2.6 s. Hiding `subtitles` (`_root`, `bg`, `subtitleText`), `HudQuestText` or `hudcanvas` with dev `movieset` left
+  it; `[Camera] NoCutsceneBars / NoLockOnBars` too. DS2Fix (`fixes/subtitles.cpp`, after every HUD update): finds the
+  control with the HUD's `getControlByName` (UIElement vtable +0x240, compares the control's +0x48 Name hash; the
+  Name made once with the game's Name constructor `patches::kNameCtor`) and keeps its visible flag (+0xF8 bit 0, read
+  by ShouldDisplay through vtable +0x70) cleared while the setting is on; the flag it cleared comes back when the
+  setting is turned off (`subtitlelogic::Shade`, unit tested). The opacity and its fades stay the game's. In game:
+  on 31.3 (text only), off 4.7, off again 4.7, on again 31.3; subtitle text, the subtitle box and the HUD unchanged.
+  Logged once: `Subtitles: the game's dark shade under subtitles (HUD control CutsceneShadow) is hidden`.
+  The row is in Accessibility > Vision: a sixth Subtitles row would not let the native page's Accessibility tab fit.
 - **Calls:** `_root.displayText(txt, showBG)`: from C++ (0x140142E56, 0x1401FF750: `MovieRoot::Invoke`, one argument)
   and from the Subtitles script classes (`ui_core/subtitles`, `videosubtitles` for the Bink cutscenes, `cutscenesubtitle`,
   `questsubtitles`, ...; scripts.obsp) **[C]**. The text reaches the field at once (`cycleSubtitles` -> `setText`) or,

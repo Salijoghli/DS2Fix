@@ -66,6 +66,7 @@ std::atomic<float> g_size{100};
 std::atomic<bool> g_bg{true};
 std::atomic<float> g_bgOpacity{60};
 std::atomic<bool> g_speakers{true};
+std::atomic<bool> g_hideShade{true};
 std::atomic<int> g_serial{1};  // +1 on every Reload: lay the line out again
 std::atomic<DWORD> g_gameThread{0};
 bool g_installed = false;  // hooks in place (Reload sets the voice watcher)
@@ -475,6 +476,73 @@ void OnDraw(void* root) {
 }
 
 void OnTick() { g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed); }
+
+// ---- the game's dark shade under subtitles ([Subtitles] HideShade)
+//
+// Not part of the subtitle movie: the DSSubtitles script's displayText fades the HUD control "CutsceneShadow" (a
+// _UIControl with the material ui_tutorial_gradient, a black gradient over the lower quarter of the screen) in with a
+// line and out after it (clearAllActions + fadeTo). Hiding the subtitle movie or any other Scaleform movie leaves it.
+// While the setting is on, its visible flag (UIElement +0xF8 bit 0; ShouldDisplay draws nothing without it) is kept
+// cleared after every HUD update, whatever the fade does with its opacity; turned off, the flag comes back.
+constexpr int kVisibleFlags = 0xF8;
+constexpr int kFindByNameSlot = 0x240;  // UIElement getControlByName(const Name*), recursive over the children
+using NameCtor_t = void*(__fastcall*)(void*, const char*, bool);
+using FindByName_t = void*(__fastcall*)(void*, const uint64_t*);
+NameCtor_t g_nameCtor = nullptr;
+uint64_t g_shadeName = 0;
+bool g_shadeWeHid = false, g_shadeFailed = false, g_shadeLogged = false, g_shadeMissingLogged = false;
+uint8_t* g_shadeCtrl = nullptr;
+
+uint8_t* FindShade(void* hud) {
+    __try {
+        if (!g_shadeName) g_nameCtor(&g_shadeName, "CutsceneShadow", false);
+        if (!g_shadeName) return nullptr;
+        auto find = reinterpret_cast<FindByName_t>((*reinterpret_cast<void***>(hud))[kFindByNameSlot / 8]);
+        return static_cast<uint8_t*>(find(hud, &g_shadeName));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_shadeFailed = true;
+        return nullptr;
+    }
+}
+
+bool ApplyShade(uint8_t* c, bool hide) {
+    __try {
+        auto* flags = reinterpret_cast<uint32_t*>(c + kVisibleFlags);
+        sl::ShadeStep s = sl::Shade(*flags, hide, g_shadeWeHid);
+        if (s.write) *flags = s.flags;
+        g_shadeWeHid = s.weHid;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void OnHudUpdate(void* hud, void*) {
+    if (!g_nameCtor || g_shadeFailed || !hud) return;
+    const bool hide = g_hideShade.load(std::memory_order_relaxed);
+    if (!hide && !g_shadeWeHid) return;
+    // Looked up every update (a short walk over the HUD's controls): a HUD that was rebuilt never leaves a stale one.
+    uint8_t* c = FindShade(hud);
+    if (c != g_shadeCtrl) g_shadeWeHid = false;  // another control (new HUD): nothing of ours to give back on it
+    g_shadeCtrl = c;
+    if (!c) {
+        if (hide && !g_shadeMissingLogged && !g_shadeFailed) {
+            g_shadeMissingLogged = true;
+            logger::Info("Subtitles: the game's subtitle shade (HUD control CutsceneShadow) not found in this HUD");
+        }
+        if (g_shadeFailed) logger::Write("Subtitles: exception looking for the subtitle shade; Hide dialogue shade off for this session");
+        return;
+    }
+    if (!ApplyShade(c, hide)) {
+        g_shadeFailed = true;
+        logger::Write("Subtitles: exception at the subtitle shade; Hide dialogue shade off for this session");
+        return;
+    }
+    if (hide && !g_shadeLogged) {
+        g_shadeLogged = true;
+        logger::Info("Subtitles: the game's dark shade under subtitles (HUD control CutsceneShadow) is hidden");
+    }
+}
 }  // namespace
 
 bool LineOnScreen(double& l, double& t, double& r, double& b, int& bufferWidth, int& bufferHeight, uint64_t& ms) {
@@ -494,6 +562,7 @@ void Reload() {
     g_bg = config::GetBool(L"Subtitles", L"Background", true);
     g_bgOpacity = std::clamp(config::GetFloat(L"Subtitles", L"BackgroundOpacity", 60), 10.0f, 100.0f);
     g_speakers = config::GetBool(L"Subtitles", L"SpeakerNames", true);
+    g_hideShade = config::GetBool(L"Subtitles", L"HideShade", true);
     g_serial.fetch_add(1);
     // Voice events are watched only while speaker names are on (each watched post looks its name up).
     if (g_installed) audio::SetVoiceWatcher(g_speakers.load() ? OnVoicePosted : nullptr);
@@ -507,10 +576,13 @@ void Install() {
     framelimiter::AddTickListener(OnTick);
     hud::AddDrawListener(OnDraw);
     g_localize = reinterpret_cast<Localize_t>(memory::Resolve(patches::kLocalize));
+    g_nameCtor = reinterpret_cast<NameCtor_t>(memory::Resolve(patches::kNameCtor));
+    hud::AddUpdateListener(OnHudUpdate);
     g_installed = true;
     Reload();
-    logger::Info("Subtitles: installed (size {:.0f}%, background {}, speaker names {}{})", g_size.load(),
-                 g_bg.load() ? "on" : "off", g_speakers.load() ? "on" : "off",
+    logger::Info("Subtitles: installed (size {:.0f}%, background {}, speaker names {}, hide dialogue shade {}{}{})", g_size.load(),
+                 g_bg.load() ? "on" : "off", g_speakers.load() ? "on" : "off", g_hideShade.load() ? "on" : "off",
+                 g_nameCtor ? "" : " (NOT available: name lookup not found)",
                  audio::PostHooked() ? "" : "; sound events NOT watched, so no speaker names");
 }
 
