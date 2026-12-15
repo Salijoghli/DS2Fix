@@ -115,6 +115,7 @@ bool g_probeCall = false;  // setDisplayResolution called by the probe (game thr
 int g_pendW = 0, g_pendH = 0;  // asked for, not handed to the app yet
 double g_pendAt = 0;           // last slider step
 int g_sentW = 0, g_sentH = 0;  // handed to the app, waiting for the device reset
+std::atomic<int> g_liveW{0}, g_liveH{0};  // the same for LiveTarget (any thread)
 double g_sentAt = 0;
 std::atomic<int> g_requests{0}, g_resets{0};
 std::atomic<int> g_lastW{0}, g_lastH{0};
@@ -496,6 +497,7 @@ void OnTick() {
             g_lastW = g_sentW;
             g_lastH = g_sentH;
             g_sentW = g_sentH = 0;
+            g_liveW = g_liveH = 0;
             g_uiApplied = true;
         } else if (now - g_sentAt > kResetWait) {
             logger::Info("Resolution: asked the game for {}x{} {:.0f} s ago, the back buffer is still {}x{} (exclusive "
@@ -504,6 +506,7 @@ void OnTick() {
             g_lastW = static_cast<int>(bw);
             g_lastH = static_cast<int>(bh);
             g_sentW = g_sentH = 0;
+            g_liveW = g_liveH = 0;
         }
     }
     if (g_pendW <= 0 || now - g_pendAt < kSettle || g_sentW > 0) return;
@@ -519,7 +522,10 @@ void OnTick() {
         return;
     }
     void* app = App();
+    g_liveH = h;  // before the call: the reset may come inside it
+    g_liveW = w;
     if (!app || !CallSetSize(app, w, h)) {
+        g_liveW = g_liveH = 0;
         logger::Info("Resolution: could not hand {}x{} to the game (app {}), it applies at the next start", w, h, app);
         return;
     }
@@ -677,6 +683,12 @@ bool ProbeSetResolution(int w, int h) {
     reinterpret_cast<SetDisplayResolution_t>(g_setResAddr)(nullptr, w, h);  // through the hook, like the movie's call
     g_probeCall = false;
     return true;
+}
+
+bool LiveTarget(int& w, int& h) {
+    w = g_liveW.load();
+    h = g_liveH.load();
+    return w > 0 && h > 0;
 }
 
 LiveInfo GetLiveInfo() {

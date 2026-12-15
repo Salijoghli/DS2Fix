@@ -47,6 +47,7 @@
 #include "config.h"
 #include "fixes/borderless_style.h"
 #include "d3d9hook.h"
+#include "fixes/resolution.h"
 #include "iat.h"
 #include "input.h"
 #include "log.h"
@@ -309,6 +310,15 @@ void OnPresentParams(D3DPRESENT_PARAMETERS* pp, HWND__* window) {
     RECT r;
     if (!RealClient(g_window, r)) return;
     int cw = r.right - r.left, ch = r.bottom - r.top;
+    // A live resolution change (Options > Video): the game resets with its client size, which we keep at the
+    // monitor's; the back buffer gets the size it asked for instead (resolution::LiveTarget), as at startup.
+    if (int lw = 0, lh = 0; pp->Windowed && fixes::resolution::LiveTarget(lw, lh) &&
+                            (static_cast<int>(pp->BackBufferWidth) != lw || static_cast<int>(pp->BackBufferHeight) != lh)) {
+        logger::Info("Borderless: live resolution change: back buffer {}x{} instead of {}x{}", lw, lh,
+                     pp->BackBufferWidth, pp->BackBufferHeight);
+        pp->BackBufferWidth = static_cast<UINT>(lw);
+        pp->BackBufferHeight = static_cast<UINT>(lh);
+    }
     int bw = pp->BackBufferWidth ? static_cast<int>(pp->BackBufferWidth) : cw;
     int bh = pp->BackBufferHeight ? static_cast<int>(pp->BackBufferHeight) : ch;
     bool scaled = bw != cw || bh != ch;
