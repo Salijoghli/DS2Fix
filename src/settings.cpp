@@ -319,6 +319,18 @@ std::vector<Setting> Build() {
     add({"Graphics/Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
          "0 = no cap. Loading screens and pauses are always held at 60 to prevent the freeze.", K::Float, 0, 0, 360, "%.0f", nullptr,
          {}, false, fixes::framelimiter::Reload});
+    add({"Graphics/Display", L"Graphics", L"RenderScale", "Render scale",
+         "Draws the 3D picture smaller and scales it up, for more speed on weaker PCs. 100% = full size (off). The HUD "
+         "and menus stay sharp at the full size. The screen goes black for a moment when you change it.",
+         K::Float, 100, 50, 100, "%.0f%%", nullptr, {}, false, fixes::postfx::Reload});
+    {
+        Setting u{"Graphics/Display", L"Graphics", L"Upscaler", "Upscaler",
+                  "How a render scale below 100% is scaled up. FSR = AMD FidelityFX Super Resolution 1 (sharper edges, uses "
+                  "the Sharpen setting for its own sharpening). Bilinear = plain, softer.",
+                  K::Choice, 0, 0, 0, nullptr, L"FSR", {L"FSR", L"Bilinear"}, false, fixes::postfx::Reload};
+        u.page = false;  // the Graphics tab has no free row: DS2Fix.ini only (FSR is the default)
+        add(std::move(u));
+    }
     // ---- Graphics: picture (gameplay brightness / contrast / saturation, fixes/postfx.cpp)
     add({"Graphics/Picture", L"PostFX", L"Brightness", "Brightness",
          "Brightness of the 3D picture (not the HUD or menus). 1.0 = game default. The game's Gamma option still works "
@@ -961,6 +973,7 @@ std::vector<Setting> Build() {
         {L"Vision", L"FlashReduction", "Holds back sudden bright flashes (white flashes, lightning, explosions)."},
         {L"Subtitles", L"HideShade", "No dark gradient over the bottom of the screen while a subtitle is up."},
         {L"Vision", L"CenterDot", "A small dot in the middle of the screen in gameplay, against motion sickness."},
+        {L"Graphics", L"RenderScale", "Draws the 3D picture smaller and scales it up: faster. HUD stays sharp. 100% = off."},
     };
     for (auto& x : s)
         for (auto& k : kTips)

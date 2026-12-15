@@ -117,12 +117,15 @@
 #include "accvisuallogic.h"
 #include "anisologic.h"
 #include "picturelogic.h"
+#include "renderscalelogic.h"
 #include "bloomlogic.h"
 #include "gfxmetrics.h"
 #include "perflogic.h"
 #include "patches.h"
 #include "projmath.h"
+#include "testinput.h"
 #include "timing.h"
+#include "fixes/displaymode.h"
 
 #include "fixes/shaders/ao_blur_ps.h"
 #include "fixes/shaders/ao_ps.h"
@@ -132,6 +135,8 @@
 #include "fixes/shaders/flash_adapt_ps.h"
 #include "fixes/shaders/flash_apply_ps.h"
 #include "fixes/shaders/flash_tiles_ps.h"
+#include "fixes/shaders/fsr_easu_ps.h"
+#include "fixes/shaders/fsr_rcas_ps.h"
 #include "fixes/shaders/fullscreen_vs.h"
 #include "fixes/shaders/photo_ps.h"
 #include "fixes/shaders/sharpen_ps.h"
@@ -1740,6 +1745,107 @@ bool Grade(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFACE_DE
     return true;
 }
 
+// ---- render scale ([Graphics] RenderScale / Upscaler, renderscalelogic.h; the D3D9 side is d3d9hook's): the game drew
+// its 3D picture into a scene-sized proxy; it is upscaled onto the back buffer here, before the HUD. FSR 1: EASU from
+// the proxy into a full-size texture, then RCAS from there into the back buffer (shaders/fsr_*.hlsl). Bilinear: one
+// StretchRect.
+IDirect3DVertexShader9* g_fsrVS = nullptr;  // not pool resources: survive Reset
+IDirect3DPixelShader9* g_easuPS = nullptr;
+IDirect3DPixelShader9* g_rcasPS = nullptr;
+CopyTex g_fsrMid;                           // render thread, default pool
+std::atomic<bool> g_fsrFailed{false};
+std::atomic<int> g_upscaler{0};             // renderscale::Upscaler
+std::atomic<uint32_t> g_upscaleRuns{0}, g_fsrRuns{0};
+bool g_loggedUpscale = false;
+
+bool FsrSetup(IDirect3DDevice9* dev) {
+    if (g_rcasPS) return true;
+    D3DCAPS9 caps{};
+    if (FAILED(dev->GetDeviceCaps(&caps)) || caps.PixelShaderVersion < D3DPS_VERSION(3, 0) ||
+        caps.VertexShaderVersion < D3DVS_VERSION(3, 0) || caps.MaxPixelShader30InstructionSlots < 512) {
+        logger::Write("PostFX: the GPU doesn't run shader model 3 shaders of this size, render scale upscales bilinear");
+        return false;
+    }
+    if ((!g_fsrVS && FAILED(dev->CreateVertexShader(reinterpret_cast<const DWORD*>(kFullscreenVS), &g_fsrVS))) ||
+        !MakePS(dev, kFsrEasuPS, g_easuPS) || !MakePS(dev, kFsrRcasPS, g_rcasPS)) {
+        logger::Write("PostFX: FSR shaders could not be created, render scale upscales bilinear");
+        return false;
+    }
+    return true;
+}
+
+// The proxy's picture (pd) onto the back buffer (bd), which is bound afterwards. rcas: FSR's sharpening ran (DS2Fix's
+// own sharpen is then left out). False if nothing was drawn (d3d9hook's bilinear fallback runs at the end of the view).
+bool Upscale(IDirect3DDevice9* dev, IDirect3DTexture9* proxy, const D3DSURFACE_DESC& pd, IDirect3DSurface9* back,
+             const D3DSURFACE_DESC& bd, float sharpen, bool& rcas) {
+    rcas = false;
+    d3d9hook::OwnDrawScope own;  // binding the back buffer here is ours (not redirected to the proxy)
+    bool fsr = static_cast<renderscale::Upscaler>(g_upscaler.load(std::memory_order_relaxed)) == renderscale::Upscaler::Fsr &&
+               !g_fsrFailed.load(std::memory_order_relaxed);
+    if (fsr && !FsrSetup(dev)) g_fsrFailed = true, fsr = false;
+    if (fsr && !g_fsrMid.tex) {
+        if (FAILED(CreateOwnTexture(dev, bd.Width, bd.Height, D3DUSAGE_RENDERTARGET, bd.Format, &g_fsrMid.tex))) {
+            g_fsrMid.tex = nullptr;
+            fsr = false;
+        } else {
+            g_fsrMid.w = bd.Width, g_fsrMid.h = bd.Height, g_fsrMid.format = bd.Format;
+        }
+    }
+    if (fsr && (g_fsrMid.w != bd.Width || g_fsrMid.h != bd.Height || g_fsrMid.format != bd.Format)) {
+        g_fsrMid.Release();
+        return Upscale(dev, proxy, pd, back, bd, sharpen, rcas);
+    }
+    IDirect3DSurface9* proxySurf = nullptr;
+    if (FAILED(proxy->GetSurfaceLevel(0, &proxySurf))) return false;
+    bool ok = false;
+    if (fsr) {
+        IDirect3DSurface9* mid = nullptr;
+        if (SUCCEEDED(g_fsrMid.tex->GetSurfaceLevel(0, &mid))) {
+            SavedState saved(dev, g_chainState);
+            if (saved.ok()) {
+                float bw = static_cast<float>(bd.Width), bh = static_cast<float>(bd.Height);
+                float offset[4] = {-1.0f / bw, 1.0f / bh, 0, 0};
+                renderscale::EasuCon k = renderscale::EasuConstants({pd.Width, pd.Height}, {bd.Width, bd.Height});
+                float amount = renderscale::RcasAmount(renderscale::RcasStops(sharpen));
+                float rc[4] = {1.0f / bw, 1.0f / bh, amount, 0};
+                InScene(dev, [&] {
+                    CommonStates(dev, mid);
+                    dev->SetVertexShader(g_fsrVS);
+                    dev->SetVertexShaderConstantF(0, offset, 1);
+                    dev->SetPixelShader(g_easuPS);
+                    dev->SetPixelShaderConstantF(0, k.c[0], 2);
+                    dev->SetTexture(0, proxy);
+                    PointSampler(dev, 0);
+                    DrawClipQuad(dev);
+                    CommonStates(dev, back);
+                    dev->SetVertexShader(g_fsrVS);
+                    dev->SetVertexShaderConstantF(0, offset, 1);
+                    dev->SetPixelShader(g_rcasPS);
+                    dev->SetPixelShaderConstantF(0, rc, 1);
+                    dev->SetTexture(0, g_fsrMid.tex);
+                    PointSampler(dev, 0);
+                    DrawClipQuad(dev);
+                    dev->SetTexture(0, nullptr);
+                });
+                ok = rcas = true;
+                g_fsrRuns.fetch_add(1, std::memory_order_relaxed);
+            }
+            mid->Release();
+        }
+    }
+    if (!ok) ok = SUCCEEDED(dev->StretchRect(proxySurf, nullptr, back, nullptr, D3DTEXF_LINEAR));
+    proxySurf->Release();
+    if (!ok) return false;
+    dev->SetRenderTarget(0, back);  // the HUD draws on the back buffer
+    g_upscaleRuns.fetch_add(1, std::memory_order_relaxed);
+    if (!g_loggedUpscale) {
+        g_loggedUpscale = true;
+        logger::Info("PostFX: render scale: the {}x{} picture upscaled to {}x{} with {} before the HUD", pd.Width, pd.Height,
+                     bd.Width, bd.Height, rcas ? "FSR 1 (EASU + RCAS)" : "bilinear filtering");
+    }
+    return true;
+}
+
 // The accessibility passes that run before the HUD (post chain, render thread), on the full-size target `rt`.
 bool AccessBeforeHudWanted() {
     return FlashOn() || (ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed)) || DotOn();
@@ -1755,13 +1861,20 @@ uint32_t g_lastAccessPresent = ~0u;  // render thread: g_presents when the passe
 // the render target it leaves bound. At most once per presented frame: the render thread may run a frame ahead of
 // Present, so "this frame" is "since the Present count last changed".
 void RunChain(void* renderer) {
-    g_chainHook.call(renderer);
+    // The view render inside a render-scale scope (d3d9hook): below 100 % the game draws its picture into a
+    // scene-sized proxy, upscaled below (or by the scope's bilinear fallback).
+    d3d9hook::ViewScope view(g_device.load());
+    {
+        diag::perf::GpuScope gpu(g_device.load(), diag::perf::kGpuView);
+        g_chainHook.call(renderer);
+    }
+    IDirect3DTexture9* proxy = view.Proxy();
     float s = g_sharpen.load(std::memory_order_relaxed);
     bool ao = g_ao.load(std::memory_order_relaxed) > 0.0f && !g_aoFailed;
     bool access = AccessBeforeHudWanted();
     bool smaa = g_smaa.load(std::memory_order_relaxed) && !g_smaaFailed.load(std::memory_order_relaxed);
     bool grade = GradeOn();
-    if ((s <= 0.0f || g_sharpenFailed) && !ao && !access && !smaa && !grade) return;
+    if (!proxy && (s <= 0.0f || g_sharpenFailed) && !ao && !access && !smaa && !grade) return;
     IDirect3DDevice9* dev = g_device.load();
     uint32_t presents = g_presents.load(std::memory_order_relaxed);
     if (!dev) return;
@@ -1770,15 +1883,45 @@ void RunChain(void* renderer) {
     access = access && presents != g_lastAccessPresent;
     smaa = smaa && presents != g_lastSmaaPresent;
     grade = grade && presents != g_lastGradePresent;
-    if (!sharpen && !ao && !access && !smaa && !grade) return;
+    if (!proxy && !sharpen && !ao && !access && !smaa && !grade) return;
 
     IDirect3DSurface9* rt = nullptr;
     IDirect3DSurface9* back = nullptr;
     bool done = false;
     if (SUCCEEDED(dev->GetRenderTarget(0, &rt)) && rt && SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) {
         D3DSURFACE_DESC rd, bd;
-        // Only a full-size target: smaller ones are render-to-texture views (reflections, previews).
-        if (SUCCEEDED(rt->GetDesc(&rd)) && SUCCEEDED(back->GetDesc(&bd)) && rd.Width == bd.Width && rd.Height == bd.Height) {
+        // Only a full-size target (or the render scale's proxy): smaller ones are render-to-texture views
+        // (reflections, previews).
+        bool ok = SUCCEEDED(rt->GetDesc(&rd)) && SUCCEEDED(back->GetDesc(&bd));
+        IDirect3DSurface9* proxySurf = nullptr;
+        D3DSURFACE_DESC pd{};
+        if (ok && proxy && SUCCEEDED(proxy->GetSurfaceLevel(0, &proxySurf)) && SUCCEEDED(proxySurf->GetDesc(&pd))) {
+            // The game's picture is in the proxy (scene size): AO and SMAA there, before the upscale (cheaper, and
+            // the depth buffer has the scene's size); the rest on the upscaled picture.
+            diag::perf::CpuScope cpu(diag::perf::kOurRender);
+            if (ao) {
+                diag::perf::GpuScope gpu(dev, diag::perf::kGpuAo);
+                RunAo(dev, proxySurf, pd, renderer, presents);
+            }
+            if (smaa) {
+                diag::perf::GpuScope gpu(dev, diag::perf::kGpuSmaa);
+                Smaa(dev, proxySurf, pd);
+                g_lastSmaaPresent = presents;
+            }
+            bool rcas = false;
+            {
+                diag::perf::GpuScope gpu(dev, diag::perf::kGpuUpscale);
+                if (Upscale(dev, proxy, pd, back, bd, s, rcas)) view.Resolved();
+            }
+            if (rcas && sharpen) done = true, sharpen = false;  // FSR's RCAS sharpened at the Sharpen strength
+            if (rt) rt->Release();
+            rt = back;
+            rt->AddRef();
+            rd = bd;
+            ao = smaa = false;
+        }
+        if (proxySurf) proxySurf->Release();
+        if (ok && rd.Width == bd.Width && rd.Height == bd.Height) {
             diag::perf::CpuScope cpu(diag::perf::kOurRender);
             if (ao) {
                 diag::perf::GpuScope gpu(dev, diag::perf::kGpuAo);
@@ -1802,7 +1945,7 @@ void RunChain(void* renderer) {
                 AccessBeforeHud(dev, rt, rd);
                 g_lastAccessPresent = presents;
             }
-        } else if (!g_loggedSkip) {
+        } else if (ok && !g_loggedSkip) {
             g_loggedSkip = true;
             logger::Info("PostFX: post chain ended on a {}x{} target (back buffer {}x{}), not sharpened there", rd.Width,
                          rd.Height, bd.Width, bd.Height);
@@ -1940,10 +2083,41 @@ void DrawGrain(IDirect3DDevice9* dev, IDirect3DSurface9* back, float strength, b
 
 // ---- Present / Reset listeners
 
+// Test sessions: a render scale cost line every 10 s (frames, frame time, the GPU time of the game's view render and of
+// the upscale), for measuring the scales against each other.
+double g_rsPerfAt = -1;
+uint32_t g_rsPerfFrames = 0;
+double g_rsPerfView = 0, g_rsPerfUp = 0;
+uint64_t g_rsPerfViewN = 0, g_rsPerfUpN = 0;
+void RenderScalePerf() {
+    double now = timing::Seconds();
+    double v = 0, u = 0;
+    uint64_t vn = 0, un = 0;
+    diag::perf::GpuTotal(diag::perf::kGpuView, v, vn);
+    diag::perf::GpuTotal(diag::perf::kGpuUpscale, u, un);
+    uint32_t frames = g_presents.load(std::memory_order_relaxed);
+    if (g_rsPerfAt >= 0 && now - g_rsPerfAt >= 10.0) {
+        uint32_t n = frames - g_rsPerfFrames;
+        auto st = d3d9hook::GetRenderScaleState();
+        logger::Info("RenderScale: perf {:.1f} s at {}% ({}x{}, {}): {} frames, {:.2f} ms per frame; GPU view render {:.3f} ms "
+                     "({} frames), upscale {:.3f} ms ({} frames)",
+                     now - g_rsPerfAt, st.applied, st.applied < 100 ? st.sceneW : 0, st.applied < 100 ? st.sceneH : 0,
+                     g_upscaler.load() == 0 ? "FSR" : "bilinear", n, n ? (now - g_rsPerfAt) * 1000.0 / n : 0.0,
+                     vn > g_rsPerfViewN ? (v - g_rsPerfView) / (vn - g_rsPerfViewN) : 0.0, vn - g_rsPerfViewN,
+                     un > g_rsPerfUpN ? (u - g_rsPerfUp) / (un - g_rsPerfUpN) : 0.0, un - g_rsPerfUpN);
+        g_rsPerfAt = -1;
+    }
+    if (g_rsPerfAt < 0) {
+        g_rsPerfAt = now, g_rsPerfFrames = frames;
+        g_rsPerfView = v, g_rsPerfViewN = vn, g_rsPerfUp = u, g_rsPerfUpN = un;
+    }
+}
+
 void OnPresent(IDirect3DDevice9* dev) {
     if (!dev) return;
     g_device = dev;
     g_presents.fetch_add(1, std::memory_order_relaxed);
+    if (testinput::Active()) RenderScalePerf();
 
     float sharpen = g_sharpen.load(std::memory_order_relaxed);
     float grain = g_grain.load(std::memory_order_relaxed);
@@ -1993,6 +2167,7 @@ void OnBeforeReset() {
     ReleaseCopy();
     ReleasePhotoCopy();
     ReleaseSmaaTargets();
+    g_fsrMid.Release();
     g_gradeCopy.Release();
     g_colorCopy.Release();
     g_colorHudCopy.Release();
@@ -2039,6 +2214,11 @@ void LoadSettings() {
     g_adjS = picturelogic::ClampAdjust(config::GetFloat(kSection, L"Saturation", 1.0f));
     g_aniso = anisologic::Parse(config::GetString(L"Graphics", L"Anisotropy").c_str());
     d3d9hook::SetAnisotropy(g_aniso.load());
+    g_upscaler = static_cast<int>(renderscale::ParseUpscaler(config::GetString(L"Graphics", L"Upscaler").c_str()));
+    int pct = renderscale::ClampPct(config::GetFloat(L"Graphics", L"RenderScale", 100.0f));
+    d3d9hook::SetRenderScale(pct);
+    // A new scale applies when the game makes its screen targets again: ask it for a device reset (its own path).
+    if (pct != d3d9hook::RenderScaleApplied() && d3d9hook::GetPresentState().valid) displaymode::RequestDeviceReset("render scale");
 }
 
 bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {

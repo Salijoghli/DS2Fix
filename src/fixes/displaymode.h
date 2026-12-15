@@ -27,4 +27,9 @@ void KeptToggles(int& fullscreen, int& vsync);
 // the hook is missing or called off the game thread.
 bool ProbeSetFullscreen(bool on);
 bool ProbeSetVSync(bool on);
+
+// Any thread: the game resets its device at the next game tick through its own lost-device path (as for a VSync
+// change), at the size it has. For changes that need the screen targets made again ([Graphics] RenderScale). `why`
+// goes into the log (a string literal).
+void RequestDeviceReset(const char* why);
 }  // namespace fixes::displaymode

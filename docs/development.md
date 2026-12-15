@@ -3801,6 +3801,56 @@ lines, uncapped for a few seconds: each option off / on twice, frame time and th
   state is changed ("Picture options at defaults").
 - The rest of the graphics test as before (the same AO fails and bloom / SSAO warnings as the 2026-12-13 runs).
 
+## Render scale with FSR 1 (2026-12-14, work/fsr)
+
+`[Graphics] RenderScale` (50-100 %, 100 = off) and `[Graphics] Upscaler` (FSR / Bilinear). Logic in
+`renderscalelogic.h` (unit tested), the D3D9 side in `d3d9hook.cpp`, the upscale in `fixes/postfx.cpp`, shaders
+`shaders/fsr_easu.hlsl` / `fsr_rcas.hlsl` (ports of FsrEasuF / FsrRcasF from AMD's ffx_fsr1.h to ps_3_0, MIT, licence
+in `shaders/fsr/LICENSE.txt`; EASU's four gathers became 12 point fetches, 371 instruction slots).
+
+How the scene gets smaller (all at the D3D9 level, no engine patch):
+- The engine sizes its screen targets (FrameBuffer, DepthBuffer, NormalsBuffer, Diffuse / SpecularBuffer, ...) from its
+  own idea of the screen size and creates them as render-target textures of exactly the back buffer's size. While a
+  scale is in effect, `CreateTexture` calls from the exe with that size get the scene size instead and are tagged
+  (private data: the full size they stand in for). Fractions of the screen (bloom 1/8, half-size SSAO) keep their
+  size: they read the scaled targets by texture coordinate. The depth-stencil surface stays full size (allowed in D3D9).
+- The scale is latched at CreateDevice / Reset; a change asks the game for a device reset through its own lost-device
+  path (`displaymode::RequestDeviceReset`, the renderer's +0x3B8 flag, as for a VSync change).
+- On a tagged target, the game's viewports, scissor rectangles, clear rectangles and StretchRect / ColorFill rectangles
+  (all in full-size pixels) are scaled to it (tracked per thread: the render thread binds, then sets its viewport).
+- The light pre-pass shaders find their buffer texel from VPOS: `uv = (vPos + 0.5) * ScreenDimensions.zw` (pixel
+  shader c0 in ~640 shaders of Darksiders2.dsl). The engine fills ScreenDimensions from the target it binds, so it is
+  already the scene size (trace 2026-12-14: 1971, 1109, 1/1971, 1/1109 at 77 % of 2560x1440): nothing to patch.
+- The shadow passes bind the back buffer as a dummy colour target next to the shadow depth surface; inside the view
+  that is the proxy too (smaller than the depth surface: allowed).
+- The view render (0x14076BD74, postfx's detour) runs inside `d3d9hook::ViewScope`: binding the back buffer there binds
+  a scene-sized proxy texture instead. After it, postfx runs its AO and SMAA on the proxy (the depth buffer has the
+  scene size), then upscales: FSR = EASU from the proxy into a full-size texture, RCAS from that into the back buffer
+  (sharpness: [PostFX] Sharpen 0..100 % = 0.5..0 stops; DS2Fix's CAS is left out then); Bilinear = one StretchRect.
+  Grade and the accessibility passes run on the upscaled picture. The back buffer is bound again, so the HUD draws at
+  the full size. Should postfx not upscale, the scope's end does a bilinear StretchRect.
+- Test sessions log a `RenderScale: perf` line every 10 s (frames, ms per frame, GPU time of the view render and of
+  the upscale; perf GPU kinds `kGpuView` / `kGpuUpscale`, also in the minute Perf line). The first scaled view render
+  after each change logs a trace of its device calls (`RenderScale: trace: ...`).
+
+Game test 2026-12-14 (2560x1440, Forge Lands meadow `goto=Z1_OS_01`, Death standing, uncapped 10 s windows; GPU =
+the game's view render + the upscale, frame = ms per frame):
+
+| Scale | Vulkan GPU | Vulkan frame | DX9 GPU | DX9 frame |
+|---|---|---|---|---|
+| 100 % | 11.73 | 12.02 (83 fps) | 12.13 | 13.26 (75 fps) |
+| 77 % FSR (1971x1109) | 9.48 + 0.50 | 10.31 (97 fps) | 9.54 + 0.53 | 11.21 (89 fps) |
+| 67 % FSR (1715x965) | 8.72 + 0.49 | 9.53 (105 fps) | 8.63 + 0.53 | 10.27 (97 fps) |
+| 50 % FSR (1280x720) | 7.70 + 0.47 | 8.47 (118 fps) | 7.50 + 0.51 | 9.29 (108 fps) |
+| 50 % bilinear | 7.67 + 0.05 | 7.99 (125 fps) | 7.27 + 0.07 | 9.14 (109 fps) |
+
+The shadow maps (~5.2 ms at 4096, part of the view render) don't shrink with the scale, so the gain is smaller than
+the pixel count suggests; on a GPU-bound PC the scene part scales. Screenshots at every scale on both renderers: the
+picture framed exactly as at 100 %, the minimap and HUD icons pixel-sharp, FSR at 50 % visibly sharper than bilinear
+(edges of Death's armour). A live resolution change at 67 % (1920x1080 and back) made the targets again at 1286x724 /
+1715x965; the inventory's paper doll is drawn with the scaled screen targets outside the view render (log `a scaled
+target was bound outside the view render`) and looks right (it is shown smaller than the screen anyway).
+
 ## How the game rolls loot (research, 2026-12-10)
 
 Read from the exe and `media/scripts.obsp` (no DS2Fix change). The loot data are `BOD` records in scripts.obsp (an

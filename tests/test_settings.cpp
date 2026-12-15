@@ -355,14 +355,15 @@ TEST_CASE("HUD part rows read the older Hide / AlwaysShow keys and replace them 
     std::filesystem::remove(path);
 }
 
-TEST_CASE("the Mod Settings page leaves out the F2 menu key, the per-slot appearance lists and the gear buttons") {
+TEST_CASE("the Mod Settings page leaves out the F2 menu key, the per-slot appearance lists, the gear buttons and the upscaler") {
     int page = 0;
     for (auto& s : settings::All()) {
         CAPTURE(N(std::wstring(s.section) + L"." + s.key));
         bool off = (std::wstring(s.section) == L"Menu" && std::wstring(s.key) == L"Key") ||
                    (std::wstring(s.section) == L"Appearance" && std::wstring(s.key) != L"Catalog" &&
                     std::wstring(s.key) != L"AnyLook" && std::wstring(s.key) != L"HideHeadPiece") ||
-                   std::wstring(s.section) == L"Gear";  // set on the Controller tab's "DS2Fix: next gear" rows
+                   std::wstring(s.section) == L"Gear" ||  // set on the Controller tab's "DS2Fix: next gear" rows
+                   (std::wstring(s.section) == L"Graphics" && std::wstring(s.key) == L"Upscaler");  // no free row
         CHECK(s.page == !off);
         page += s.page;
         if (s.swatch) CHECK(s.kind == settings::Kind::Choice);

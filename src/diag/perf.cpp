@@ -409,9 +409,9 @@ void PerfLine() {
         };
         auto sh = fixes::shadows::GetTestState();
         text += std::format("; GPU ({} frames timed, {} dropped): shadow maps {} (game's {}) {}, AO {}, "
-                            "sharpen {}, film grain {}, brightness check {}, SMAA {}, picture adjust {}",
+                            "sharpen {}, film grain {}, brightness check {}, SMAA {}, picture adjust {}, view render {}, upscale {}",
                             gpuFrames, dropped, sh.usedSize, sh.gameSize, g(kGpuShadows), g(kGpuAo),
-                            g(kGpuSharpen), g(kGpuGrain), g(kGpuLuma), g(kGpuSmaa), g(kGpuGrade));
+                            g(kGpuSharpen), g(kGpuGrain), g(kGpuLuma), g(kGpuSmaa), g(kGpuGrade), g(kGpuView), g(kGpuUpscale));
     } else {
         text += gpuOn ? "; GPU: no frames timed" : "; GPU: timing off";
     }

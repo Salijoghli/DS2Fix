@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <d3d9.h>
+#include <intrin.h>
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -9,6 +10,7 @@
 #include <string>
 
 #include "anisologic.h"
+#include "renderscalelogic.h"
 #include "diag/perf.h"
 #include "iat.h"
 #include "log.h"
@@ -37,6 +39,23 @@ constexpr int kDeviceDrawIndexedPrimitive = 82;
 constexpr int kDeviceSetTexture = 65;
 constexpr int kDeviceSetPixelShaderConstantF = 109;
 constexpr int kDeviceSetSamplerState = 69;
+// Render scale.
+constexpr int kDeviceStretchRect = 34;
+constexpr int kDeviceColorFill = 35;
+constexpr int kDeviceSetRenderTarget = 37;
+constexpr int kDeviceSetViewport = 47;
+constexpr int kDeviceSetScissorRect = 75;
+using StretchRect_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, IDirect3DSurface9*, const RECT*, IDirect3DSurface9*,
+                                                  const RECT*, D3DTEXTUREFILTERTYPE);
+using ColorFill_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, IDirect3DSurface9*, const RECT*, D3DCOLOR);
+using SetRenderTarget_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
+using SetViewport_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const D3DVIEWPORT9*);
+using SetScissorRect_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*);
+StretchRect_t g_StretchRect;
+ColorFill_t g_ColorFill;
+SetRenderTarget_t g_SetRenderTarget;
+SetViewport_t g_SetViewport;
+SetScissorRect_t g_SetScissorRect;
 
 using Clear_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
 using DrawPrimitive_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
@@ -271,6 +290,205 @@ std::string ParamsText(const D3DPRESENT_PARAMETERS* pp) {
                        pp->BackBufferCount, IntervalName(pp->PresentationInterval));
 }
 
+// ---- render scale (see the header and renderscalelogic.h)
+std::atomic<int> g_rsWanted{100};
+std::atomic<int> g_rsApplied{100};  // latched at CreateDevice / Reset: the screen targets created after it use it
+// The full size a scaled surface stands in for, as private data on the surface (and the texture).
+constexpr GUID kScaledGuid = {0x2c8e4b71, 0x0d5a, 0x4f63, {0xb1, 0x9e, 0x47, 0x6a, 0x0c, 0x3f, 0x92, 0xd5}};
+struct ScaledTag {
+    uint32_t fullW, fullH;
+};
+// The proxy back buffer (default pool; created on the render thread, released before Reset).
+IDirect3DTexture9* g_proxy = nullptr;
+IDirect3DSurface9* g_proxySurf = nullptr;
+std::atomic<unsigned> g_proxyW{0}, g_proxyH{0};
+D3DFORMAT g_proxyFormat = D3DFMT_UNKNOWN;
+uintptr_t g_exeLo = 0, g_exeHi = 0;  // the game exe's image (CreateTexture callers)
+std::atomic<unsigned long long> g_rsTargets{0}, g_rsProxyFrames{0}, g_rsFallbacks{0}, g_rsViewports{0}, g_rsScissors{0},
+    g_rsRects{0}, g_rsOutside{0};
+// Render thread state.
+thread_local int t_view = 0;                        // inside ViewScope (depth)
+thread_local IDirect3DSurface9* t_back = nullptr;   // the back buffer during the outermost ViewScope (a reference)
+thread_local bool t_proxyUsed = false, t_resolved = false;
+thread_local ScaledTag t_rt0{};                     // RT 0 as last bound on this thread: its tag (0 = not scaled)
+thread_local unsigned t_rt0W = 0, t_rt0H = 0;       // and its size
+// Trace (RequestRenderScaleTrace): the next scaled view render, then the binds until Present.
+std::atomic<bool> g_traceWanted{false};
+thread_local int t_trace = 0;       // lines left in the running trace (render thread)
+std::atomic<int> g_traceAfter{0};   // binds after the traced view render still to log (until Present)
+std::atomic<bool> g_traceAuto{true};  // the first scaled view render of the session is traced on its own
+
+bool CalledFromExe(void* ret) {
+    auto a = reinterpret_cast<uintptr_t>(ret);
+    return g_exeLo && a >= g_exeLo && a < g_exeHi;
+}
+
+bool TagOf(IDirect3DResource9* r, ScaledTag& out) {
+    out = {};
+    if (!r) return false;
+    DWORD size = sizeof out;
+    return SUCCEEDED(r->GetPrivateData(kScaledGuid, &out, &size)) && size == sizeof out && out.fullW;
+}
+void SurfSize(IDirect3DSurface9* s, unsigned& w, unsigned& h) {
+    D3DSURFACE_DESC d{};
+    w = h = 0;
+    if (s && SUCCEEDED(s->GetDesc(&d))) w = d.Width, h = d.Height;
+}
+renderscale::Rect ToRs(const RECT& r) { return {r.left, r.top, r.right, r.bottom}; }
+RECT FromRs(const renderscale::Rect& r) { return {r.l, r.t, r.r, r.b}; }
+
+template <class... Args>
+void Trace(std::format_string<Args...> fmt, Args&&... args) {
+    if (t_trace <= 0) return;
+    if (--t_trace == 0) {
+        logger::Write("RenderScale: trace: line limit reached");
+        return;
+    }
+    logger::Info("RenderScale: trace: {}", std::format(fmt, std::forward<Args>(args)...));
+}
+std::string SurfText(IDirect3DSurface9* s) {
+    if (!s) return "null";
+    D3DSURFACE_DESC d{};
+    s->GetDesc(&d);
+    ScaledTag t;
+    bool scaled = TagOf(s, t);
+    return std::format("{:p} {}x{} fmt {}{}", static_cast<void*>(s), d.Width, d.Height, static_cast<int>(d.Format),
+                       scaled ? std::format(" (scaled, for {}x{})", t.fullW, t.fullH) : std::string());
+}
+
+void ReleaseProxy() {
+    if (g_proxySurf) g_proxySurf->Release();
+    if (g_proxy) g_proxy->Release();
+    g_proxySurf = nullptr;
+    g_proxy = nullptr;
+    g_proxyW = g_proxyH = 0;
+}
+
+// The proxy for a back buffer of w x h, format f at the applied scale (created or re-created to match).
+bool EnsureProxy(IDirect3DDevice9* dev, unsigned w, unsigned h, D3DFORMAT f) {
+    renderscale::Size s = renderscale::Scaled(w, h, g_rsApplied.load());
+    if (g_proxy && g_proxyW == s.w && g_proxyH == s.h && g_proxyFormat == f) return true;
+    ReleaseProxy();
+    if (FAILED(g_CreateTexture(dev, s.w, s.h, 1, D3DUSAGE_RENDERTARGET, f, D3DPOOL_DEFAULT, &g_proxy, nullptr)) || !g_proxy) {
+        g_proxy = nullptr;
+        static bool logged = false;
+        if (!logged) logger::Info("RenderScale: the {}x{} picture target (format {}) could not be created: full size", s.w, s.h, static_cast<int>(f));
+        logged = true;
+        return false;
+    }
+    g_proxy->GetSurfaceLevel(0, &g_proxySurf);
+    ScaledTag tag{w, h};
+    g_proxy->SetPrivateData(kScaledGuid, &tag, sizeof tag, 0);
+    if (g_proxySurf) g_proxySurf->SetPrivateData(kScaledGuid, &tag, sizeof tag, 0);
+    g_proxyW = s.w, g_proxyH = s.h, g_proxyFormat = f;
+    logger::Info("RenderScale: 3D picture at {}x{} ({}% of {}x{}), upscaled before the HUD", s.w, s.h, g_rsApplied.load(), w, h);
+    return g_proxySurf != nullptr;
+}
+
+// Scales a full-size rectangle for a surface tagged with `t` whose real size is w x h.
+RECT ScaleFor(const RECT& r, const ScaledTag& t, unsigned w, unsigned h) {
+    return FromRs(renderscale::ScaleRect(ToRs(r), {t.fullW, t.fullH}, {w, h}));
+}
+
+HRESULT STDMETHODCALLTYPE HookSetRenderTarget(IDirect3DDevice9* device, DWORD index, IDirect3DSurface9* surface) {
+    if (g_rsApplied.load(std::memory_order_relaxed) >= 100 && !g_proxy) {
+        if (index == 0) t_rt0 = {};
+        return g_SetRenderTarget(device, index, surface);
+    }
+    bool redirected = false;
+    if (!t_own && t_view > 0 && surface && surface == t_back && g_proxySurf) {
+        surface = g_proxySurf;
+        redirected = true;
+        t_proxyUsed = true;
+        t_resolved = false;
+    }
+    HRESULT hr = g_SetRenderTarget(device, index, surface);
+    if (index == 0 && SUCCEEDED(hr)) {
+        TagOf(surface, t_rt0);
+        SurfSize(surface, t_rt0W, t_rt0H);
+        if (!t_own && t_rt0.fullW && t_view == 0) {
+            g_rsOutside.fetch_add(1, std::memory_order_relaxed);
+            static int logged = 0;
+            if (logged < 3 && ++logged) logger::Info("RenderScale: a scaled target was bound outside the view render: {}", SurfText(surface));
+        }
+    }
+    if (t_trace > 0 && !t_own)
+        Trace("SetRenderTarget({}, {}){}", index, SurfText(surface), redirected ? " <- back buffer" : "");
+    else if (!t_own && t_view == 0 && g_traceAfter.load(std::memory_order_relaxed) > 0 && index == 0) {
+        g_traceAfter.fetch_sub(1);
+        logger::Info("RenderScale: trace: after the view: SetRenderTarget(0, {})", SurfText(surface));
+    }
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE HookSetViewport(IDirect3DDevice9* device, const D3DVIEWPORT9* vp) {
+    if (!vp || t_own || !t_rt0.fullW) return g_SetViewport(device, vp);
+    D3DVIEWPORT9 v = *vp;
+    RECT r = ScaleFor({static_cast<LONG>(vp->X), static_cast<LONG>(vp->Y), static_cast<LONG>(vp->X + vp->Width),
+                       static_cast<LONG>(vp->Y + vp->Height)},
+                      t_rt0, t_rt0W, t_rt0H);
+    v.X = r.left, v.Y = r.top, v.Width = std::max<LONG>(1, r.right - r.left), v.Height = std::max<LONG>(1, r.bottom - r.top);
+    g_rsViewports.fetch_add(1, std::memory_order_relaxed);
+    Trace("SetViewport {},{} {}x{} -> {},{} {}x{}", vp->X, vp->Y, vp->Width, vp->Height, v.X, v.Y, v.Width, v.Height);
+    return g_SetViewport(device, &v);
+}
+
+HRESULT STDMETHODCALLTYPE HookSetScissorRect(IDirect3DDevice9* device, const RECT* r) {
+    if (!r || t_own || !t_rt0.fullW) return g_SetScissorRect(device, r);
+    RECT s = ScaleFor(*r, t_rt0, t_rt0W, t_rt0H);
+    g_rsScissors.fetch_add(1, std::memory_order_relaxed);
+    Trace("SetScissorRect {},{},{},{} -> {},{},{},{}", r->left, r->top, r->right, r->bottom, s.left, s.top, s.right, s.bottom);
+    return g_SetScissorRect(device, &s);
+}
+
+HRESULT STDMETHODCALLTYPE HookStretchRect(IDirect3DDevice9* device, IDirect3DSurface9* src, const RECT* sr, IDirect3DSurface9* dst,
+                                          const RECT* dr, D3DTEXTUREFILTERTYPE filter) {
+    if (t_own || (g_rsApplied.load(std::memory_order_relaxed) >= 100 && !g_proxy)) return g_StretchRect(device, src, sr, dst, dr, filter);
+    if (t_view > 0 && g_proxySurf && t_back) {
+        if (src == t_back) src = g_proxySurf;
+        if (dst == t_back) {
+            dst = g_proxySurf;
+            t_proxyUsed = true;
+            t_resolved = false;
+        }
+    }
+    RECT s2, d2;
+    ScaledTag t;
+    unsigned w, h;
+    if (sr && TagOf(src, t)) {
+        SurfSize(src, w, h);
+        s2 = ScaleFor(*sr, t, w, h);
+        sr = &s2;
+        g_rsRects.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (dr && TagOf(dst, t)) {
+        SurfSize(dst, w, h);
+        d2 = ScaleFor(*dr, t, w, h);
+        dr = &d2;
+        g_rsRects.fetch_add(1, std::memory_order_relaxed);
+    }
+    Trace("StretchRect {} -> {}{}{}", SurfText(src), SurfText(dst), sr ? " (source rect)" : "", dr ? " (dest rect)" : "");
+    return g_StretchRect(device, src, sr, dst, dr, filter);
+}
+
+HRESULT STDMETHODCALLTYPE HookColorFill(IDirect3DDevice9* device, IDirect3DSurface9* s, const RECT* r, D3DCOLOR c) {
+    ScaledTag t;
+    if (t_own || !r || !TagOf(s, t)) return g_ColorFill(device, s, r, c);
+    unsigned w, h;
+    SurfSize(s, w, h);
+    RECT r2 = ScaleFor(*r, t, w, h);
+    g_rsRects.fetch_add(1, std::memory_order_relaxed);
+    return g_ColorFill(device, s, &r2, c);
+}
+
+void LatchRenderScale() {
+    int want = g_rsWanted.load();
+    int was = g_rsApplied.exchange(want);
+    if (was != want) {
+        logger::Info("RenderScale: {}% from this device {} on", want, g_haveParams.load() ? "reset" : "creation");
+    }
+}
+
 HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* pp) {
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
     if (pp) RestoreBufferCount(pp);
@@ -280,6 +498,8 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
         if (g_listeners[i].onBeforeReset) g_listeners[i].onBeforeReset();
     if (g_cb.onBeforeReset) g_cb.onBeforeReset();
     diag::perf::OnBeforeReset();
+    ReleaseProxy();
+    LatchRenderScale();
     HRESULT hr = g_Reset(device, pp);
     if (pp)
         logger::Info("D3D9: device reset {}x{} {}; {} -> {:#x}", pp->BackBufferWidth, pp->BackBufferHeight,
@@ -335,6 +555,17 @@ HRESULT STDMETHODCALLTYPE HookSetDepthStencil(IDirect3DDevice9* device, IDirect3
 
 HRESULT STDMETHODCALLTYPE HookClear(IDirect3DDevice9* device, DWORD n, const D3DRECT* r, DWORD flags, D3DCOLOR c, float z, DWORD st) {
     if (g_atlasBound) ++g_atlasClears;
+    if (r && n && n <= 64 && !t_own && t_rt0.fullW) {  // render scale: rectangles in full-size pixels
+        D3DRECT s[64];
+        for (DWORD i = 0; i < n; ++i) {
+            RECT o = ScaleFor({r[i].x1, r[i].y1, r[i].x2, r[i].y2}, t_rt0, t_rt0W, t_rt0H);
+            s[i] = {o.left, o.top, o.right, o.bottom};
+        }
+        g_rsRects.fetch_add(1, std::memory_order_relaxed);
+        Trace("Clear {} rect(s), flags {:#x}", n, flags);
+        return g_Clear(device, n, s, flags, c, z, st);
+    }
+    if (t_trace > 0 && !t_own) Trace("Clear flags {:#x}", flags);
     return g_Clear(device, n, r, flags, c, z, st);
 }
 HRESULT STDMETHODCALLTYPE HookDrawPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, UINT start, UINT count) {
@@ -398,9 +629,33 @@ HRESULT STDMETHODCALLTYPE HookSetPsConstF(IDirect3DDevice9* device, UINT start, 
 // Only render-target textures are reported (the engine's screen buffers); everything else passes straight through.
 HRESULT STDMETHODCALLTYPE HookCreateTexture(IDirect3DDevice9* device, UINT w, UINT h, UINT levels, DWORD usage,
                                             D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9** out, HANDLE* shared) {
-    HRESULT hr = g_CreateTexture(device, w, h, levels, usage, format, pool, out, shared);
+    int pct = g_rsApplied.load();
+    bool scale = pct < 100 && (usage & D3DUSAGE_RENDERTARGET) && !t_own && CalledFromExe(_ReturnAddress()) &&
+                 renderscale::IsScreenTarget(w, h, g_bbW.load(), g_bbH.load());
+    UINT cw = w, ch = h;
+    if (scale) {
+        renderscale::Size s = renderscale::Scaled(w, h, pct);
+        cw = s.w, ch = s.h;
+    }
+    HRESULT hr = g_CreateTexture(device, cw, ch, levels, usage, format, pool, out, shared);
+    if (FAILED(hr) && scale) {  // never fail the game's target over the scale: full size then
+        cw = w, ch = h, scale = false;
+        hr = g_CreateTexture(device, w, h, levels, usage, format, pool, out, shared);
+    }
+    if (SUCCEEDED(hr) && scale && out && *out) {
+        ScaledTag tag{w, h};
+        (*out)->SetPrivateData(kScaledGuid, &tag, sizeof tag, 0);
+        IDirect3DSurface9* s0 = nullptr;
+        if (SUCCEEDED((*out)->GetSurfaceLevel(0, &s0)) && s0) {
+            s0->SetPrivateData(kScaledGuid, &tag, sizeof tag, 0);
+            s0->Release();
+        }
+        unsigned long long n = g_rsTargets.fetch_add(1) + 1;
+        if (n <= 16)
+            logger::Info("RenderScale: game screen target {}x{} format {} created at {}x{}", w, h, static_cast<int>(format), cw, ch);
+    }
     if (SUCCEEDED(hr) && (usage & D3DUSAGE_RENDERTARGET) && out && *out)
-        if (auto fn = g_onRenderTarget.load(std::memory_order_acquire)) fn(*out, w, h, usage, static_cast<int>(format), static_cast<int>(pool));
+        if (auto fn = g_onRenderTarget.load(std::memory_order_acquire)) fn(*out, cw, ch, usage, static_cast<int>(format), static_cast<int>(pool));
     return hr;
 }
 
@@ -410,6 +665,7 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
     bool fs = g_forceWindowed && pp && MakeWindowed(pp);
     if (pp && g_paramsFilter) g_paramsFilter(pp, pp->hDeviceWindow ? pp->hDeviceWindow : focus);
     if (pp) LimitCopyBuffers(pp);
+    LatchRenderScale();
     bool fromProvider = g_providerVtbl && *reinterpret_cast<void***>(d3d) == g_providerVtbl;
     HRESULT hr = (fromProvider ? g_CreateDeviceProvider : g_CreateDevice)(d3d, adapter, type, focus, flags, pp, out);
     if (FAILED(hr) && fromProvider && g_Direct3DCreate9) {
@@ -442,6 +698,20 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
             g_EndScene = reinterpret_cast<EndScene_t>(o);
         if (auto o = SwapVtable(*out, kDeviceSetDepthStencil, reinterpret_cast<void*>(&HookSetDepthStencil)))
             g_SetDepthStencil = reinterpret_cast<SetDepthStencil_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceSetRenderTarget, reinterpret_cast<void*>(&HookSetRenderTarget)))
+            g_SetRenderTarget = reinterpret_cast<SetRenderTarget_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceSetViewport, reinterpret_cast<void*>(&HookSetViewport)))
+            g_SetViewport = reinterpret_cast<SetViewport_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceSetScissorRect, reinterpret_cast<void*>(&HookSetScissorRect)))
+            g_SetScissorRect = reinterpret_cast<SetScissorRect_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceStretchRect, reinterpret_cast<void*>(&HookStretchRect)))
+            g_StretchRect = reinterpret_cast<StretchRect_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceColorFill, reinterpret_cast<void*>(&HookColorFill)))
+            g_ColorFill = reinterpret_cast<ColorFill_t>(o);
+        if (g_drawBefore)
+            if (auto o = SwapVtable(*out, kDeviceSetPixelShaderConstantF, reinterpret_cast<void*>(&HookSetPsConstF)))
+                g_SetPsConstF = reinterpret_cast<SetPsConstF_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceClear, reinterpret_cast<void*>(&HookClear))) g_Clear = reinterpret_cast<Clear_t>(o);
         if (g_atlasCounting || g_drawBefore) {
             if (auto o = SwapVtable(*out, kDeviceDrawPrimitive, reinterpret_cast<void*>(&HookDrawPrimitive)))
                 g_DrawPrimitive = reinterpret_cast<DrawPrimitive_t>(o);
@@ -465,14 +735,7 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
                          g_afCapsMinAniso.load() ? "" : " (no anisotropic minification)",
                          g_afLevel.load() ? std::to_string(g_afLevel.load()) + "x" : std::string("Game"));
         }
-        if (g_drawBefore) {
-            if (auto o = SwapVtable(*out, kDeviceSetPixelShaderConstantF, reinterpret_cast<void*>(&HookSetPsConstF)))
-                g_SetPsConstF = reinterpret_cast<SetPsConstF_t>(o);
-        }
-        if (g_atlasCounting) {
-            if (auto o = SwapVtable(*out, kDeviceClear, reinterpret_cast<void*>(&HookClear))) g_Clear = reinterpret_cast<Clear_t>(o);
-            logger::Write("D3D9: sun shadow atlas draw counting on (graphics self-test)");
-        }
+        if (g_atlasCounting) logger::Write("D3D9: sun shadow atlas draw counting on (graphics self-test)");
         std::wstring mod = ModuleOf(*reinterpret_cast<void**>(*out));  // the module holding the device's vtable
         logger::Info("D3D9: device from {}", mod.empty() ? std::string("no module (the vtable is an overlay's copy?)") : Narrow(mod));
         if (!g_haveDeviceModule.load()) {
@@ -507,6 +770,12 @@ IDirect3D9* WINAPI HookDirect3DCreate9(UINT sdk) {
 }  // namespace
 
 void InstallEarly() {
+    if (auto* exe = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr))) {
+        auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(exe);
+        auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(exe + dos->e_lfanew);
+        g_exeLo = reinterpret_cast<uintptr_t>(exe);
+        g_exeHi = g_exeLo + nt->OptionalHeader.SizeOfImage;
+    }
     iat::Hook("d3d9.dll", "Direct3DCreate9", reinterpret_cast<void*>(&HookDirect3DCreate9), g_Direct3DCreate9);
     logger::Write(g_Direct3DCreate9 ? "D3D9: hooks installed" : "D3D9: import d3d9.dll!Direct3DCreate9 not found");
 }
@@ -598,4 +867,78 @@ AnisoState GetAnisoState() {
     return a;
 }
 void RequestAnisoReadback() { g_afReadback = true; }
+
+void SetRenderScale(int pct) {
+    pct = std::clamp(pct, renderscale::kMinPct, renderscale::kMaxPct);
+    if (g_rsWanted.exchange(pct) != pct) logger::Info("RenderScale: {}% asked (now {}%)", pct, g_rsApplied.load());
+}
+int RenderScaleWanted() { return g_rsWanted.load(); }
+int RenderScaleApplied() { return g_rsApplied.load(); }
+
+ViewScope::ViewScope(IDirect3DDevice9* dev) : dev_(dev), outer_(t_view == 0) {
+    ++t_view;
+    if (!outer_ || !dev_) return;
+    t_proxyUsed = t_resolved = false;
+    if (g_rsApplied.load(std::memory_order_relaxed) >= 100) return;
+    IDirect3DSurface9* back = nullptr;
+    if (FAILED(dev_->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) || !back) return;
+    D3DSURFACE_DESC d{};
+    if (FAILED(back->GetDesc(&d)) || !EnsureProxy(dev_, d.Width, d.Height, d.Format)) {
+        back->Release();
+        return;
+    }
+    t_back = back;
+    if (g_traceWanted.exchange(false) || g_traceAuto.exchange(false)) {
+        t_trace = 80;
+        g_traceAfter = 12;
+        logger::Info("RenderScale: trace of one view render at {}% (back buffer {}x{}, picture {}x{})", g_rsApplied.load(),
+                     d.Width, d.Height, g_proxyW.load(), g_proxyH.load());
+    }
+}
+
+ViewScope::~ViewScope() {
+    --t_view;
+    if (!outer_) return;
+    if (t_trace > 0) {
+        t_trace = 0;
+        logger::Info("RenderScale: trace: end of the view render (picture {}, {})", t_proxyUsed ? "in the proxy" : "not in the proxy",
+                     t_resolved ? "upscaled by the post effects" : "not upscaled yet");
+    }
+    if (t_back && t_proxyUsed) {
+        g_rsProxyFrames.fetch_add(1, std::memory_order_relaxed);
+        if (!t_resolved && g_proxySurf) {
+            OwnDrawScope own;
+            g_StretchRect(dev_, g_proxySurf, nullptr, t_back, nullptr, D3DTEXF_LINEAR);
+            g_SetRenderTarget(dev_, 0, t_back);
+            t_rt0 = {};
+            SurfSize(t_back, t_rt0W, t_rt0H);
+            g_rsFallbacks.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    if (t_back) t_back->Release();
+    t_back = nullptr;
+    t_proxyUsed = t_resolved = false;
+}
+
+IDirect3DTexture9* ViewScope::Proxy() const { return t_back && t_proxyUsed ? g_proxy : nullptr; }
+
+void ViewScope::Resolved() {
+    t_resolved = true;
+    t_rt0 = {};
+    SurfSize(t_back, t_rt0W, t_rt0H);
+}
+
+RenderScaleState GetRenderScaleState() {
+    RenderScaleState s;
+    s.wanted = g_rsWanted.load();
+    s.applied = g_rsApplied.load();
+    s.sceneW = g_proxyW.load(), s.sceneH = g_proxyH.load();
+    s.targetsScaled = g_rsTargets.load();
+    s.proxyFrames = g_rsProxyFrames.load();
+    s.fallbacks = g_rsFallbacks.load();
+    s.viewports = g_rsViewports.load(), s.scissors = g_rsScissors.load(), s.rects = g_rsRects.load();
+    s.scaledOutside = g_rsOutside.load();
+    return s;
+}
+void RequestRenderScaleTrace() { g_traceWanted = true; }
 }  // namespace d3d9hook
