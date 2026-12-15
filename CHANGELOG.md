@@ -19,6 +19,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Mod Settings > Graphics > Detail. `[PostFX] Antialiasing`
 - **Brightness, contrast and saturation** for the 3D picture (not the HUD), 0.5 to 1.5, 1.0 = unchanged (default). Photo
   mode's sliders work on top of them. Mod Settings > Graphics > Picture. `[PostFX] Brightness`, `Contrast`, `Saturation`
+- **Movable minimap**: with the HUD layout preset at Custom, the minimap can be moved and resized like the other HUD
+  parts; its quest markers, Dust and the waypoint stay on it at any place, size and screen shape. Mod Settings >
+  Interface > HUD layout > Minimap (`[HUDLayout] MinimapX / MinimapY / MinimapScale`).
 
 ### Fixes
 - **Skip prompt in story cutscenes**: in the game's own skippable cutscenes (the story scenes, the portal

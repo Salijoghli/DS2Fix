@@ -42,12 +42,16 @@
 // "corner place" instead of the game's: the health part at the bottom edge (art upright; flipped as above on the
 // right), the potion slots above the bars and the combo counter above them (DockToHealth), the gilt / gem row beside
 // the bars, the boss bar and the button prompts at the top edge, the gear icon at the top-left (mirrored as with Top
-// right, so the pips and the Splitter prompt follow as there). The minimap is not moved: HudMinimap's draw
-// (0x140289688) puts the marker pass at a canvas offset of its own (+0x1C8 / +0x1CC, MapOffset scaled), not at the
-// clip's place, so moving _root.hudminimap would leave the markers behind; with Bottom right the cluster sits at the
-// bottom edge left of it instead. The potion slots and the gilt row dock to the bars (HealthControl_mc.HealthBar_mc +
+// right, so the pips and the Splitter prompt follow as there). No preset or corner moves the minimap; with Bottom right
+// the cluster sits at the bottom edge left of it (where it is drawn, moved or not). The potion slots and the gilt row dock to the bars (HealthControl_mc.HealthBar_mc +
 // wrathBar_mc, measured: kBarsRect), not to the health part's box (its medallion glow runs past the screen edge).
 // The places need the health part (live) and the potion slots / minimap as last measured (SceneNow).
+//
+// Minimap ([HUDLayout] MinimapX / MinimapY / MinimapScale, only with the preset at Custom; ApplyMinimap): HudMinimap's
+// draw (0x140289688) puts the marker pass at a canvas offset of its own (+0x1C8 / +0x1CC, MapOffset scaled), not at the
+// clip's place, so the clip and the markers are moved by one hudcanvas stage transform (minimapmovelogic.h): the clip
+// here (_x / _y / _xscale / _yscale), the markers' circle in fixes/minimap.cpp (fixes::minimap::SetMove). Scaled about
+// its anchor and kept on screen as the other parts; X 0, Y 0, Scale 100 leaves the clip untouched.
 //
 // Soul Splitter prompt (_root.splitterprompt, a hudcanvas clip): not user-movable. It is pinned under the top-right
 // gear icon (the ActiveGear control's box, as the SetViewport hook last drew it, moved or not), converted into
@@ -118,10 +122,12 @@
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
+#include "fixes/minimap.h"
 #include "fixes/subtitles.h"
 #include "hudhidelogic.h"
 #include "hudpresetlogic.h"
 #include "hudstartlogic.h"
+#include "minimapmovelogic.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -380,7 +386,7 @@ LayoutElem g_layout[] = {
     {L"Health", 5000, "_root"},
     {L"Potions", 0, "_root.gearmenu"},
     {L"ActiveGear", 5017, "_root"},
-    // Minimap is not movable: its markers are drawn by the engine at a fixed position and would not follow.
+    // The minimap is not a preset part: [HUDLayout] Minimap* (Custom only) move it together with its markers (ApplyMinimap).
     {L"BossHealth", 0, "_root.bosshealth"},
     {L"ButtonPrompts", 0, "_root.cinemaHelper"},
     {L"Souls", 5005, "_root"},
@@ -1062,6 +1068,88 @@ void ApplyLayout(void* hud) {
         SetNumber(root, p + "._y", y);
         SetNumber(root, p + "._xscale", e.baseSX * e.scale / 100.0);
         SetNumber(root, p + "._yscale", e.baseSY * e.scale / 100.0);
+    }
+}
+
+// ---- Minimap: moved with its markers ([HUDLayout] Minimap*, Custom only; see the top of the file) ----
+const std::string kMinimapPath = "_root.hudminimap";
+std::atomic<float> g_minimapIni[3] = {0.0f, 0.0f, 100.0f};  // [HUDLayout] MinimapX / Y / Scale (LoadSettings)
+std::atomic<bool> g_minimapCustom{false};                   // the preset is Custom (LoadSettings)
+struct {
+    void* root = nullptr;  // hudcanvas root the originals below belong to
+    minimapmove::ClipXform base;
+    hudpresets::Rect content;  // the clip's content where the game puts it (stage units)
+    bool haveContent = false;
+    bool moved = false;        // the clip carries our transform
+    minimapmove::Xform logged;
+    bool loggedAny = false;
+} g_minimap;
+
+void RestoreMinimap(void* root) {
+    if (g_minimap.moved && root && root == g_minimap.root) {
+        SetNumber(root, kMinimapPath + "._x", g_minimap.base.x);
+        SetNumber(root, kMinimapPath + "._y", g_minimap.base.y);
+        SetNumber(root, kMinimapPath + "._xscale", g_minimap.base.sx);
+        SetNumber(root, kMinimapPath + "._yscale", g_minimap.base.sy);
+    }
+    g_minimap.moved = false;
+    fixes::minimap::SetMove(1, 0, 0);
+}
+
+void ApplyMinimap(void* hud) {
+    void* root = MainHudRoot(hud);
+    hudpresets::Layout l = minimapmove::InUse(
+        g_minimapCustom.load(std::memory_order_relaxed),
+        {g_minimapIni[0].load(std::memory_order_relaxed), g_minimapIni[1].load(std::memory_order_relaxed),
+         g_minimapIni[2].load(std::memory_order_relaxed)});
+    if (!root) return;
+    if (root != g_minimap.root) {  // new movie instance (level load): nothing of ours on it, read its original transform
+        g_minimap.root = nullptr;
+        g_minimap.moved = false;
+        fixes::minimap::SetMove(1, 0, 0);
+        if (minimapmove::IsDefault(l)) return;  // read only once it is to be moved: the game's clip as it is then
+        minimapmove::ClipXform b;
+        if (!GetNumber(root, kMinimapPath + "._x", b.x) || !GetNumber(root, kMinimapPath + "._y", b.y)) return;
+        GetNumber(root, kMinimapPath + "._xscale", b.sx);
+        GetNumber(root, kMinimapPath + "._yscale", b.sy);
+        g_minimap.base = b;
+        g_minimap.haveContent = ClipBounds(root, kMinimapPath, g_minimap.content);  // not moved yet
+        g_minimap.root = root;
+        g_minimap.loggedAny = false;
+        logger::Info("HUD: Minimap original x {:.1f} y {:.1f} scale {:.1f}/{:.1f}, content {:.1f},{:.1f} - {:.1f},{:.1f}",
+                     b.x, b.y, b.sx, b.sy, g_minimap.content.l, g_minimap.content.t, g_minimap.content.r,
+                     g_minimap.content.b);
+    }
+    Box main;
+    {
+        std::lock_guard lock(g_boxMutex);
+        main = g_mainBox;
+    }
+    minimapmove::Xform x;
+    if (!minimapmove::IsDefault(l) && g_minimap.haveContent && main.valid && main.bufferWidth > 0 && main.bufferHeight > 0)
+        x = minimapmove::Compute(g_minimap.content, l, main.bufferWidth, main.bufferHeight);
+    if (x.Identity()) {
+        if (g_minimap.moved) {
+            RestoreMinimap(root);
+            logger::Info("HUD: Minimap back where the game puts it");
+        }
+        return;
+    }
+    minimapmove::ClipXform c = minimapmove::Apply(x, g_minimap.base);
+    SetNumber(root, kMinimapPath + "._x", c.x);
+    SetNumber(root, kMinimapPath + "._y", c.y);
+    SetNumber(root, kMinimapPath + "._xscale", c.sx);
+    SetNumber(root, kMinimapPath + "._yscale", c.sy);
+    g_minimap.moved = true;
+    fixes::minimap::SetMove(x.k, x.tx, x.ty);
+    if (!g_minimap.loggedAny || std::fabs(x.k - g_minimap.logged.k) > 1e-4 || std::fabs(x.tx - g_minimap.logged.tx) > 0.05 ||
+        std::fabs(x.ty - g_minimap.logged.ty) > 0.05) {
+        g_minimap.loggedAny = true;
+        g_minimap.logged = x;
+        hudpresets::Rect n = minimapmove::ToPixels(minimapmove::Apply(x, g_minimap.content), main.bufferWidth, main.bufferHeight);
+        logger::Info("HUD: Minimap moved (X {:.0f} Y {:.0f} Scale {:.0f}%) on {}x{}: clip x {:.1f} y {:.1f} scale {:.1f}%, "
+                     "content {:.0f},{:.0f} - {:.0f},{:.0f} px; markers follow",
+                     l.x, l.y, l.scale, main.bufferWidth, main.bufferHeight, c.x, c.y, c.sx, n.l, n.t, n.r, n.b);
     }
 }
 
@@ -1886,7 +1974,8 @@ void Measure(void* hud) {
             continue;
         hudpresets::Rect n = StageToBox(c, main, kStageW, kStageH);
         // Where the game puts it: its own content at the transform the game gave the clip (we only change _x / _y /
-        // scale; the minimap is never moved).
+        // scale). The minimap: where it is drawn (moved by its own [HUDLayout] values or not), the place the
+        // presets and corners keep clear of.
         hudpresets::Rect local, d = c;
         const double* base = nullptr;  // x, y, xscale, yscale
         double pips[4] = {g_followers[0].baseX, g_followers[0].baseY, g_followers[0].baseSX, g_followers[0].baseSY};
@@ -2266,6 +2355,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     ApplyGearFollowers(hud);
     ApplyHiddenClips(hud);
     ApplyCombo(hud);
+    ApplyMinimap(hud);
     // The first frames in the world / on a new screen: measured every update while the HUD is held off screen, and
     // held until every part is drawn where its layout puts it (hudstartlogic.h).
     Box mainNow;
@@ -2350,7 +2440,13 @@ std::string LoadSettings() {
     g_anyActive = anyActive;
     bool partsDefault = true;  // every part at the game's place: a missing Preset line is the default preset
     for (auto& e : g_layout) partsDefault = partsDefault && e.dx == 0 && e.dy == 0 && e.scale == 100;
+    float mm[3] = {config::GetFloat(L"HUDLayout", L"MinimapX", 0.0f), config::GetFloat(L"HUDLayout", L"MinimapY", 0.0f),
+                   config::GetFloat(L"HUDLayout", L"MinimapScale", 100.0f)};
+    for (int i = 0; i < 3; ++i) g_minimapIni[i] = mm[i];
+    partsDefault = partsDefault && mm[0] == 0 && mm[1] == 0 && mm[2] == 100;
     g_presetLevel = hudpresets::LineLevel(config::GetString(L"HUDLayout", L"Preset").c_str(), partsDefault);
+    g_minimapCustom = g_presetLevel == hudpresets::kCustom;
+    if (g_minimapCustom && !(mm[0] == 0 && mm[1] == 0 && mm[2] == 100)) moved += (moved.empty() ? "" : ", ") + std::string("Minimap");
     if (!moved.empty()) summary += (summary.empty() ? "" : "; ") + std::string("moved: ") + moved;
     if (corner != hudpresets::kTopLeft)
         summary += (summary.empty() ? "" : "; ") + std::string("HUD corner ") + Narrow(hudpresets::kCornerNames[corner]);

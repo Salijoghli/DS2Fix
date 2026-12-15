@@ -19,7 +19,13 @@
 // replaces, so there "with DS2Fix's placement" draws are expected and logged as such). The size at launch can be set
 // with "res=<w>x<h>" (fixes/resolution.cpp reads it). Unless a waypoint is set (or "waypoint=0"), it places DS2Fix's
 // waypoint 30000 units east of Death first, so at least one marker sits on the minimap's ring (its edge), and clears it
-// at the end. Zero cost without the flag file.
+// at the end. Movable minimap ([HUDLayout] Minimap*, minimapmovelogic.h): "moves=x:y:scale,..." (e.g.
+// "moves=-600:-200:100,0:0:150,-1000:-400:60") adds one phase per move at every size after "fixed": the preset set to
+// Custom and MinimapX / Y / Scale to the values (config overrides, never saved), "SHOT minimap_<W>x<H>_move<n>". A
+// move phase passes when the clip's bounds are where minimapmovelogic puts the fixed phase's clip (within 1 stage
+// unit), the marker pass used the same move in every draw, the markers' ring sits on the clip at the baseline's offset
+// and size times the scale, and no marker lies outside the clip's circle. The fixed phase also checks that the default
+// values never move the minimap. Zero cost without the flag file.
 #include <string>
 
 namespace minimaptest {

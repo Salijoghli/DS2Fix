@@ -49,16 +49,18 @@ inline Placement Of(const Fields& f) { return {f.radiusOffset, f.radius, f.x, f.
 
 // The placement for the hudcanvas stage shown whole and centred in a W x H window (ShowAll), from the fields as the
 // game's init left them. False if they can't be read back (no MapRadius: the init's scale is unknown).
-inline bool Correct(const Fields& f, double w, double h, Placement& out) {
-    if (!(w > 0 && h > 0) || !(std::fabs(f.mapRadius) > 1e-3f) || !(std::fabs(f.radius) > 1e-3f)) return false;
+// A moved minimap ([HUDLayout] Minimap*, minimapmovelogic.h): the stage circle goes through p -> (tx, ty) + k p first,
+// the same transform the minimap clip gets (k 1, t 0: the game's place).
+inline bool Correct(const Fields& f, double w, double h, Placement& out, double k = 1, double tx = 0, double ty = 0) {
+    if (!(w > 0 && h > 0) || !(std::fabs(f.mapRadius) > 1e-3f) || !(std::fabs(f.radius) > 1e-3f) || !(k > 0)) return false;
     double kInit = static_cast<double>(f.radius) / f.mapRadius;  // the init's W / 1280
     double ro1280 = f.radiusOffset / kInit;                       // RadiusOffset * 1280 (stage units)
     double s = std::min(w / kStageW, h / kStageH);
     double ox = (w - kStageW * s) / 2, oy = (h - kStageH * s) / 2;
-    out.radius = static_cast<float>(s * f.mapRadius);
-    out.x = static_cast<float>(ox + s * f.offX);
-    out.y = static_cast<float>(oy + s * f.offY);
-    out.radiusOffset = static_cast<float>(ro1280 * s);
+    out.radius = static_cast<float>(s * k * f.mapRadius);
+    out.x = static_cast<float>(ox + s * (tx + k * f.offX));
+    out.y = static_cast<float>(oy + s * (ty + k * f.offY));
+    out.radiusOffset = static_cast<float>(ro1280 * k * s);
     return std::isfinite(out.radius) && std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.radiusOffset);
 }
 

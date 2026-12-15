@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "config.h"
 #include "fixes/borderless.h"
 #include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
@@ -23,12 +24,14 @@
 #include "gfx.h"
 #include "log.h"
 #include "minimaplogic.h"
+#include "minimapmovelogic.h"
 #include "timing.h"
 
 namespace minimaptest {
 namespace {
 namespace ml = minimaplogic;
 namespace mm = fixes::minimap;
+namespace mv = minimapmove;
 
 struct Size {
     int w = 0, h = 0;
@@ -48,6 +51,13 @@ struct Acc {
     const char* how = "";       // how stage units were mapped
     float base[6] = {};
     std::string firstOut;
+    double cl = 0, ct = 0, cr = 0, cb = 0;  // last: the clip's bounds (stage units)
+    double clipX = 0, clipY = 0, clipSX = 0;  // last: the clip's _x / _y / _xscale as read back
+    double moveK = 1, moveX = 0, moveY = 0;   // last: the move the marker pass used
+    int movedDraws = 0;                       // draws with a move (not the identity)
+    // Each marker's distance from the markers' ring centre / the ring radius: out of range (on the ring) and in range.
+    int onRing = 0, inRange = 0;
+    double ringLo = 1e9, ringHi = -1e9, inLo = 1e9, inHi = -1e9;
 };
 
 enum class Step { WaitStart, Settle, Phase, Resize, Done };
@@ -55,7 +65,11 @@ Step g_step = Step::WaitStart;
 double g_delay = 5, g_hold = 3, g_t = 0, g_last = 0;
 std::vector<Size> g_sizes;     // [0] = start size (filled at the first sample)
 size_t g_sizeIdx = 0;
-int g_phase = 0;               // 0 = game (fix off), 1 = fixed
+int g_phase = 0;               // 0 = game (fix off), 1 = fixed, 2.. = fixed with the minimap moved (g_moves)
+std::vector<hudpresets::Layout> g_moves;  // "moves=x:y:scale,...": [HUDLayout] Minimap* values tried at every size
+bool g_haveDefClip = false;    // this size's fixed phase: the clip where the game puts it (stage units)
+hudpresets::Rect g_defClip;
+double g_bclip = 0;            // baseline clip radius (stage units)
 bool g_shot = false;
 bool g_haveBase = false;       // baseline from a 16:9-or-narrower game phase
 double g_bx = 0, g_by = 0, g_br = 0;
@@ -114,17 +128,58 @@ void OnHudUpdate(void*, void* movie) {
                 a.firstOut = std::format("({:.0f},{:.0f}){}", s.m[i].x, s.m[i].y, s.m[i].outOfRange ? " on the ring" : "");
         }
         a.worst = std::max(a.worst, d);
+        if (ring.r > 1) {
+            double q = std::hypot(s.m[i].x - ring.x, s.m[i].y - ring.y) / ring.r;
+            if (s.m[i].outOfRange) {
+                ++a.onRing;
+                a.ringLo = std::min(a.ringLo, q), a.ringHi = std::max(a.ringHi, q);
+            } else {
+                ++a.inRange;
+                a.inLo = std::min(a.inLo, q), a.inHi = std::max(a.inHi, q);
+            }
+        }
     }
     a.clip = clip, a.ring = ring;
     a.scale = m.sx;
     a.nx = (ring.x - clip.x) / m.sx, a.ny = (ring.y - clip.y) / m.sy, a.nr = ring.r / m.sx, a.clipR = clip.r / m.sx;
     a.how = vr ? "visibleRect" : "assumed ShowAll";
     std::memcpy(a.base, s.base, sizeof a.base);
+    a.cl = l, a.ct = t, a.cr = r, a.cb = b;
+    if (root) {
+        gfx::GetNumber(root, "_root.hudminimap._x", a.clipX);
+        gfx::GetNumber(root, "_root.hudminimap._y", a.clipY);
+        gfx::GetNumber(root, "_root.hudminimap._xscale", a.clipSX);
+    }
+    a.moveK = s.moveK, a.moveX = s.moveX, a.moveY = s.moveY;
+    if (!(s.moveK == 1 && s.moveX == 0 && s.moveY == 0)) ++a.movedDraws;
+}
+
+// [HUDLayout] Minimap* for a move phase (Preset Custom: the minimap moves only then); none = the ini again.
+void SetMove(const hudpresets::Layout* l) {
+    if (l) {
+        config::SetOverride(L"HUDLayout", L"Preset", L"Custom");
+        config::SetOverride(L"HUDLayout", L"MinimapX", std::format(L"{}", l->x));
+        config::SetOverride(L"HUDLayout", L"MinimapY", std::format(L"{}", l->y));
+        config::SetOverride(L"HUDLayout", L"MinimapScale", std::format(L"{}", l->scale));
+    } else {
+        for (const wchar_t* k : {L"Preset", L"MinimapX", L"MinimapY", L"MinimapScale"}) config::ClearOverride(L"HUDLayout", k);
+    }
+    fixes::hud::Reload();
+}
+
+std::string PhaseName(int phase) {
+    if (phase == 0) return "game";
+    if (phase == 1) return "fixed";
+    const hudpresets::Layout& l = g_moves[phase - 2];
+    return std::format("moved {:.0f},{:.0f} {:.0f}%", l.x, l.y, l.scale);
 }
 
 void StartPhase(int phase) {
+    bool wasMove = g_phase >= 2;
     g_phase = phase;
-    mm::SetMarkerFix(phase == 1);
+    mm::SetMarkerFix(phase != 0);
+    if (phase >= 2) SetMove(&g_moves[phase - 2]);
+    else if (wasMove) SetMove(nullptr);
     std::lock_guard lock(g_accMutex);
     g_acc = Acc{};
     g_collect = false;  // collecting starts after a short settle (StepPhase)
@@ -142,7 +197,8 @@ void EndPhase() {
     }
     const Size& z = g_sizes[g_sizeIdx];
     bool wide = Wide(z.w, z.h);
-    const char* name = g_phase == 0 ? "game" : "fixed";
+    std::string nameS = PhaseName(g_phase);
+    const char* name = nameS.c_str();
     std::string sz = SizeName(z.w, z.h);
     if (a.samples == 0) {
         logger::Info("MinimapTest: {} {}: no minimap draw seen (minimap hidden or not in this area)", sz, name);
@@ -152,12 +208,20 @@ void EndPhase() {
     }
     logger::Info("MinimapTest: {} {}: {} draws ({} with DS2Fix's placement); minimap clip at {:.0f},{:.0f} r {:.0f} px; "
                  "markers' ring at {:.0f},{:.0f} r {:.0f} px = offset {:+.1f},{:+.1f} r {:.1f} stage units (clip r "
-                 "{:.1f}; {}, {:.3f} px/unit); canvas base {:.2f} {:.2f} {:.1f} / {:.2f} {:.2f} {:.1f}",
+                 "{:.1f}; {}, {:.3f} px/unit); canvas base {:.2f} {:.2f} {:.1f} / {:.2f} {:.2f} {:.1f}; clip bounds "
+                 "{:.1f},{:.1f} - {:.1f},{:.1f} stage units, _x {:.1f} _y {:.1f} _xscale {:.1f}; marker move k {:.3f} t "
+                 "{:.1f},{:.1f} ({} draws moved)",
                  sz, name, a.samples, a.corrected, a.clip.x, a.clip.y, a.clip.r, a.ring.x, a.ring.y, a.ring.r, a.nx, a.ny,
-                 a.nr, a.clipR, a.how, a.scale, a.base[0], a.base[1], a.base[2], a.base[3], a.base[4], a.base[5]);
+                 a.nr, a.clipR, a.how, a.scale, a.base[0], a.base[1], a.base[2], a.base[3], a.base[4], a.base[5], a.cl,
+                 a.ct, a.cr, a.cb, a.clipX, a.clipY, a.clipSX, a.moveK, a.moveX, a.moveY, a.movedDraws);
     logger::Info("MinimapTest: {} {}: {} marker draws, {} outside the minimap{}{}; ring outside the clip in {} of {} draws",
                  sz, name, a.markers, a.outside, a.outside ? std::format(" (worst {:.0f} px, first at {})", a.worst, a.firstOut) : "",
                  a.markers ? "" : " (no markers drawn: nothing on the map in range or on the ring)", a.ringOut, a.samples);
+    logger::Info("MinimapTest: {} {}: markers / ring radius: {} on the ring {}, {} in range {}", sz, name, a.onRing,
+                 a.onRing ? std::format("{:.3f}..{:.3f}", a.ringLo, a.ringHi) : std::string("-"), a.inRange,
+                 a.inRange ? std::format("{:.3f}..{:.3f}", a.inLo, a.inHi) : std::string("-"));
+    // Markers out of range sit on the ring wherever the minimap is (5 % for the icon's own centre).
+    bool ringMarkersOk = a.onRing == 0 || (a.ringLo >= 0.95 && a.ringHi <= 1.05);
     if (a.staleGame)
         logger::Info("MinimapTest: {} {}: the game's own values were kept from another size in {} of {} draws (a live "
                      "resolution change doesn't redo its minimap init)",
@@ -165,14 +229,49 @@ void EndPhase() {
     // Baseline: the game's own placement at a 16:9-or-narrower size, made for that size.
     if (g_phase == 0 && !wide && !g_haveBase && a.staleGame == 0) {
         g_haveBase = true;
-        g_bx = a.nx, g_by = a.ny, g_br = a.nr;
+        g_bx = a.nx, g_by = a.ny, g_br = a.nr, g_bclip = a.clipR;
         logger::Info("MinimapTest: baseline (the game at {}): offset {:+.1f},{:+.1f} r {:.1f} stage units", sz, g_bx, g_by, g_br);
     }
     bool matches = !g_haveBase || (std::fabs(a.nx - g_bx) <= 2 && std::fabs(a.ny - g_by) <= 2 &&
                                    std::fabs(a.nr / std::max(g_br, 1e-6) - 1) <= 0.03);
     std::string verdict;
-    if (g_phase == 1) {
-        bool ok = a.outside == 0 && matches && (g_haveBase || a.ringOut == 0);
+    if (g_phase >= 2) {
+        // Moved: the clip where minimapmovelogic puts it (from this size's fixed phase), the markers' ring on it at the
+        // baseline's offset and size times the scale, no marker outside, and the marker pass given the same move.
+        const hudpresets::Layout& l = g_moves[g_phase - 2];
+        std::string why;
+        if (!g_haveDefClip) {
+            why = "no default clip measured at this size";
+        } else {
+            mv::Xform x = mv::Compute(g_defClip, l, z.w, z.h);
+            hudpresets::Rect want = mv::Apply(x, g_defClip);
+            double k = x.k;
+            bool clipOk = std::fabs(a.cl - want.l) <= 1 && std::fabs(a.ct - want.t) <= 1 && std::fabs(a.cr - want.r) <= 1 &&
+                          std::fabs(a.cb - want.b) <= 1;
+            bool moveOk = std::fabs(a.moveK - k) <= 1e-3 && std::fabs(a.moveX - x.tx) <= 0.05 &&
+                          std::fabs(a.moveY - x.ty) <= 0.05 && a.movedDraws == a.samples && a.corrected == a.samples;
+            bool ringOk = !g_haveBase || (std::fabs(a.nx / k - g_bx) <= 2 && std::fabs(a.ny / k - g_by) <= 2 &&
+                                          std::fabs(a.nr / k / std::max(g_br, 1e-6) - 1) <= 0.03);
+            bool sizeOk = g_bclip <= 0 || std::fabs(a.clipR / k / g_bclip - 1) <= 0.02;
+            logger::Info("MinimapTest: {} {}: clip expected {:.1f},{:.1f} - {:.1f},{:.1f} (k {:.3f}, t {:.1f},{:.1f}) {}; "
+                         "ring offset / k {:+.1f},{:+.1f} r {:.1f} (baseline {:+.1f},{:+.1f} r {:.1f}) {}; clip r / k {:.1f} "
+                         "(baseline {:.1f}) {}; marker move {}",
+                         sz, name, want.l, want.t, want.r, want.b, k, x.tx, x.ty, clipOk ? "ok" : "MISMATCH", a.nx / k,
+                         a.ny / k, a.nr / k, g_bx, g_by, g_br, ringOk ? "ok" : "MISMATCH", a.clipR / k, g_bclip,
+                         sizeOk ? "ok" : "MISMATCH", moveOk ? "ok" : "MISMATCH");
+            if (!clipOk) why += "clip not where expected; ";
+            if (!moveOk) why += "markers not given the clip's move; ";
+            if (!ringOk) why += "ring off the clip; ";
+            if (!sizeOk) why += "clip size wrong; ";
+            if (a.outside) why += std::format("{} markers outside (worst {:.0f} px); ", a.outside, a.worst);
+            if (a.ringOut) why += std::format("ring outside the clip in {} draws; ", a.ringOut);
+            if (!ringMarkersOk) why += std::format("markers out of range off the ring ({:.3f}..{:.3f}); ", a.ringLo, a.ringHi);
+        }
+        if (!why.empty()) g_fail = true;
+        verdict = why.empty() ? std::format("on the moved minimap ({} marker draws)", a.markers) : why;
+        g_results.push_back(sz + " " + nameS + ": " + verdict);
+    } else if (g_phase == 1) {
+        bool ok = a.outside == 0 && matches && (g_haveBase || a.ringOut == 0) && ringMarkersOk;
         // 16:9 and narrower: exactly what the game gives at this size when started fresh (after a live resolution
         // change the game itself still has the start size's values; those are the ones that would be wrong).
         if (!wide && a.notFresh > 0) {
@@ -181,10 +280,16 @@ void EndPhase() {
                                   a.notFresh, a.samples);
         }
         if (wide) g_wideTested = true;
+        g_haveDefClip = true;
+        g_defClip = {a.cl, a.ct, a.cr, a.cb};
+        if (a.movedDraws) {  // the default values: the game's place, no move
+            ok = false;
+            verdict = std::format("the minimap was moved in {} draws with the default values", a.movedDraws);
+        }
         if (!ok) {
             g_fail = true;
             if (verdict.empty())
-                verdict = std::format("{} markers outside, ring {}", a.outside, matches ? "at the baseline" : "NOT at the baseline");
+                verdict = std::format("{} markers outside, ring {}{}", a.outside, matches ? "at the baseline" : "NOT at the baseline", ringMarkersOk ? "" : ", markers out of range off the ring");
         } else {
             verdict = wide ? "on the minimap"
                            : (a.corrected ? "the game's placement for this size started fresh (its own values were kept "
@@ -196,7 +301,7 @@ void EndPhase() {
         g_results.push_back(std::format("{} game: {} of {} marker draws outside{}", sz, a.outside, a.markers,
                                         matches ? "" : ", ring off the minimap"));
     }
-    logger::Info("MinimapTest: {} {}: {}", sz, name, g_phase == 1 ? (verdict.empty() ? "ok" : verdict) : (matches ? "ring at the baseline" : "ring NOT at the baseline"));
+    logger::Info("MinimapTest: {} {}: {}", sz, name, g_phase >= 1 ? (verdict.empty() ? "ok" : verdict) : (matches ? "ring at the baseline" : "ring NOT at the baseline"));
 }
 
 // A marker that is surely on the minimap's ring: DS2Fix's waypoint 30000 units east of Death (unless one is set).
@@ -218,6 +323,8 @@ void PlaceWaypoint(const mm::Sample& s) {
 }
 
 void Finish() {
+    if (g_phase >= 2) SetMove(nullptr);
+    g_phase = 0;
     if (g_setWaypoint) fixes::waypoint::Clear();
     mm::SetMarkerFix(true);
     mm::SetSampling(false);
@@ -295,14 +402,20 @@ void OnTick() {
             }
             if (!g_shot && g_t >= 1.5) {
                 g_shot = true;
-                logger::Info("MinimapTest: SHOT minimap_{}_{}", SizeName(z.w, z.h), g_phase == 0 ? "game" : "fixed");
+                logger::Info("MinimapTest: SHOT minimap_{}_{}", SizeName(z.w, z.h),
+                             g_phase == 0 ? std::string("game") : g_phase == 1 ? std::string("fixed") : std::format("move{}", g_phase - 1));
             }
             if (g_t < 1.0 + g_hold) return;
             EndPhase();
-            if (g_phase == 0) {
-                StartPhase(1);
+            if (g_phase < 1 + static_cast<int>(g_moves.size())) {
+                StartPhase(g_phase + 1);
                 return;
             }
+            if (g_phase >= 2) {
+                SetMove(nullptr);
+                g_phase = 1;
+            }
+            g_haveDefClip = false;
             // Next size, or back to the start size.
             ++g_sizeIdx;
             if (g_sizeIdx >= g_sizes.size()) {
@@ -381,10 +494,25 @@ void Install(const std::wstring& gameDir) {
             g_sizes.push_back({w, h});
         i = j + 1;
     }
+    if (const char* s = std::strstr(buf, "moves=")) {
+        const char* e = s + 6;
+        while (*e && *e != ' ' && *e != '\r' && *e != '\n' && *e != ';') ++e;
+        std::string list(s + 6, e);
+        for (size_t i = 0; i < list.size();) {
+            size_t j = list.find(',', i);
+            if (j == std::string::npos) j = list.size();
+            double x = 0, y = 0, sc = 100;
+            if (std::sscanf(list.substr(i, j - i).c_str(), "%lf:%lf:%lf", &x, &y, &sc) == 3 && sc >= 10 && sc <= 400 &&
+                std::fabs(x) <= 1280 && std::fabs(y) <= 720 && g_moves.size() < 8)
+                g_moves.push_back({x, y, sc});
+            i = j + 1;
+        }
+    }
     mm::SetSampling(true);
     fixes::hud::AddUpdateListener(&OnHudUpdate);
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("MinimapTest: probe on (delay {:.0f} s, {:.0f} s per phase, {} live size(s) after the start size)", g_delay,
-                 g_hold, g_sizes.size());
+    logger::Info("MinimapTest: probe on (delay {:.0f} s, {:.0f} s per phase, {} live size(s) after the start size, {} "
+                 "minimap move(s) per size)",
+                 g_delay, g_hold, g_sizes.size(), g_moves.size());
 }
 }  // namespace minimaptest
