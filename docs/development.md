@@ -2711,6 +2711,19 @@ is gone at the next start). A later real write of that key (the player in F2 or 
 the menu change wins. `set=<Section>/<Key>` logs the value. A setting is not game state, so set= doesn't arm the save
 guard (`wherelogic::DevChangesGame`).
 
+`scene=<name>` plays the cinematic at the start of the next game tick (`OnTick`, a framelimiter tick listener), not
+during the HUD update where the commands run. The HUD update is the Hud control's own update (vtable 0x1414589A8 slot
+0x228, Hud::Update 0x14029D760), called from the UI manager's loop over its controls (0x140C8F4C4: refcount 1 =
+dropped, else slot 0x210 "active", then slot 0x228 update); the HUD's child controls come after it in that list. The
+prologue's portal video (`Z0_CF_Rm09_Cutscene_3_Cinematic`, VideoTrack CS03_Portal) unloads the HUD controls at once
+(a control's slot 0x2A8 unload; for HudHealthWrathControl, vtable 0x141449230, it releases the bar controller at
++0x1D0, which its slot 0x298 load creates), and the loop went on to update them in the same frame: the health
+control's update 0x14025A8A8 jumps to the bar update 0x14025977C with this = null (read 0x20 at exe+0x25980F, crash
+2026-12-13 and again 2026-12-14); with a null check there, the potion slots' update crashed next (read 0x18 at
+exe+0x1598E8, from 0x140256F1A). Started on the game tick (as the level scripts start scenes, from the world update),
+the same scene from the same spot plays its video without a crash. So: never change world / story state from a HUD
+update listener when the change can tear down UI; queue it for the tick.
+
 ## How the dev toolkit starts a boss fight
 
 A boss is a class whose script calls `registerBoss` (the HUD's boss bar); standing in a boss's arena starts nothing,
