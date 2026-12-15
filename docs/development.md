@@ -193,6 +193,8 @@ so a hooked function can be called the moment its jump is written. Two rules fol
   it. (Mid hooks are safe: safetyhook builds them disabled and enables them after their stub knows the trampoline.)
 - **Import hooks**: `iat::Hook(dll, function, replacement, original)` stores the original pointer before it writes
   the import slot.
+`tests/test_hookrace.cpp` also scans `src/` and fails on any `safetyhook::create_inline(` outside `inlinehook.h`
+(shadows.cpp's three test-session visibility diagnostics still had it until 2026-12-14).
 
 The startup crash this came from (2026-12-10, regression launch, test build, a start ~0.3 s quicker than usual):
 access violation reading 0x0 at `Darksiders2.exe+0x151CD8` (a 4x4 matrix inverse, `mov eax, [rcx]`, rcx = 0) on the
