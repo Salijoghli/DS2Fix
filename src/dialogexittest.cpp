@@ -22,9 +22,9 @@ namespace dialogexittest {
 namespace {
 // NPCs to talk to (spawn points from media/worlds.bin; the goto spot ~65 units in front, inside the interact reach).
 // Vulgrim: with new stock his talk opens the shop at once ("new items" line, no topic choice: regression run
-// 2026-12-15); the shop is closed and he is talked to a second time. Tri-Stone's Muria / Thane / Alya: not at their
-// spawn points in the pre-NG+ save (interact found no one, context type 0, 2026-12-15); kept as fallbacks for other
-// saves. Tried in order; a window other than the topic choice, or nothing, goes on to the next round / NPC.
+// 2026-12-15); the shop is closed and he is talked to a second time (so far he then faced away: context type 0).
+// Tri-Stone's Muria / Thane / Alya walk around: in the 2026-12-15 runs one of Muria / Thane was at the spot each time,
+// not always the same one. Tried in order; a window other than the topic choice, or nothing, goes on to the next round / NPC.
 struct Npc {
     const char* name;
     const char* go;  // goto= argument
@@ -34,11 +34,13 @@ constexpr Npc kNpcs[] = {
     {"Vulgrim", "Z1_OS_RN_5B/-15490,-19700,12680", {-15424.5f, -19716.5f, 12682.9f}},
     {"Muria", "Z1_Twn_Rm02/687,-19085,14469", {622.0f, -19085.0f, 14469.0f}},
     {"Thane", "Z1_Twn_Rm02/3130,-14944,14085", {3199.0f, -14944.0f, 14081.0f}},
+    {"Alya", "Z1_Twn_Rm02/5839,-18945,14469", {5904.0f, -18945.0f, 14469.0f}},
 };
 constexpr int kRounds = 2;  // talks per NPC (a shop that opened first is closed in between)
 constexpr int kNpcCount = static_cast<int>(sizeof kNpcs / sizeof kNpcs[0]);
-constexpr double kNear = 150, kTalkEvery = 3, kSteady = 0.5, kOptionsWait = 1.5, kGoneWait = 5, kTravelWait = 60;
+constexpr double kNear = 150, kTalkEvery = 3, kSteady = 0.5, kOptionsWait = 1.5, kGoneWait = 10, kTravelWait = 60;
 constexpr int kMaxTalks = 3;
+// kGoneWait: after the Back the NPC may say a farewell line first (Thane 2026-12-15: gameplay 6.5 s after the click).
 
 enum class Step { Delay, Travel, Talk, Options, Click, Gone, Close, Done };
 Step g_step = Step::Delay;

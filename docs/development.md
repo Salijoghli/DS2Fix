@@ -3872,6 +3872,168 @@ VRAM of the stand-ins (about 130 MB at 2560x1440) once the inventory has been op
 Checked again 2026-12-15 (DX9, session-2026-12-15-3, doll crop 1240,300-1800,1230 of the Inventory tab against 100 %):
 67 % FSR mean difference 0.10 of 255 (0.01 % of pixels over 24), 50 % Bilinear 0.15 (0.03 %): the same doll.
 
+## FSR 2 research (2026-12-15, work/fsr2research)
+
+Static research only (exe, `darksiders2.dsl`, DS2Fix code and logs); nothing built or launched. Question: what would
+temporal upscaling (AMD FSR 2, later DLSS) take on top of the render scale above. Short answer: feasible on the Vulkan
+renderer through DXVK's D3D9 interop, with camera motion vectors rebuilt from depth; moving characters are the open
+problem. The DirectX 9 renderer keeps FSR 1.
+
+### What FSR 2 needs and where it comes from
+
+| Input | Source in this engine | Notes |
+|---|---|---|
+| Colour | The scene-sized proxy the view render already draws into (`d3d9hook::ViewScope`), or the HDR scene before the tonemap (see placement) | At render resolution, as FSR 1 gets it now. |
+| Depth | The engine's `DepthBuffer`: a colour render target, D3DFMT_R32F (format 114), screen size (scaled with the render scale), found by postfx's CreateTexture listener | Post-projection z / w, **not reversed, finite far plane**: every logged probe says so (e.g. min / median / max 0.85 / 0.98 / 0.9998, sky cleared to 1.0). It is an ordinary texture, so it can be sampled in D3D9 (the game's soft particles, SSAO and DoF do, and DS2Fix's AO); with DXVK it is a VkImage reachable through interop. FSR 2 flags: no `DEPTH_INVERTED`, no `DEPTH_INFINITE`. The hardware depth-stencil surface stays full size and is not readable (no INTZ). |
+| Motion vectors | **The engine writes none.** Rebuilt for the camera from depth + this and last frame's view-projection | See below. |
+| Jitter | DS2Fix adds it to the projection of the scene draws | See below. |
+| Exposure | After the tonemap: 1.0 (LDR input). Before it: FSR 2's auto exposure, or the game's adapted luminance (the HDR pass has `pAdaptedLum` / `pCurrentLum` / `g_fElapsedTime`) | |
+| Reactive / transparency masks | Not produced by the game; DS2Fix has to make them (see below) | |
+
+**No motion vectors in the game.** The D3D9 renderer creates a camera blur material `Int_CameraBlur` and caches its
+parameter handles at init (0x140762A63..0x140762C47: renderer +0xAA0 material, +0xAA8 `InvViewProj`, +0xAB0
+`PrevViewProj`, +0xAB8 `NumSamples`, +0xAC0 `Scale`), but nothing ever reads those handles again (the only other
+references to +0xAA0..+0xAB0 are the constructor's zeroing at 0x14075F483 and the release at 0x140763044): the pass is
+never drawn, and the renderer keeps no previous view-projection. The shader library has one object motion blur vertex
+shader (`gPrevWorldView`, `gPrevWorldViewProj`, `gWorldView`, `gWorldViewProj`, followed by a `BlurScale` /
+`FrameBuffer` pixel shader); the exe has no `gPrev*` string, so no code feeds it. So no velocity buffer to reuse.
+
+**Camera motion vectors** are cheap and exact for everything that doesn't move: per pixel, clip = (uv, z / w) from the
+depth texture, world = clip x inverse(view-projection this frame), previous clip = world x previous view-projection,
+vector = previous uv - uv. The matrices are in the renderer: +0x190 is the frame's view-projection (row vectors,
+`patches::kRendererViewProj`, already read by the god-ray fix with `projmath::ProjectRow`), +0x110 the projection
+(postfx's `ReadView`), near / far at +0x60 / +0x64. DS2Fix keeps last frame's +0x190 itself. They are also in the shader
+constants DS2Fix's device hooks see; the register layout is fixed across the whole shader library (CTAB of all 2515
+vertex / 1499 pixel shaders in darksiders2.dsl):
+
+| Constant | Register | Shaders |
+|---|---|---|
+| `gWorldViewProj` (VS) | c62..c65 | 2354 of 2515 VS |
+| `gViewProj` (VS) | c66..c69 | 64 (world-space geometry: particles, ribbons) |
+| `gWorld` (VS) | c54..c56 (4x3) | 1139 |
+| `gWorldView` (VS) | c58..c60 | 283 |
+| `gLightViewProj` / `gLightViewProjOff` (VS) | c123 / c139 | 272 (shadow receivers) |
+| `gInvProj` (PS) | c62..c65 | 166 (soft particles, water: linearise `DepthBuffer`) |
+| `ScreenDimensions` (PS) | c0 | 640 (the pre-pass buffer lookup, see render scale) |
+
+**Per-object motion.** Moving characters, enemies, the horse, doors and lifts have their own motion that camera vectors
+miss: FSR 2 then reprojects the background's history under them and relies on its colour clamp, which shows as
+smearing / a soft, shimmering character in motion. Findings:
+- No vertex shader in darksiders2.dsl takes BLENDWEIGHT / BLENDINDICES (inputs seen: position, texcoord, colour, normal,
+  tangent only) and none has a bone palette. So skinning happens before the vertex shader: CPU skinning into the
+  "Skin Mesh Vertex Buffer" (0x1407F4E57 / 0x1407F571C create it), or vertex shaders compiled at run time (the exe
+  imports `D3DCompile` / `D3DXCompileShader`). Either way last frame's skinned positions are gone unless DS2Fix keeps
+  them. Cheap check in a session: log vertex declarations with BLENDINDICES and Lock calls on dynamic vertex buffers
+  per frame.
+- Rigid objects: their `gWorldViewProj` (c62) changes per draw; motion = the same vertex through last frame's c62.
+  That needs a velocity re-draw of each opaque draw with a DS2Fix vertex shader and the previous matrix, keyed per object
+  (vertex buffer, offset, index range): doable but fiddly (instancing, objects drawn twice, LOD switches).
+- Practical first step: don't compute object motion, **mask** it. The skin mesh draw is already known (SkinMeshVisual
+  draw 0x140905008, `drawdistance.skinNearFade`); during those draws a second draw with the game's vertex shader and a
+  DS2Fix pixel shader writes 1 into a mask, which goes to FSR 2 as the transparency-and-composition mask (less history
+  on characters: no ghost trail, a little less resolution in motion).
+- Particles (`gViewProj` shaders, additive / alpha-blended) write no depth: reactive mask.
+
+**Jitter.** FSR 2 needs a sub-pixel offset (its Halton sequence) on every scene draw, not on shadow maps, full-screen
+passes or the HUD. Two places:
+1. In the device's `SetVertexShaderConstantF` (vtable 94; DS2Fix hooks the pixel one already): while the view render's
+   scene pass runs (between 0x14076B5D8's call and return, mid hooks around 0x14076BE09), a write that covers c62..c65
+   (`gWorldViewProj`) or c66..c69 (`gViewProj`) gets row x += jx * row w and row y += jy * row w (the registers are the
+   matrix's columns: clip.x' = clip.x + jx * clip.w). Shadow passes (0x1407645E4, before the scene pass) use c62 for the
+   light and are outside the window. Independent of engine structs; costs a compare per constant write.
+2. In the renderer: add the offset to the projection (+0x110) before the scene pass builds its view-projection (+0x190).
+   Fewer moving parts if every draw's matrix is built from +0x190, which has to be checked (god rays read +0x190 too;
+   harmless).
+Option 1 is the safer start. Camera vectors are computed from the unjittered matrices (FSR 2's default: no jitter in
+the vectors). Texture LOD bias: FSR 2 wants log2(render / display) - 1 on world textures; the anisotropic filtering hook
+in `d3d9hook.cpp` already classifies world-texture samplers, so D3DSAMP_MIPMAPLODBIAS can go on the same samplers.
+
+**Reactive mask.** FSR 2's helper (`ffxFsr2ContextGenerateReactiveMask`) wants the scene colour with opaques only and the
+final colour. The opaque / transparent boundary is inside the scene pass (0x14076B5D8); a copy of the HDR target at
+the first blended draw after the lighting gives the opaque-only picture. Which draw that is needs one trace (the
+render scale trace already logs the binds of one view render). Distortion (heat haze) and god rays are screen-space
+passes after the scene: reactive too (the game's own flag bits say when they draw: 0xB distortion, 0x12 god rays).
+
+### Where FSR 2 would sit
+
+The view render (0x14076BD74) runs, in order: shadows 0x1407645E4, 0x14076B18C, the scene pass 0x14076B5D8 (light
+pre-pass, lighting, materials, transparents), god rays 0x140768538 (bit 0x12), 0x140768074, the distortion buffer
+0x1407682E0, renderer vfunc +0x138, the HDR pass 0x140768C64 (bit 0x11; calls the tonemap + bloom final 0x14077A8C0,
+which writes an 8-bit A8R8G8B8 target), 0x140768A5C, DoF + colour grading 0x14076943C (bit 6), 0x140769910 (bit 0xF),
+0x14076A118, 0x140769F08, 0x140769CCC, the distortion composite 0x14076A620 (bit 0xB), 0x14076A3F4. DS2Fix's AO / SMAA /
+FSR 1 run after it returns, the HUD after that at full size.
+
+- **A. After the post chain** (where FSR 1's EASU runs now): input is the tonemapped 8-bit picture with bloom, DoF,
+  grading and haze baked in. Nothing in the render-scale plumbing changes. FSR 2 handles LDR input (no HDR flag), at
+  some quality cost; bloom and DoF were computed at render resolution (smooth anyway). The game's own post AA option
+  and DS2Fix's SMAA / CAS should be off with it (they fight the temporal pass; RCAS replaces CAS as with FSR 1).
+- **B. Before the tonemap** (mid hook at 0x14076BE6D, before the HDR pass): the recommended spot (HDR input, post at
+  full resolution, sharper DoF / bloom), but everything after it has to run on full-size targets while the scene
+  targets are scaled. The full-size stand-ins of the paper doll fix (`TwinOf`, `PatchScreenDims`) are the tool: after the
+  FSR 2 point, swap the scaled screen targets for their twins and write FSR 2's output into the twin of the HDR target.
+  The DoF and soft-particle passes read `DepthBuffer` too, so a full-size depth (upscaled or dilated) is needed there.
+  Twice the VRAM of the screen targets, more to get wrong. Second step, not first.
+
+What will look wrong without extra work: particles, sparks, fire and magic (no depth: ghost trails without the reactive
+mask); water (blended, reads depth: reactive); world-space markers drawn in the scene (the waypoint quad,
+`waypoint.cpp`, and any damage numbers drawn in the 3D pass: jittered and trailing; the HUD itself is drawn later at full
+size and is safe); moving characters (masked, see above). History must be reset on camera cuts (a large jump of
++0x190 between frames, cutscene start / end, `gamestate`), the pause menu still picture (the view render is skipped
+while it shows; reset when live frames return), loads, device resets and render scale changes. Photo mode: the
+camera stands still, so the jitter accumulates into a sharper picture (good); the free camera's moves are camera
+motion (fine). Pre-rendered videos (Bink) don't go through the view render.
+
+### API paths
+
+FSR 2's public releases ship DirectX 12 and Vulkan backends only (FSR 2.2.x repo; the FidelityFX SDK with FSR 3.1:
+DirectX 12, Vulkan, GDK). No D3D9, and no public DirectX 11 backend. Its passes are compute shaders (CS 6.2 HLSL /
+SPIR-V): luminance pyramid (SPD, group-shared memory, atomics), reconstruct-and-dilate (scatters the previous depth with
+InterlockedMax), depth clip, create locks, reproject-and-accumulate, RCAS.
+
+| Path | What it takes | Cost | Risk |
+|---|---|---|---|
+| **1. Vulkan backend on DXVK's device** (recommended) | DXVK's D3D9 interop: `ID3D9VkInteropDevice` (QueryInterface on the device: `GetVulkanHandles`, `GetSubmissionQueue`, `LockSubmissionQueue` / `ReleaseSubmissionQueue`, `TransitionTextureLayout`, `FlushRenderingCommands`, `LockDevice`, `CreateImage`) and `ID3D9VkInteropTexture::GetVulkanImageInfo` for the proxy, depth, vector and mask textures. Per frame: flush DXVK, lock its queue, record FSR 2 into DS2Fix's own command buffer, submit on the same queue, transition back. The output needs storage usage: make it with `CreateImage` (custom usage) or let FSR 2 write its own image and copy. | Medium: 3-5 days for the plumbing once the inputs exist | Sync and layout bugs (validation layers help); DXVK version pinned (3.2) so the interface is fixed; Vulkan renderer only (the default since 0.7.4); FSR 2 needs no extra device extensions beyond what DXVK enables (FP16 optional, to check at runtime). |
+| 2. Port the passes to D3D9 pixel shaders | 6 passes become ~8-10 ps_3_0 passes: SPD becomes a mip chain of draws; the previous-depth scatter (InterlockedMax) has no D3D9 form, so a gather approximation (worse disocclusion); FSR 2's packed uint formats (R16_UINT depth, lock status) become float formats (no integer ops in SM3); reproject-and-accumulate has a 4x4 Lanczos and several outputs: MRT (up to 4, equal bit depth unless MRTIndependentBitDepths) and over 512 instruction slots, so split. Precision is fp32 everywhere (fine). | High: 10-15 days, and a fork of AMD's code to keep in step | Lower quality than the real thing; works on both renderers; buys nothing for DLSS. |
+| 3. Separate D3D11 device, shared surfaces | Sharing needs a D3D9Ex device (`Direct3DCreate9Ex` / `CreateDeviceEx`; DS2Fix hooks `Direct3DCreate9`, so it could swap). D3D9Ex has no D3DPOOL_MANAGED, which the game uses: every managed resource would have to be re-routed. Shared-format limits (R32F depth may not share), cross-device sync without fences (queries / flushes), and still no public D3D11 FSR 2 backend. | High: 5-8 days plus the Ex conversion | High; the Ex conversion alone can break the game. Not recommended. |
+
+### Version, licence, size
+
+MIT licence (AMD), the same as FSR 1 (`shaders/fsr/LICENSE.txt`) and SMAA. Choice:
+- FSR 2.2.x source (static library, Vulkan backend with precompiled SPIR-V permutations): simplest to build into
+  DS2Fix (CMake fetch, pinned, like DXVK). Size: a few MB, mostly shader permutations (to measure).
+- FSR 3.1's upscaler through the FidelityFX API (`amd_fidelityfx_vk.dll`, stable C ABI, less ghosting than 2.2, the dll
+  can be swapped by users / tools later). A larger dll shipped next to `DS2Fix\dxvk\`. Better choice if the build is
+  painless; FSR 2.2 as the fallback.
+Either is a ship-the-dll / link-the-lib decision, not a licence problem.
+
+### Staged plan
+
+Each stage ends with an objective check; stages 0 and 1 work on both renderers and are useful on their own (TAA-free
+checks, camera motion blur).
+
+| Stage | Work | Check | Effort |
+|---|---|---|---|
+| 0. Camera vectors debug view | Keep last frame's +0x190; a ps_3_0 pass after the view render writes camera vectors (G16R16F, render size) from `DepthBuffer`; F2 view as colour; a reprojection check: last frame warped by the vectors against this frame | Turning the camera in a static scene: the warped frame matches (mean difference near 0) except moving things; sky / cleared depth handled | 1-2 days |
+| 1. Jitter + LOD bias + resets | VS constant hook on c62..c65 / c66..c69 inside the scene pass, Halton(2,3) sequence, mip bias on world samplers, camera-cut / pause-still / load reset detection | Screenshots with a fixed jitter offset: the scene moves by the sub-pixel amount, shadows, HUD and full-screen passes don't; no swimming of soft particles | 1-2 days |
+| 2. FSR 2 on Vulkan, placement A | DXVK interop, FSR 2 (or 3.1 upscaler) context per render size, dispatch in place of EASU, RCAS from [PostFX] Sharpen; `[Graphics] Upscaler = FSR 2` (Vulkan only, DX9 falls back to FSR 1) | Static camera: picture converges sharper than FSR 1 at 67 % (fine-detail metric of gfxtest); a camera pan: no tearing; GPU time in the perf line | 3-5 days |
+| 3. Masks | Opaque-only copy in the scene pass, reactive mask (helper or own pass), haze / god-ray bits; character mask from the skin mesh draw | Particles and water without trails in a pan (frame differences over the effect area); characters without a ghost | 2-4 days |
+| 4. Object motion (optional) | Velocity re-draw for rigid objects with last frame's c62; skinned meshes only if their previous positions can be kept | Moving lift / door / enemy: reprojection error over the object near 0 | 3-6 days, uncertain |
+| 5. Placement B (optional) | FSR 2 before the HDR pass, post chain on full-size twins | HDR picture, DoF / bloom at full size; paper doll and photo mode unchanged | 3-5 days, risky |
+| 6. DLSS | NGX for Vulkan with the same inputs | As stage 2/3 on an NVIDIA GPU | 2-4 days on top |
+
+**What it buys for DLSS.** Stages 0-4 are exactly DLSS's inputs (depth, vectors, jitter, a mask for "bias towards the
+current colour"; DLSS has no reactive mask but takes the same idea), and stage 2's interop is the same Vulkan route:
+NGX for Vulkan runs on a VkDevice / VkCommandBuffer DS2Fix records itself. The catch: NGX needs some instance / device
+extensions enabled at creation (it lists them through `NVSDK_NGX_VULKAN_RequiredExtensions`), and DXVK creates the
+device; whether DXVK 3.2's D3D9 device enables them (it does enable NVIDIA's binary-import / image-view-handle
+extensions for its own NVAPI path when available) has to be checked in a log before any DLSS work. Streamline wants to
+sit between the app and Vulkan at device creation, which DXVK owns: plain NGX is the simpler way. XeSS (Vulkan) would
+use the same inputs too.
+
+**Biggest risks.** Moving characters without real motion vectors (masking trades ghosting for softness); the jitter
+hook reaching every scene draw and nothing else; DXVK interop synchronisation; FSR 2 on a tonemapped 8-bit input
+(placement A) looking only a little better than FSR 1 at high render scales; DLSS depending on DXVK's device extensions.
+
 ## How the game rolls loot (research, 2026-12-10)
 
 Read from the exe and `media/scripts.obsp` (no DS2Fix change). The loot data are `BOD` records in scripts.obsp (an
