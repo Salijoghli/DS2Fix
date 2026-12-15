@@ -63,12 +63,21 @@ uint64_t g_frame = 0;
 int64_t g_lastPresent = 0;
 double g_fps = 0;
 darkenlogic::Detector g_det;
-struct Meta {  // the sample before the step: its boxes (the after one's are in the event's slot)
+struct Meta {  // a sample's ambient volume boxes, fix draws and fps
     fixes::envvolume::Box boxes[fixes::envvolume::kMaxFrameBoxes];
     int boxN = 0;
     uint64_t frame = 0;
+    unsigned engaged = 0;
+    double fps = 0;
+    void From(const Cell& c) {
+        boxN = c.boxN, frame = c.sample.frame, engaged = c.engaged, fps = c.fps;
+        for (int i = 0; i < c.boxN; ++i) boxes[i] = c.boxes[i];
+    }
 };
-Meta g_metaPrev[2];  // the boxes of the last two samples read (newest first)
+Meta g_metaPrev[2];  // the last two samples read (newest first)
+// The pending step's own frame and the one before it (the step is confirmed up to kFlashSec later).
+Meta g_metaStep, g_metaStepBefore;
+bool g_metaStepBeforeOk = false;
 
 LARGE_INTEGER g_freq{};
 int64_t Qpc() {
@@ -148,7 +157,7 @@ bool SameBoxes(const fixes::envvolume::Box* a, int an, const fixes::envvolume::B
     return true;
 }
 
-void Report(const darkenlogic::Event& e, const Cell& after, const Meta* before) {
+void Report(const darkenlogic::Event& e, const Meta& after, const Meta* before) {
     auto w = fixes::devtools::WhereNow();
     std::string death = "unknown";
     if (w.ok) {
@@ -161,28 +170,28 @@ void Report(const darkenlogic::Event& e, const Cell& after, const Meta* before) 
         boxes += "; the frame before: " + BoxesText(before->boxes, before->boxN);
     const auto& b = e.before;
     double frames = a.frame > b.frame ? static_cast<double>(a.frame - b.frame) : 1.0;
-    std::string tiles = e.tiles.ok ? std::format("{:.0f}% of {} {}tiles {} by {}%+ (old picture shifted {},{})",
+    std::string tiles = e.tiles.ok ? std::format("{:.0f}% of {} {}tiles {} by {:.0f}%+ (old picture shifted {},{})",
                                                  e.tiles.share * 100, e.tiles.compared,
                                                  e.kind == darkenlogic::kShaded ? "shaded " : "",
-                                                 e.dir < 0 ? "darker" : "brighter",
-                                                 e.kind == darkenlogic::kShaded ? 20 : 25, e.tiles.dx, e.tiles.dy)
+                                                 e.dir < 0 ? "darker" : "brighter", (1.0 - e.tileStep) * 100,
+                                                 e.tiles.dx, e.tiles.dy)
                                    : std::string("tiles not compared");
     std::string what;
     if (e.kind == darkenlogic::kStuck)
-        what = std::format("stayed dark: {:.1f} against the area's running level {:.1f} (x{:.2f}) for {} samples since "
+        what = std::format(" stayed dark: {:.1f} against the area's running level {:.1f} (x{:.2f}) for {} samples since "
                            "it went {:.1f} -> {:.1f} in {} frame{}", a.luma, e.level, a.luma / e.level, e.heldSamples,
                            b.luma, a.luma, a.frame - b.frame, a.frame - b.frame == 1 ? "" : "s");
     else if (e.kind == darkenlogic::kShaded)
         what = std::format("'s shaded half went {} {:.1f} -> {:.1f} (x{:.2f}) in {} frame{} and held {} frames (whole "
-                           "picture {:.1f} -> {:.1f})", e.dir < 0 ? "darker" : "brighter", b.shade, a.shade,
+                           "picture {:.1f} -> {:.1f}{})", e.dir < 0 ? "darker" : "brighter", b.shade, a.shade,
                            a.shade / b.shade, a.frame - b.frame, a.frame - b.frame == 1 ? "" : "s", e.heldSamples,
-                           b.luma, a.luma);
+                           b.luma, a.luma, e.wide ? ", the smaller step: most shaded tiles together" : "");
     else
-        what = std::format("went {} {:.1f} -> {:.1f} (x{:.2f}) in {} frame{}{} and held {} frames",
+        what = std::format(" went {} {:.1f} -> {:.1f} (x{:.2f}) in {} frame{}{} and held {} frames",
                            e.dir < 0 ? "darker" : "brighter", b.luma, a.luma, a.luma / b.luma, a.frame - b.frame, a.frame - b.frame == 1 ? "" : "s",
                            e.kind == darkenlogic::kTurning ? " while the camera turned" : "", e.heldSamples);
     std::string line = std::format(
-        "Darkening: the picture {}, camera moved {:.0f} units / turned {:.1f} deg (yaw {:.1f} pitch {:.1f} per frame); "
+        "Darkening: the picture{}, camera moved {:.0f} units / turned {:.1f} deg (yaw {:.1f} pitch {:.1f} per frame); "
         "{}; camera at {:.0f},{:.0f},{:.0f} yaw {:.0f} pitch {:.0f}; Death: {}; camera inside ambient volume(s): {}; "
         "ambient volume fix {} (changed {} draw(s) in that frame); {:.0f} fps",
         what, darkenlogic::Moved(a, b), darkenlogic::Turned(a, b), darkenlogic::TurnedYaw(a, b) / frames,
@@ -222,16 +231,21 @@ void Collect() {
             Cell& cell = s.cells[c];
             ++g_read;
             darkenlogic::Event ev;
-            if (g_det.Add(cell.sample, now, ev)) {
-                const Meta* before = nullptr;
+            bool logged = g_det.Add(cell.sample, now, ev);
+            if (g_det.pending && g_det.cand.after.frame == cell.sample.frame) {  // a step began at this frame
+                g_metaStep.From(cell);
+                g_metaStepBeforeOk = false;
                 for (auto& m : g_metaPrev)
-                    if (m.frame == ev.before.frame) before = &m;
-                Report(ev, cell, before);
+                    if (m.frame == g_det.cand.before.frame) g_metaStepBefore = m, g_metaStepBeforeOk = true;
+            }
+            if (logged) {
+                Meta now1;
+                bool step = ev.after.frame == g_metaStep.frame;  // a step (a dark state: this frame)
+                if (!step) now1.From(cell);
+                Report(ev, step ? g_metaStep : now1, step && g_metaStepBeforeOk ? &g_metaStepBefore : nullptr);
             }
             g_metaPrev[1] = g_metaPrev[0];
-            g_metaPrev[0].boxN = cell.boxN;
-            g_metaPrev[0].frame = cell.sample.frame;
-            for (int i = 0; i < cell.boxN; ++i) g_metaPrev[0].boxes[i] = cell.boxes[i];
+            g_metaPrev[0].From(cell);
         }
     }
 }

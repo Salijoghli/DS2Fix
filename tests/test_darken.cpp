@@ -71,14 +71,17 @@ TEST_CASE("darken: the crag ride step is logged once it holds") {
     Detector d;
     CHECK(Feed(d, 1, 100, 47, 0, 15, nullptr, true) == 0);
     Event e;
-    CHECK(Feed(d, 100, 100 + kHoldSamples - 1, 25, 0, 15, &e) == 0);  // not held long enough yet
-    CHECK(Feed(d, 100 + kHoldSamples - 1, 100 + kHoldSamples, 25, 0, 15, &e) == 1);
+    // Held kHoldSamples, then still waiting out the flash time (kFlashSec = 75 frames at 60 fps).
+    CHECK(Feed(d, 100, 100 + kHoldSamples, 25, 0, 15, &e) == 0);
+    CHECK(Feed(d, 100 + kHoldSamples, 170, 25, 0, 15, &e) == 0);
+    CHECK(Feed(d, 170, 180, 25, 0, 15, &e) == 1);
+    CHECK(e.heldSamples >= 75);
     // Spread over two frames (47 -> 36 -> 25): against the frame two back.
     Detector two;
     Feed(two, 1, 100, 47, 0, 15, nullptr, true);
     Event e2;
     Feed(two, 100, 101, 36, 0, 15, &e2);
-    CHECK(Feed(two, 101, 120, 25, 0, 15, &e2) == 1);
+    CHECK(Feed(two, 101, 200, 25, 0, 15, &e2) == 1);
     CHECK(e2.before.frame == 99);
     CHECK(e2.after.frame == 101);
     CHECK(e.dir == -1);
@@ -86,7 +89,7 @@ TEST_CASE("darken: the crag ride step is logged once it holds") {
     CHECK(e.after.luma == 25);
     CHECK(e.before.frame == 99);
     CHECK(e.after.frame == 100);
-    CHECK(Feed(d, 120, 300, 25, 0) == 0);  // it stays dark: no second event
+    CHECK(Feed(d, 180, 400, 25, 0) == 0);  // it stays dark: no second event
 }
 
 TEST_CASE("darken: flashes, cuts, menus and slow changes are not logged") {
@@ -119,7 +122,7 @@ TEST_CASE("darken: not in the first seconds of gameplay (a load's arrival settli
     CHECK(Feed(d, 1, 30, 103, 0) == 0);
     CHECK(Feed(d, 30, 60, 42, 0) == 0);  // 103 -> 42 half a second after the loading screen
     CHECK(Feed(d, 60, 200, 42, 0) == 0);
-    CHECK(Feed(d, 200, 220, 20, 0) == 1);  // settled: logged
+    CHECK(Feed(d, 200, 300, 20, 0) == 1);  // settled: logged
 }
 
 TEST_CASE("darken: a gap of more than two frames is not a step; rate limit") {
@@ -131,12 +134,12 @@ TEST_CASE("darken: a gap of more than two frames is not a step; rate limit") {
     // Two steps 2 s apart: only the first is logged, the second counted as suppressed.
     Detector r;
     Feed(r, 1, 100, 47, 0, 15, nullptr, true);
-    CHECK(Feed(r, 100, 120, 25, 0) == 1);
-    CHECK(Feed(r, 120, 200, 47, 0) == 0);  // the rise back is a step too, inside the gap
+    CHECK(Feed(r, 100, 200, 25, 0) == 1);
+    CHECK(Feed(r, 200, 300, 47, 0) == 0);  // the rise back is a step too, inside the gap
     CHECK(r.suppressed == 1);
-    CHECK(Feed(r, 200, 300, 47, 0) == 0);
+    CHECK(Feed(r, 300, 400, 47, 0) == 0);
     Feed(r, 1290, 1300, 47, 0);
-    CHECK(Feed(r, 1300, 1320, 25, 0) == 1);  // 20 s later
+    CHECK(Feed(r, 1300, 1400, 25, 0) == 1);  // 20 s later
 }
 
 namespace {
@@ -192,7 +195,7 @@ TEST_CASE("darken: a step while the camera turns") {
     float yaw = 0;
     Event e;
     int n = 0;
-    for (uint64_t f = 1; f < 40; ++f, col += 5, yaw += 8) {
+    for (uint64_t f = 1; f < 120; ++f, col += 5, yaw += 8) {
         double scale = f >= 20 ? 0.4 : 1.0;
         n += d.Add(P(f, [&](int x, int y) { return Pano(col, x, y, scale); }, yaw), f / 60.0, e);
     }
@@ -222,7 +225,7 @@ TEST_CASE("darken: a step while the camera turns") {
     fast.run = kSettleSamples;
     col = 0, yaw = 0;
     n = 0;
-    for (uint64_t f = 1; f < 40; ++f, col += 12, yaw += 20) {
+    for (uint64_t f = 1; f < 120; ++f, col += 12, yaw += 20) {
         double scale = f >= 20 ? 0.4 : 1.0;
         n += fast.Add(P(f, [&](int x, int y) { return Pano(col, x, y, scale); }, yaw), f / 60.0, e);
     }
@@ -319,7 +322,7 @@ TEST_CASE("darken: a step in the shaded half only (Vulgrim, 2026-12-12)") {
         Event e;
         int n = 0;
         double first = 0, last = 0;
-        for (uint64_t f = 1; f < 60; ++f) {
+        for (uint64_t f = 1; f < 160; ++f) {
             double sh = f >= from && f < from + hold ? after : 30;
             Sample s = P(f, [&](int x, int y) { return Vulgrim(x, y, sh); }, 127, -1, 19105 + strafe * f);
             SetShade(s);
@@ -335,15 +338,20 @@ TEST_CASE("darken: a step in the shaded half only (Vulgrim, 2026-12-12)") {
     };
     int kind = -1;
     double whole = 0;
-    CHECK(run(18, 20, 100, 3, &kind, &whole) == 1);  // strafing 3 units a frame
+    CHECK(run(18, 20, 200, 3, &kind, &whole) == 1);  // strafing 3 units a frame
     CHECK(kind == kShaded);
     CHECK(whole > kDropRatio);  // the whole-picture check alone would not have seen it
-    CHECK(run(50, 20, 100, 3, &kind, &whole) == 1);  // brighter
+    CHECK(run(50, 20, 200, 3, &kind, &whole) == 1);  // brighter
     CHECK(kind == kShaded);
     CHECK(run(18, 20, 3, 3, &kind, &whole) == 0);    // a 3-frame dip: doesn't hold
-    CHECK(run(24, 20, 100, 3, &kind, &whole) == 0);  // x0.8: too small
+    CHECK(run(18, 20, 40, 3, &kind, &whole) == 0);   // back after 0.67 s: a flash
+    // x0.8 with every shaded tile moving together: logged since 2026-12-15 (the Tree switch was x0.81, the narrow 0.7x
+    // step missed it); x0.88 is under the smaller step too. Shade changes of x0.8 that only some tiles make: the
+    // partial cases below.
+    CHECK(run(24, 20, 200, 3, &kind, &whole) == 1);
+    CHECK(run(26.4, 20, 200, 3, &kind, &whole) == 0);  // x0.88: too small
     // The same step with the camera cut (moving 200 units a frame): not compared.
-    CHECK(run(18, 20, 100, 200, &kind, &whole) == 0);
+    CHECK(run(18, 20, 200, 200, &kind, &whole) == 0);
     // Slow change (dusk-like): 30 -> 18 over 40 frames, never 0.7x in one or two frames.
     Detector d;
     d.run = kSettleSamples;
@@ -383,4 +391,135 @@ TEST_CASE("darken: the shaded half with no lighting change") {
         n += q.Add(s, f / 60.0, e);
     }
     CHECK(n == 0);
+}
+
+namespace {
+// The Tree picture (shadow hunt, 2026-12-13): a sunlit top half (sky and lit bark, ~100) and a shaded bottom half
+// (`shade`, textured); the switch scales the shaded half and part of the lit half (whole picture x0.85 / x0.90).
+double Tree(int x, int y, double shade, double lit = 100) {
+    if (y < 9) return lit * (1.0 + 0.1 * ((x * 5 + y) % 3));
+    return shade * (1.0 + 0.3 * ((x * 7 + y * 3) % 5) / 4.0);
+}
+// A slow camera turn (~0.3 degrees a frame, as camsweep's mouse turn) with the shaded half `sh(f)` and the lit `lit(f)`.
+template <class Sh, class Lit>
+int TreeRun(Sh sh, Lit lit, uint64_t frames, Event* out, double* wholeStep = nullptr) {
+    Detector d;
+    d.run = kSettleSamples;
+    int n = 0;
+    double prev = 0;
+    for (uint64_t f = 1; f < frames; ++f) {
+        double a = sh(f), b = lit(f);
+        Sample s = P(f, [&](int x, int y) { return Tree(x, y, a, b); }, 60 + 0.3f * f, 0, -8114);
+        SetShade(s);
+        if (wholeStep && prev > 0 && std::abs(std::log(s.luma / prev)) > std::abs(std::log(*wholeStep)))
+            *wholeStep = s.luma / prev;
+        prev = s.luma;
+        Event e;
+        if (d.Add(s, f / 60.0, e)) {
+            ++n;
+            if (out) *out = e;
+        }
+    }
+    return n;
+}
+}  // namespace
+
+TEST_CASE("darken: the Tree switch (shaded half x0.77 / x0.81, whole x0.85 / x0.90) is logged") {
+    Event e;
+    double whole = 1;
+    // x0.77 in the shade, the lit half x0.95: the whole picture about x0.85.
+    CHECK(TreeRun([](uint64_t f) { return f < 200 ? 36.3 : 27.9; }, [](uint64_t f) { return f < 200 ? 100.0 : 95.0; },
+                  400, &e, &whole) == 1);
+    CHECK(whole > kDropRatio);
+    CHECK(e.kind == kShaded);
+    CHECK(e.wide);
+    CHECK(e.dir == -1);
+    CHECK(e.after.frame == 200);
+    CHECK(e.tiles.share >= kShadeTileShareWide);
+    // x0.81 / x0.90 (tree2), and the way back (x1.25).
+    whole = 1;
+    CHECK(TreeRun([](uint64_t f) { return f < 200 ? 64.5 : 52.1; }, [](uint64_t) { return 100.0; }, 400, &e, &whole) ==
+          1);
+    CHECK(e.dir == -1);
+    CHECK(TreeRun([](uint64_t f) { return f < 200 ? 36.2 : 45.3; }, [](uint64_t) { return 100.0; }, 400, &e) == 1);
+    CHECK(e.dir == 1);
+    // Only half of the shaded tiles x0.8 (a shadow edge crossing part of the ground): not all together, not logged.
+    Detector d;
+    d.run = kSettleSamples;
+    int n = 0;
+    for (uint64_t f = 1; f < 400; ++f) {
+        double sh = f < 200 ? 36.3 : 29.0;
+        Sample s = P(f, [&](int x, int y) { return Tree(x, y, x < 16 ? sh : 36.3); }, 60 + 0.3f * f, 0, -8114);
+        SetShade(s);
+        n += d.Add(s, f / 60.0, e);
+    }
+    CHECK(n == 0);
+}
+
+TEST_CASE("darken: Earth's lightning (x1.8-2.7 for 0.2-1 s) is not logged") {
+    // 100 s at Z3_Earth_07: a flash every 3-5 s, x1.8..x2.7 of the whole picture (shaded half x1.4..x2.7), lasting
+    // 12..60 frames, each ending with a decay over a few frames (or at once), the camera turning slowly. The old
+    // 8-sample hold logged 7 "brighter" steps in a sweep like this.
+    Detector d;
+    d.run = kSettleSamples;
+    int n = 0, flashes = 0;
+    uint64_t next = 100, end = 0, decay = 0;
+    double gain = 1, k = 2.1;
+    for (uint64_t f = 1; f < 6000; ++f) {
+        if (f == next) {
+            ++flashes;
+            k = 1.8 + 0.3 * (flashes % 4);                        // 1.8, 2.1, 2.4, 2.7
+            end = f + 12 + 16 * (flashes % 4);                    // 12, 28, 44, 60 frames
+            decay = flashes % 2 ? 0 : 6;                          // at once, or over 6 frames
+            next = f + 180 + 60 * (flashes % 3);                  // every 3-5 s
+        }
+        gain = f < end ? k : f < end + decay ? 1 + (k - 1) * (end + decay - f) / (decay + 1.0) : 1.0;
+        double g = gain;
+        Sample s = P(f, [&](int x, int y) { return Tree(x, y, 40 * (1 + (g - 1) * 0.9), 70 * g); }, 0.3f * f, 0, 5000);
+        SetShade(s);
+        Event e;
+        n += d.Add(s, f / 60.0, e);
+    }
+    CHECK(flashes >= 20);
+    CHECK(n == 0);
+    // A real step right after a flash still counts (its new level differs from the level before the flash too).
+    Detector r;
+    r.run = kSettleSamples;
+    n = 0;
+    for (uint64_t f = 1; f < 400; ++f) {
+        double g = f >= 100 && f < 130 ? 2.4 : f >= 160 ? 0.5 : 1.0;  // a flash, then the light halves at 160
+        Sample s = P(f, [&](int x, int y) { return Tree(x, y, 40 * g, 70 * g); }, 0.3f * f, 0, 5000);
+        SetShade(s);
+        Event e;
+        n += r.Add(s, f / 60.0, e);
+    }
+    CHECK(n == 1);
+}
+
+TEST_CASE("darken: walking into shade and a held step cut short by a menu") {
+    // Walking (5 units a frame) into a shaded area: the dark side slides in a column every 2 frames, never all tiles
+    // at once.
+    Detector d;
+    d.run = kSettleSamples;
+    Event e;
+    int n = 0;
+    for (uint64_t f = 1; f < 300; ++f) {
+        int edge = 32 - static_cast<int>(std::min<uint64_t>(f / 2, 32));
+        Sample s = P(f, [&](int x, int y) { return Tree(x, y, x >= edge ? 20.0 : 36.0, x >= edge ? 60.0 : 100.0); }, 60,
+                     0, 1000 + 5.0f * f);
+        SetShade(s);
+        n += d.Add(s, f / 60.0, e);
+    }
+    CHECK(n == 0);
+    // A step that held kHoldSamples and then the pause menu came up before kFlashSec: logged (not a flash).
+    Detector m;
+    Feed(m, 1, 100, 47, 0, 15, nullptr, true);
+    CHECK(Feed(m, 100, 120, 25, 0) == 0);
+    CHECK(m.Add(S(120, 25, 15000, -168, false), 2.0, e));
+    CHECK(e.dir == -1);
+    // ... but not one still inside its first kHoldSamples.
+    Detector q;
+    Feed(q, 1, 100, 47, 0, 15, nullptr, true);
+    CHECK(Feed(q, 100, 103, 25, 0) == 0);
+    CHECK_FALSE(q.Add(S(103, 25, 15000, -168, false), 2.0, e));
 }
