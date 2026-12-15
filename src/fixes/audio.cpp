@@ -34,6 +34,14 @@
 //     patches::kAkSinkList). With Mono on, that voice gets an output matrix that sends the same sum of all its channels
 //     to every speaker (audiologic::MonoMatrix; the subwoofer channel stays apart); off puts back the matrix it had.
 //     Checked every frame tick: a new sink (the output restarted) gets it again.
+//   - Device-loss hang (always on, issue #1): XAudio2 2.7 (the output Wwise plays through) could deadlock when the
+//     playback device went away or changed (issue #1: right when a controller was turned back on): Windows'
+//     audio session report stops the mixing thread and waits for it while holding the engine lock, and the mixing
+//     thread, whose pass failed at the same moment, blocks on that lock with its own report. Wwise's audio thread then
+//     waits on the engine and the game's main thread on Wwise's full command queue: the game froze for good.
+//     xaudiopatch.cpp (gate in xaudiogatelogic.h) skips the mixing thread's report while the other one runs; checked
+//     every second, so an XAudio2_7.dll loaded later (or again) gets it too. Reproduced and checked with the real DLL
+//     by tools/xaudiorepro.
 #include "fixes/audio.h"
 
 #include <windows.h>
@@ -58,6 +66,7 @@
 #include "memory.h"
 #include "patches.h"
 #include "timing.h"
+#include "xaudiopatch.h"
 
 namespace fixes::audio {
 namespace {
@@ -347,8 +356,35 @@ void MonoTick() {
                  want ? "on, every speaker plays the whole mix" : "off", in, out);
 }
 
+// XAudio2 2.7 device-loss hang (xaudiopatch.h): patch the DLL once it's loaded (again after a reload), log its
+// critical errors (the device went away) and the reports the fix skipped.
+void XAudioTick(double now) {
+    static double next = 0;
+    static int lastState = -1;
+    static uint32_t lastErrors = 0;
+    if (now < next) return;
+    next = now + 1.0;
+    xaudiopatch::State st = xaudiopatch::Ensure();
+    if (static_cast<int>(st) != lastState && st != xaudiopatch::State::NotLoaded) {
+        if (st == xaudiopatch::State::Patched)
+            logger::Info("Audio: XAudio2 2.7 device-loss hang fix in place");
+        else
+            logger::Info("Audio: XAudio2 2.7 device-loss hang fix NOT applied ({})",
+                         st == xaudiopatch::State::Unknown ? xaudiopatch::UnknownReason() : "memory not writable");
+        lastState = static_cast<int>(st);
+    }
+    xaudiopatch::Counts c = xaudiopatch::Now();
+    if (c.errors != lastErrors) {
+        logger::Info("Audio: XAudio2 lost its output (critical error {:#010x}, {} so far; the playback device went away "
+                     "or changed); mixing thread reports skipped against the hang: {}",
+                     c.lastError, c.errors, c.skipped);
+        lastErrors = c.errors;
+    }
+}
+
 void OnTick() {
     double now = timing::Seconds();
+    XAudioTick(now);
     MonoTick();
     CheckLimit(now);
     WatchCategories();

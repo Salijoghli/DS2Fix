@@ -2146,6 +2146,40 @@ background fix skips the game's focus-loss suspend as a whole, and its resume on
 nothing is left paused; the UI memory extension is Scaleform's arena, separate from Wwise's pools; the streaming slice
 limit only applies above ~100 fps and Wwise streams its sounds on its own I/O thread.
 
+### XAudio2 device-loss hang (issue #1, 2026-12-14)
+
+A player's game froze for good the moment they turned their controller back on (paused, window in the background,
+v0.7.4 on Vulkan). The hang watchdog's thread list, resolved with Microsoft's public symbols for XAudio2_7.dll
+(9.29.1962.0, DirectX June 2010, the only build there is):
+
+- main thread: `0x140DE19C0` (Wwise's command queue: full, so `WaitForSingleObject` for the audio thread to drain it),
+  called from the sound manager's volume update (`0x1409E65AC` -> sound system vtbl `+0x130` -> `0x140DA9890`);
+- Wwise's audio thread (`0x140DF5DF0`): `CX2Engine::DestroyPendingFilters` -> `CLeapSystem::DestroyFilter` -> engine
+  lock;
+- a thread pool thread: `CEngineRendererConnection::OnSessionDisconnected` (Windows' audio session said the device is
+  gone) -> `CLeapSystem::OnCriticalError` -> `StopGraph`: holding the engine lock (and the graph lock), sets the stop
+  event and waits INFINITE for the mixing thread to exit;
+- XAudio2's mixing thread (`CGraphManager::ThreadProc`): its pass failed too (device invalidated), and on its way out
+  it reports through `OnCriticalError` (`0x32908`), which blocks on the engine lock: it never exits.
+
+The DINPUT8 (DS2Fix) addresses in the main thread's stack were stale return addresses on the stack scan (a
+`GetCurrentThreadId` note, the frame tick), not frames that waited; the input poll thread was running normally. It
+is XAudio2 2.7's own lock order: the session's report has to come first and the mixing thread has to fail during
+it; four earlier controller off / on pairs in the same session went fine.
+
+Fix (always on, `src/xaudiopatch.cpp`, gate in `src/xaudiogatelogic.h`): CLeapSystem's engine-callback vtable slot
+(RVA `0x224E8`) gets a gated `OnCriticalError`. A report from the mixing thread (`[this+0xC8]+0x18` = its thread id) is
+skipped while another thread's report for the same engine runs (that one already stores the error, tells Wwise and
+waits for the mixing thread, which now exits); a report from another thread waits while a mixing-thread report is
+inside (that one never waits). Only that DLL build is patched (time stamp, size, the function's bytes and the slot
+checked); `fixes::audio`'s tick checks once a second, so a DLL loaded later or again is patched too. The log gets
+"XAudio2 2.7 device-loss hang fix in place" and one line per critical error.
+
+Checked with the real DLL by `tools/xaudiorepro` (built with the tests): it holds the mixing thread's renderer call
+(`CEngineRendererConnection::QueuedFrames`, slot `0x22830`), makes the session's report from a second thread, then
+fails the held call with `AUDCLNT_E_DEVICE_INVALIDATED`: without the fix it hangs every time, with it it doesn't
+(2 errors, 1 mixing-thread report skipped). Not reproduced in game: that needs the playback device to go away.
+
 ### Mono audio
 
 Gate (2026-12-08): disabled until checked in game: `fixes::audio::kMonoAvailable = false` (`audio.h`): the sink list
