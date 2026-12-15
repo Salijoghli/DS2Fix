@@ -317,6 +317,18 @@ std::vector<Setting> Build() {
     add({"Graphics/Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
          "0 = no cap. Loading screens and pauses are always held at 60 to prevent the freeze.", K::Float, 0, 0, 360, "%.0f", nullptr,
          {}, false, fixes::framelimiter::Reload});
+    // ---- Graphics: picture (gameplay brightness / contrast / saturation, fixes/postfx.cpp)
+    add({"Graphics/Picture", L"PostFX", L"Brightness", "Brightness",
+         "Brightness of the 3D picture (not the HUD or menus). 1.0 = game default. The game's Gamma option still works "
+         "as before.",
+         K::Float, 1, 0.5f, 1.5f, "%.2f", nullptr, {}, false, fixes::postfx::Reload});
+    add({"Graphics/Picture", L"PostFX", L"Contrast", "Contrast",
+         "Contrast of the 3D picture (not the HUD or menus). 1.0 = game default, higher = darker darks and brighter "
+         "lights.",
+         K::Float, 1, 0.5f, 1.5f, "%.2f", nullptr, {}, false, fixes::postfx::Reload});
+    add({"Graphics/Picture", L"PostFX", L"Saturation", "Saturation",
+         "Colour strength of the 3D picture (not the HUD or menus). 1.0 = game default, 0.5 = washed out, 1.5 = vivid.",
+         K::Float, 1, 0.5f, 1.5f, "%.2f", nullptr, {}, false, fixes::postfx::Reload});
 
     // ---- Graphics
     add({"Graphics/Detail", L"Lighting", L"StableLights", "Stop lights popping with the camera",
@@ -332,6 +344,15 @@ std::vector<Setting> Build() {
          "The game's own ambient occlusion (soft shading in corners and under objects), the SSAO switch on the game's "
          "Options screen. Game = as set there. On / Off override it.",
          K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"On", L"Off"}, false, fixes::postfx::Reload});
+    add({"Graphics/Detail", L"Graphics", L"Anisotropy", "Anisotropic filtering",
+         "Keeps floors, roads and walls sharp when you look at them at a shallow angle (the game blurs them a few metres "
+         "out). Game = the game's own filtering. 2 to 16 = sharper with each step; 16 costs little on current graphics "
+         "cards. Shadows, the HUD and the post effects are not changed.",
+         K::Choice, 0, 0, 0, nullptr, L"Game", {L"Game", L"2", L"4", L"8", L"16"}, false, fixes::postfx::Reload});
+    add({"Graphics/Detail", L"PostFX", L"Antialiasing", "Antialiasing (SMAA)",
+         "DS2Fix's SMAA smooths jagged edges of the 3D picture, before the HUD. Off = only the game's own anti-aliasing "
+         "(its Options screen). With SMAA you may turn the game's own one down, it softens the whole picture.",
+         K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"SMAA"}, false, fixes::postfx::Reload});
     // ---- Graphics: post effects
     add({"Graphics/Effects", L"PostFX", L"FilmGrain", "Film grain",
          "Adds animated film grain over the picture (the game has none). 0 = off.", K::Float, 0, 0, 100, "%.0f%%",
@@ -872,6 +893,8 @@ std::vector<Setting> Build() {
         {L"Cheats", L"CollectArbiterScrolls", "Collect maze scrolls"},
         {L"Menu", L"Key", "Menu key"},
         {L"PostFX", L"AmbientOcclusion", "Ambient occlusion"},
+        {L"Graphics", L"Anisotropy", "Anisotropic filter"},
+        {L"PostFX", L"Antialiasing", "SMAA"},
         {L"Appearance", L"Shoulders", "Shoulder"},
         {L"Appearance", L"Primary", "Primary"},
         {L"Appearance", L"Secondary", "Secondary"},
@@ -896,6 +919,8 @@ std::vector<Setting> Build() {
         {L"Camera", L"Editor", "Tune the camera while you watch the game (FOV, distance, height, side, shake)."},
         {L"Camera", L"NoCutsceneBars", "No black bars at the top and bottom in cutscenes and finishers."},
         {L"Graphics", L"Preset", "Sets the detail and effect settings at once."},
+        {L"Graphics", L"Anisotropy", "Sharper floors and walls at a shallow angle. Game = the game's own."},
+        {L"PostFX", L"Antialiasing", "DS2Fix's SMAA: smooths jagged edges of the 3D picture."},
         {L"Appearance", L"Catalog", "Opens the inventory with every look of your armor and weapons to pick from."},
         {L"Appearance", L"AnyLook", "Off: only looks of items you have. On: every armor set and weapon."},
         {L"Appearance", L"HideHeadPiece", "Hides what some shoulder armor puts on Death's head (the Abyssal horns)."},

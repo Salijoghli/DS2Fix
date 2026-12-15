@@ -27,7 +27,7 @@ enum Cpu : int {
     kGameCall,      // game work a DS2Fix tick listener started (GameCallScope): the game's time, not DS2Fix's
     kCpuCount
 };
-enum Gpu : int { kGpuShadows, kGpuAo, kGpuSharpen, kGpuGrain, kGpuLuma, kGpuCount };  // kGpuLuma: diag/darken.cpp
+enum Gpu : int { kGpuShadows, kGpuAo, kGpuSharpen, kGpuGrain, kGpuLuma, kGpuSmaa, kGpuGrade, kGpuCount };  // kGpuLuma: diag/darken.cpp
 
 void AddCpu(Cpu c, int64_t qpcTicks);
 int64_t Qpc();
@@ -61,6 +61,9 @@ void NoteListener(const char* site, int line, int64_t qpcTicks);
 // GPU spans (any thread with the device; nested spans of the same kind are ignored).
 void GpuBegin(IDirect3DDevice9* dev, Gpu g);
 void GpuEnd(IDirect3DDevice9* dev, Gpu g);
+// Since startup (never reset, unlike the per-minute line): GPU ms summed over the timed frames a kind ran in, and how
+// many frames that was. For the graphics self-test's cost window (two snapshots).
+void GpuTotal(Gpu g, double& ms, uint64_t& frames);
 struct GpuScope {
     IDirect3DDevice9* dev;
     Gpu g;

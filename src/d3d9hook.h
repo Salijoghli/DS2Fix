@@ -91,4 +91,39 @@ struct AtlasFrame {
     int draws, clears, binds;  // draw calls / clears with the atlas bound, times it was bound
 };
 AtlasFrame LastAtlasFrame();
+
+// Anisotropic filtering ([Graphics] Anisotropy, anisologic.h). SetTexture and SetSamplerState are always hooked; level
+// 0 = the game's own filtering (nothing changed), 2..16 = MINFILTER LINEAR -> ANISOTROPIC at that level on samplers
+// with a world texture bound (clamped to the device's MaxAnisotropy). Live, any thread.
+void SetAnisotropy(int level);
+// DS2Fix's own drawing (post effects, the overlay): SetTexture / SetSamplerState calls made on this thread while one is
+// alive pass straight through and are not tracked; the pass puts the device state back with a state block.
+// Present listeners run inside one already.
+struct OwnDrawScope {
+    OwnDrawScope();
+    ~OwnDrawScope();
+    OwnDrawScope(const OwnDrawScope&) = delete;
+    OwnDrawScope& operator=(const OwnDrawScope&) = delete;
+};
+// For the log and the graphics self-test. Counters only grow.
+struct AnisoState {
+    int requested = 0, level = 0;          // the setting, and what the device gets (0 = Game / not supported)
+    unsigned capsMax = 0;                  // device MaxAnisotropy (0 before the device exists)
+    bool capsMinAniso = false;             // device can minify anisotropically
+    unsigned long long binds[6] = {};      // SetTexture calls by anisologic::Class (index 0 = no texture)
+    unsigned long long forced = 0;         // sampler states set to ANISOTROPIC by DS2Fix
+    unsigned stagesWorld = 0;              // bit per stage that had a world texture bound
+    unsigned stagesForced = 0;             // bit per stage DS2Fix set to ANISOTROPIC
+    // Last read-back of the device's sampler states (RequestAnisoReadback), all 16 stages at one world SetTexture:
+    unsigned long long readbacks = 0;      // completed read-backs
+    int rbWorldAniso = 0;                  // stages with a world texture and MINFILTER ANISOTROPIC at the level
+    int rbWorldOther = 0;                  // stages with a world texture and another filter (the game's POINT, or a miss)
+    int rbWorldMissed = 0;                 // of those: the game asked LINEAR but the device isn't anisotropic (a miss)
+    int rbOtherAniso = 0;                  // stages with a non-world texture that are anisotropic (should be 0)
+    int rbOtherKept = 0;                   // stages with a non-world texture at the game's own filter
+    int rbCacheMismatch = 0;               // stages whose device state differs from what the hook last set
+    unsigned rbMaxAniso = 0;               // MAXANISOTROPY read on an anisotropic world stage
+};
+AnisoState GetAnisoState();
+void RequestAnisoReadback();  // read back at the next world-texture SetTexture on the render thread
 }  // namespace d3d9hook

@@ -330,6 +330,8 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_where.cpp
         tests/test_legendrows.cpp
         tests/test_bloom.cpp
+        tests/test_aniso.cpp
+        tests/test_picture.cpp
         tests/test_splitteraim.cpp
         tests/test_splitterclick.cpp
         tests/test_gearowner.cpp

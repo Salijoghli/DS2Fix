@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <tuple>
 
 #include "gfxmetrics.h"
@@ -379,4 +380,76 @@ TEST_CASE("shadow blocks: a darkened copy of the ground counts, an object over i
     Image o = ShadowOverlay(shown, s);
     CHECK(o.px(0, 0)[0] != shown.px(0, 0)[0]);
     CHECK(o.px(40, 0)[0] == shown.px(40, 0)[0]);
+}
+
+namespace {
+Image Plain(int w, int h, uint8_t r, uint8_t g, uint8_t b) {
+    Image img;
+    img.w = w, img.h = h;
+    img.rgb.resize(static_cast<size_t>(w) * h * 3);
+    for (size_t i = 0; i < img.rgb.size(); i += 3) img.rgb[i] = r, img.rgb[i + 1] = g, img.rgb[i + 2] = b;
+    return img;
+}
+void Put(Image& img, int x, int y, uint8_t v) {
+    uint8_t* p = &img.rgb[(static_cast<size_t>(y) * img.w + x) * 3];
+    p[0] = p[1] = p[2] = v;
+}
+}  // namespace
+
+TEST_CASE("spread: contrast and saturation") {
+    Image grey = Plain(8, 8, 100, 100, 100);
+    PictureSpread s = MeasureSpread(grey);
+    CHECK(s.lumaStd == doctest::Approx(0.0f));
+    CHECK(s.chroma == doctest::Approx(0.0f));
+    Image red = Plain(8, 8, 200, 50, 50);
+    CHECK(MeasureSpread(red).chroma == doctest::Approx(150.0f));
+    Image half = Plain(8, 8, 0, 0, 0);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 4; ++x) Put(half, x, y, 200);
+    CHECK(MeasureSpread(half).lumaStd == doctest::Approx(100.0f).epsilon(0.01));
+}
+
+TEST_CASE("edge / flat change: edge AA moves edges only") {
+    // A jagged diagonal edge (black / white staircase) on a flat field.
+    Image base = Plain(32, 32, 0, 0, 0);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x)
+            if (x > y) Put(base, x, y, 255);
+    // "AA": the pixels right at the edge go grey; everything else stays.
+    Image aa = base;
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x)
+            if (x == y + 1 || x == y) Put(aa, x, y, 128);
+    EdgeChange c = EdgeFlatChange(base, aa, base);
+    CHECK(c.edgePx > 0);
+    CHECK(c.flatPx > c.edgePx);
+    CHECK(c.edge > 50.0f);
+    CHECK(c.flat == doctest::Approx(0.0f));
+    CHECK(c.edgeRest == doctest::Approx(0.0f));
+    // A uniform brightening (not AA) moves the flat pixels too.
+    Image bright = base;
+    for (auto& v : bright.rgb) v = static_cast<uint8_t>(std::min(255, v + 20));
+    EdgeChange b = EdgeFlatChange(base, bright, base);
+    CHECK(b.flat > 10.0f);
+    CHECK(b.flatMovedPct > 50.0f);
+    // Size mismatch: nothing measured.
+    CHECK(EdgeFlatChange(base, Plain(8, 8, 0, 0, 0), base).edgePx == 0);
+}
+
+TEST_CASE("HUD kept: a change before the HUD leaves opaque HUD pixels alone") {
+    // Scene grey 100 with an opaque white HUD box (x < 8); the change halves the scene.
+    Image offHidden = Plain(16, 16, 100, 100, 100), onHidden = Plain(16, 16, 50, 50, 50);
+    Image offShown = offHidden, onBefore = onHidden;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 8; ++x) Put(offShown, x, y, 255), Put(onBefore, x, y, 255);
+    HudKeep k = HudKept(offShown, offHidden, onBefore, onHidden);
+    CHECK(k.hudPx == 128);
+    CHECK(k.eligible == 128);
+    CHECK(k.keptPct == doctest::Approx(100.0f));
+    CHECK(k.sceneMovedPct == doctest::Approx(100.0f));
+    // The same change drawn after the HUD: the HUD halves too.
+    Image onAfter = onHidden;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 8; ++x) Put(onAfter, x, y, 128);
+    CHECK(HudKept(offShown, offHidden, onAfter, onHidden).keptPct == doctest::Approx(0.0f));
 }

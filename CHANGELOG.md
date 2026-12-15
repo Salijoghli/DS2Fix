@@ -12,6 +12,14 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### New
+- **Anisotropic filtering**: floors, roads and walls stay sharp at a shallow angle (Game, 2, 4, 8 or 16; Game by default).
+  Shadows, the HUD and the post effects are left alone. Mod Settings > Graphics > Detail. `[Graphics] Anisotropy`
+- **SMAA anti-aliasing**: DS2Fix's own SMAA smooths jagged edges of the 3D picture before the HUD (Off by default).
+  Mod Settings > Graphics > Detail. `[PostFX] Antialiasing`
+- **Brightness, contrast and saturation** for the 3D picture (not the HUD), 0.5 to 1.5, 1.0 = unchanged (default). Photo
+  mode's sliders work on top of them. Mod Settings > Graphics > Picture. `[PostFX] Brightness`, `Contrast`, `Saturation`
+
 ### Fixes
 - **Skip prompt in story cutscenes**: in the game's own skippable cutscenes (the story scenes, the portal
   video scenes) a key press now always brings up the Skip prompt; before, W or Enter often showed nothing and only a

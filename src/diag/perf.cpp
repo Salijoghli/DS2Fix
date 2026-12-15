@@ -113,6 +113,8 @@ bool g_inShadow = false;
 double g_gpuMs[kGpuCount] = {};
 uint32_t g_gpuRuns[kGpuCount] = {};  // frames the kind ran in
 uint64_t g_gpuFrames = 0, g_gpuDropped = 0;
+double g_gpuTotMs[kGpuCount] = {};      // since startup
+uint64_t g_gpuTotRuns[kGpuCount] = {};
 
 void ReleaseQueries() {
     for (auto& s : g_slots) {
@@ -171,7 +173,7 @@ void Collect(Slot& s) {
     }
     ++g_gpuFrames;
     for (int k = 0; k < kGpuCount; ++k)
-        if (ran[k]) g_gpuMs[k] += ms[k], ++g_gpuRuns[k];
+        if (ran[k]) g_gpuMs[k] += ms[k], ++g_gpuRuns[k], g_gpuTotMs[k] += ms[k], ++g_gpuTotRuns[k];
 }
 
 void BeginLocked(Gpu g) {
@@ -407,14 +409,19 @@ void PerfLine() {
         };
         auto sh = fixes::shadows::GetTestState();
         text += std::format("; GPU ({} frames timed, {} dropped): shadow maps {} (game's {}) {}, AO {}, "
-                            "sharpen {}, film grain {}, brightness check {}",
+                            "sharpen {}, film grain {}, brightness check {}, SMAA {}, picture adjust {}",
                             gpuFrames, dropped, sh.usedSize, sh.gameSize, g(kGpuShadows), g(kGpuAo),
-                            g(kGpuSharpen), g(kGpuGrain), g(kGpuLuma));
+                            g(kGpuSharpen), g(kGpuGrain), g(kGpuLuma), g(kGpuSmaa), g(kGpuGrade));
     } else {
         text += gpuOn ? "; GPU: no frames timed" : "; GPU: timing off";
     }
     text += "; report " + recent::PerfText();  // the problem report's last-30-s ring (recent.h)
     text += "; " + stall::MinuteText() + "; " + darken::MinuteText();
     logger::Plain("{}", text);
+}
+void GpuTotal(Gpu g, double& ms, uint64_t& frames) {
+    std::lock_guard lock(g_gpuMutex);
+    ms = g_gpuTotMs[g];
+    frames = g_gpuTotRuns[g];
 }
 }  // namespace diag::perf

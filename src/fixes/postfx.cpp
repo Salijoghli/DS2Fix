@@ -32,6 +32,13 @@
 //                   post chain returns, on the render target it left bound, so the HUD (drawn later) isn't
 //                   sharpened. If that never works (other thread, unexpected target format), it runs on the back
 //                   buffer at Present instead, HUD included, and the log says so.
+//   SMAA            [PostFX] Antialiasing = SMAA: DS2Fix's SMAA 1x (the reference shaders, shaders/smaa.hlsl), right
+//                   after the post chain like sharpening (before it), so after the game's tonemap and its own post AA
+//                   option and before the HUD. With the game's AA on too, SMAA finds fewer edges left to smooth.
+//   Brightness /    [PostFX] Brightness, Contrast, Saturation (0.5..1.5): the photo mode grade (shaders/photo.hlsl) with
+//   contrast /      no look, after sharpening, before the HUD; all three at 1.0 = the pass doesn't run. In photo mode
+//   saturation      the photo look runs instead, with its values multiplied by these (picturelogic.h).
+//   (Anisotropic filtering, [Graphics] Anisotropy, is read here but applied in d3d9hook.cpp: anisologic.h.)
 //   Film grain      Not in the game (its NoiseTexture is the SSAO rotation noise). DS2Fix draws its own: a tiling
 //                   random texture over the frame at Present, modulate-2x blended, offset randomly 30 times a second
 //                   (not every frame: the grain would flicker faster, and look finer, the higher the frame rate).
@@ -108,7 +115,10 @@
 #include "log.h"
 #include "memory.h"
 #include "accvisuallogic.h"
+#include "anisologic.h"
+#include "picturelogic.h"
 #include "bloomlogic.h"
+#include "gfxmetrics.h"
 #include "perflogic.h"
 #include "patches.h"
 #include "projmath.h"
@@ -125,6 +135,14 @@
 #include "fixes/shaders/fullscreen_vs.h"
 #include "fixes/shaders/photo_ps.h"
 #include "fixes/shaders/sharpen_ps.h"
+#include "fixes/shaders/smaa_blend_ps.h"
+#include "fixes/shaders/smaa_blend_vs.h"
+#include "fixes/shaders/smaa_edge_ps.h"
+#include "fixes/shaders/smaa_edge_vs.h"
+#include "fixes/shaders/smaa_weight_ps.h"
+#include "fixes/shaders/smaa_weight_vs.h"
+#include "fixes/shaders/smaa/AreaTex.h"
+#include "fixes/shaders/smaa/SearchTex.h"
 
 namespace fixes::postfx {
 namespace {
@@ -150,6 +168,17 @@ std::atomic<bool> g_dot{false};
 std::atomic<float> g_dotSize{3.0f};         // radius in pixels at 1080p
 std::atomic<float> g_dotOpacity{1.0f};      // 0..1
 std::atomic<uint32_t> g_dotRuns{0};
+// Gameplay picture options (picturelogic.h): SMAA and brightness / contrast / saturation, before the HUD.
+std::atomic<bool> g_smaa{false};
+std::atomic<uint32_t> g_smaaRuns{0};
+std::atomic<bool> g_smaaFailed{false};
+std::atomic<float> g_adjB{1.0f}, g_adjC{1.0f}, g_adjS{1.0f};
+std::atomic<uint32_t> g_gradeRuns{0};
+std::atomic<int> g_aniso{0};  // [Graphics] Anisotropy as set (d3d9hook applies it)
+picturelogic::Adjust GameplayAdjust() {
+    constexpr auto r = std::memory_order_relaxed;
+    return {g_adjB.load(r), g_adjC.load(r), g_adjS.load(r)};
+}
 
 // Hook counters for GetTestState (render thread writes, any thread reads; a relaxed add per hook per frame).
 std::atomic<uint32_t> g_dofHits{0}, g_clutHits{0}, g_clutOn{0}, g_godRayHits{0}, g_godRayOn{0}, g_hazeHits{0},
@@ -348,6 +377,7 @@ public:
     SavedState& operator=(const SavedState&) = delete;
 
 private:
+    d3d9hook::OwnDrawScope own_;  // first: our SetTexture / SetSamplerState calls are not the game's (anisotropic filtering)
     IDirect3DDevice9* dev_;
     IDirect3DStateBlock9*& block_;
     IDirect3DSurface9* rt_ = nullptr;
@@ -1484,6 +1514,232 @@ void CenterDot(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFAC
     }
 }
 
+// ---- SMAA 1x ([PostFX] Antialiasing = SMAA; shaders/smaa.hlsl, the reference passes): render thread, before the HUD,
+// on the post chain's output (after the game's tonemap and its own post AA). Three passes: luma edges from a copy of the
+// picture into an edges target, blending weights (with the reference area / search textures) into a weights target,
+// then the copy blended with its neighbours by those weights back into the picture. All in gamma space (as the
+// picture is stored; the reference's luma edge detection wants gamma values).
+IDirect3DVertexShader9* g_smaaVS[3] = {};  // edges, weights, blend (not pool resources: survive Reset)
+IDirect3DPixelShader9* g_smaaPS[3] = {};
+IDirect3DTexture9* g_smaaArea = nullptr;    // managed pool: survives Reset
+IDirect3DTexture9* g_smaaSearch = nullptr;
+IDirect3DTexture9* g_smaaEdges = nullptr;   // default pool: released before Reset
+IDirect3DTexture9* g_smaaWeights = nullptr;
+UINT g_smaaW = 0, g_smaaH = 0;
+CopyTex g_smaaCopy;
+uint32_t g_lastSmaaPresent = ~0u;
+bool g_loggedSmaa = false;
+
+void ReleaseSmaaTargets() {
+    if (g_smaaEdges) g_smaaEdges->Release();
+    if (g_smaaWeights) g_smaaWeights->Release();
+    g_smaaEdges = g_smaaWeights = nullptr;
+    g_smaaW = g_smaaH = 0;
+    g_smaaCopy.Release();
+}
+
+// The area (A8L8: R in L, G in A, read as .ra) and search (L8) textures from the reference headers.
+bool MakeSmaaTexture(IDirect3DDevice9* dev, UINT w, UINT h, D3DFORMAT f, const unsigned char* bytes, UINT pitch,
+                     IDirect3DTexture9** out) {
+    if (FAILED(dev->CreateTexture(w, h, 1, 0, f, D3DPOOL_MANAGED, out, nullptr))) return false;
+    D3DLOCKED_RECT r;
+    if (FAILED((*out)->LockRect(0, &r, nullptr, 0))) {
+        (*out)->Release();
+        *out = nullptr;
+        return false;
+    }
+    for (UINT y = 0; y < h; ++y) std::memcpy(static_cast<uint8_t*>(r.pBits) + y * r.Pitch, bytes + y * pitch, pitch);
+    (*out)->UnlockRect(0);
+    return true;
+}
+
+bool SmaaSetup(IDirect3DDevice9* dev) {
+    if (g_smaaPS[2]) return true;
+    D3DCAPS9 caps{};
+    if (FAILED(dev->GetDeviceCaps(&caps)) || caps.PixelShaderVersion < D3DPS_VERSION(3, 0) ||
+        caps.VertexShaderVersion < D3DVS_VERSION(3, 0) || caps.MaxPixelShader30InstructionSlots < 512) {
+        logger::Write("PostFX: the GPU doesn't run shader model 3 shaders of this size, SMAA disabled");
+        return false;
+    }
+    const BYTE* vs[3] = {kSmaaEdgeVS, kSmaaWeightVS, kSmaaBlendVS};
+    const BYTE* ps[3] = {kSmaaEdgePS, kSmaaWeightPS, kSmaaBlendPS};
+    for (int i = 0; i < 3; ++i)
+        if ((!g_smaaVS[i] && FAILED(dev->CreateVertexShader(reinterpret_cast<const DWORD*>(vs[i]), &g_smaaVS[i]))) ||
+            (!g_smaaPS[i] && FAILED(dev->CreatePixelShader(reinterpret_cast<const DWORD*>(ps[i]), &g_smaaPS[i])))) {
+            logger::Write("PostFX: SMAA shaders could not be created, SMAA disabled");
+            return false;
+        }
+    if ((!g_smaaArea && !MakeSmaaTexture(dev, AREATEX_WIDTH, AREATEX_HEIGHT, D3DFMT_A8L8, areaTexBytes, AREATEX_PITCH, &g_smaaArea)) ||
+        (!g_smaaSearch && !MakeSmaaTexture(dev, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, D3DFMT_L8, searchTexBytes, SEARCHTEX_PITCH, &g_smaaSearch))) {
+        logger::Write("PostFX: SMAA lookup textures could not be created, SMAA disabled");
+        if (g_smaaPS[2]) g_smaaPS[2]->Release();
+        g_smaaPS[2] = nullptr;
+        return false;
+    }
+    return true;
+}
+
+// Self-test grab (RequestSmaaGrab): the picture before (the pass's own copy) and after the pass, middle crop.
+std::atomic<bool> g_smaaGrabWanted{false};
+std::mutex g_smaaGrabMx;
+SmaaGrab g_smaaGrab;
+bool g_smaaGrabReady = false;
+
+bool ReadCrop(IDirect3DDevice9* dev, IDirect3DSurface9* src, const D3DSURFACE_DESC& d, std::vector<uint8_t>& rgb, int& cw, int& ch) {
+    IDirect3DSurface9* sys = nullptr;
+    if (FAILED(dev->CreateOffscreenPlainSurface(d.Width, d.Height, d.Format, D3DPOOL_SYSTEMMEM, &sys, nullptr))) return false;
+    bool ok = false;
+    D3DLOCKED_RECT r;
+    if (SUCCEEDED(dev->GetRenderTargetData(src, sys)) && SUCCEEDED(sys->LockRect(&r, nullptr, D3DLOCK_READONLY))) {
+        int w = static_cast<int>(d.Width), h = static_cast<int>(d.Height), cs = std::min({512, w, h});
+        gfxmetrics::Image img = gfxmetrics::CropBgra(static_cast<const uint8_t*>(r.pBits), r.Pitch, w, h, (w - cs) / 2, (h - cs) / 2, cs, cs);
+        sys->UnlockRect();
+        rgb = std::move(img.rgb), cw = img.w, ch = img.h;
+        ok = true;
+    }
+    sys->Release();
+    return ok;
+}
+
+void SmaaGrabNow(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFACE_DESC& d) {
+    if (d.Format != D3DFMT_A8R8G8B8 && d.Format != D3DFMT_X8R8G8B8) return;
+    IDirect3DSurface9* copy = nullptr;
+    if (FAILED(g_smaaCopy.tex->GetSurfaceLevel(0, &copy))) return;
+    SmaaGrab g;
+    int w2 = 0, h2 = 0;
+    bool ok = ReadCrop(dev, copy, d, g.before, g.w, g.h) && ReadCrop(dev, target, d, g.after, w2, h2);
+    copy->Release();
+    if (!ok) return;
+    std::lock_guard lock(g_smaaGrabMx);
+    g_smaaGrab = std::move(g);
+    g_smaaGrabReady = true;
+}
+
+bool Smaa(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFACE_DESC& d) {
+    if (!SharpenableFormat(d.Format) || d.MultiSampleType != D3DMULTISAMPLE_NONE) return false;
+    if (!SmaaSetup(dev)) {
+        g_smaaFailed = true;
+        return false;
+    }
+    if (!g_smaaEdges || g_smaaW != d.Width || g_smaaH != d.Height) {
+        ReleaseSmaaTargets();
+        if (FAILED(CreateOwnTexture(dev, d.Width, d.Height, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, &g_smaaEdges)) ||
+            FAILED(CreateOwnTexture(dev, d.Width, d.Height, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, &g_smaaWeights))) {
+            ReleaseSmaaTargets();
+            logger::Info("PostFX: SMAA targets {}x{} could not be created", d.Width, d.Height);
+            return false;
+        }
+        g_smaaW = d.Width;
+        g_smaaH = d.Height;
+    }
+    if (!CopyOf(dev, target, d.Format, g_smaaCopy, d.Width, d.Height, D3DTEXF_NONE)) return false;
+    IDirect3DSurface9* edges = nullptr;
+    IDirect3DSurface9* weights = nullptr;
+    if (FAILED(g_smaaEdges->GetSurfaceLevel(0, &edges)) || FAILED(g_smaaWeights->GetSurfaceLevel(0, &weights))) {
+        if (edges) edges->Release();
+        return false;
+    }
+    float w = static_cast<float>(d.Width), h = static_cast<float>(d.Height);
+    float half[4] = {-1.0f / w, 1.0f / h, 0, 0};
+    float metrics[4] = {1.0f / w, 1.0f / h, w, h};
+    bool ok = false;
+    {
+        SavedState saved(dev, g_chainState);
+        if (saved.ok()) {
+            auto pass = [&](int i, IDirect3DSurface9* to, bool clear) {
+                CommonStates(dev, to);
+                dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+                if (clear) dev->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1.0f, 0);
+                dev->SetVertexShader(g_smaaVS[i]);
+                dev->SetPixelShader(g_smaaPS[i]);
+                dev->SetVertexShaderConstantF(0, half, 1);
+                dev->SetVertexShaderConstantF(1, metrics, 1);
+                dev->SetPixelShaderConstantF(1, metrics, 1);
+            };
+            InScene(dev, [&] {
+                // 1: edges (the picture's luma; discards where there is none, so the target is cleared first).
+                pass(0, edges, true);
+                dev->SetTexture(0, g_smaaCopy.tex);
+                LinearSampler(dev, 0);
+                DrawClipQuad(dev);
+                // 2: blending weights.
+                pass(1, weights, true);
+                dev->SetTexture(0, g_smaaEdges);
+                dev->SetTexture(1, g_smaaArea);
+                dev->SetTexture(2, g_smaaSearch);
+                LinearSampler(dev, 0);
+                LinearSampler(dev, 1);
+                PointSampler(dev, 2);
+                DrawClipQuad(dev);
+                // 3: the picture blended with its neighbours, back into the target (RGB only, as the game left alpha).
+                pass(2, target, false);
+                dev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+                dev->SetTexture(0, g_smaaCopy.tex);
+                dev->SetTexture(1, g_smaaWeights);
+                dev->SetTexture(2, nullptr);
+                LinearSampler(dev, 0);
+                LinearSampler(dev, 1);
+                DrawClipQuad(dev);
+            });
+            ok = true;
+        }
+    }
+    edges->Release();
+    weights->Release();
+    if (!ok) return false;
+    if (g_smaaGrabWanted.exchange(false)) SmaaGrabNow(dev, target, d);
+    g_smaaRuns.fetch_add(1, std::memory_order_relaxed);
+    if (!g_loggedSmaa) {
+        g_loggedSmaa = true;
+        logger::Info("PostFX: SMAA 1x on the 3D picture before the HUD ({}x{}, format {})", d.Width, d.Height, static_cast<int>(d.Format));
+    }
+    return true;
+}
+
+// ---- gameplay brightness / contrast / saturation (picturelogic.h): the photo grade with no look, before the HUD.
+CopyTex g_gradeCopy;  // render thread
+uint32_t g_lastGradePresent = ~0u;
+bool g_loggedGrade = false;
+
+bool GradeOn() { return picturelogic::Changes(GameplayAdjust()) && !g_photoActive.load(std::memory_order_relaxed); }
+
+bool Grade(IDirect3DDevice9* dev, IDirect3DSurface9* target, const D3DSURFACE_DESC& d) {
+    if (!SharpenableFormat(d.Format) || g_photoFailed) return false;
+    if (!MakePS(dev, kPhotoPS, g_photoPS)) {
+        g_photoFailed = true;
+        logger::Write("PostFX: photo filter shader could not be created, picture adjustments disabled");
+        return false;
+    }
+    if (!CopyOf(dev, target, d.Format, g_gradeCopy, d.Width, d.Height, D3DTEXF_NONE)) return false;
+    picturelogic::Adjust a = GameplayAdjust();
+    PhotoLook look;
+    look.active = true;
+    look.brightness = a.brightness;
+    look.contrast = a.contrast;
+    look.saturation = a.saturation;
+    float c[8][4];
+    PhotoConstants(look, static_cast<float>(d.Width), static_cast<float>(d.Height), c);
+    {
+        SavedState saved(dev, g_chainState);
+        if (!saved.ok()) return false;
+        CommonStates(dev, target);
+        dev->SetPixelShader(g_photoPS);
+        dev->SetTexture(0, g_gradeCopy.tex);
+        PointSampler(dev, 0);
+        dev->SetPixelShaderConstantF(0, &c[0][0], 8);
+        InScene(dev, [&] {
+            DrawQuad(dev, static_cast<float>(d.Width), static_cast<float>(d.Height), 0xFFFFFFFF, 0, 0, 1, 1);
+        });
+    }
+    g_gradeRuns.fetch_add(1, std::memory_order_relaxed);
+    if (!g_loggedGrade) {
+        g_loggedGrade = true;
+        logger::Info("PostFX: picture adjust before the HUD (brightness {:.2f}, contrast {:.2f}, saturation {:.2f})",
+                     a.brightness, a.contrast, a.saturation);
+    }
+    return true;
+}
+
 // The accessibility passes that run before the HUD (post chain, render thread), on the full-size target `rt`.
 bool AccessBeforeHudWanted() {
     return FlashOn() || (ColorFilterOn() && !g_cvdHud.load(std::memory_order_relaxed)) || DotOn();
@@ -1503,14 +1759,18 @@ void RunChain(void* renderer) {
     float s = g_sharpen.load(std::memory_order_relaxed);
     bool ao = g_ao.load(std::memory_order_relaxed) > 0.0f && !g_aoFailed;
     bool access = AccessBeforeHudWanted();
-    if ((s <= 0.0f || g_sharpenFailed) && !ao && !access) return;
+    bool smaa = g_smaa.load(std::memory_order_relaxed) && !g_smaaFailed.load(std::memory_order_relaxed);
+    bool grade = GradeOn();
+    if ((s <= 0.0f || g_sharpenFailed) && !ao && !access && !smaa && !grade) return;
     IDirect3DDevice9* dev = g_device.load();
     uint32_t presents = g_presents.load(std::memory_order_relaxed);
     if (!dev) return;
     bool sharpen = s > 0.0f && !g_sharpenFailed && presents != g_lastChainPresent;
     ao = ao && presents != g_lastAoPresent;
     access = access && presents != g_lastAccessPresent;
-    if (!sharpen && !ao && !access) return;
+    smaa = smaa && presents != g_lastSmaaPresent;
+    grade = grade && presents != g_lastGradePresent;
+    if (!sharpen && !ao && !access && !smaa && !grade) return;
 
     IDirect3DSurface9* rt = nullptr;
     IDirect3DSurface9* back = nullptr;
@@ -1524,9 +1784,19 @@ void RunChain(void* renderer) {
                 diag::perf::GpuScope gpu(dev, diag::perf::kGpuAo);
                 RunAo(dev, rt, rd, renderer, presents);  // first: sharpening works on the shaded picture
             }
+            if (smaa) {  // before sharpening: sharpen the smoothed edges, not the jaggies
+                diag::perf::GpuScope gpu(dev, diag::perf::kGpuSmaa);
+                Smaa(dev, rt, rd);
+                g_lastSmaaPresent = presents;
+            }
             if (sharpen) {
                 diag::perf::GpuScope gpu(dev, diag::perf::kGpuSharpen);
                 done = Sharpen(dev, rt, s, true);
+            }
+            if (grade) {
+                diag::perf::GpuScope gpu(dev, diag::perf::kGpuGrade);
+                Grade(dev, rt, rd);
+                g_lastGradePresent = presents;
             }
             if (access) {  // last: on the finished picture
                 AccessBeforeHud(dev, rt, rd);
@@ -1687,6 +1957,10 @@ void OnPresent(IDirect3DDevice9* dev) {
         look = g_photo;
     }
     if (look.active && look.grain >= 0.0f) grain = look.grain;
+    if (look.active) {  // the gameplay adjustments (not drawn in photo mode) under the photo look's own
+        picturelogic::Adjust a = picturelogic::Combine(GameplayAdjust(), {look.brightness, look.contrast, look.saturation});
+        look.brightness = a.brightness, look.contrast = a.contrast, look.saturation = a.saturation;
+    }
     bool grainHere = grain > 0.0f && !g_grainFailed;
     bool photoHere = look.active && LookChangesPicture(look) && !g_photoFailed;
     bool colorHere = ColorFilterOn() && g_cvdHud.load(std::memory_order_relaxed);
@@ -1718,6 +1992,8 @@ void OnBeforeReset() {
     g_chainState = nullptr;
     ReleaseCopy();
     ReleasePhotoCopy();
+    ReleaseSmaaTargets();
+    g_gradeCopy.Release();
     g_colorCopy.Release();
     g_colorHudCopy.Release();
     ReleaseFlash();
@@ -1757,6 +2033,12 @@ void LoadSettings() {
     g_dot = config::GetBool(kVision, L"CenterDot", false);
     g_dotSize = std::clamp(config::GetFloat(kVision, L"CenterDotSize", 3.0f), accvisual::kDotMin, accvisual::kDotMax);
     g_dotOpacity = std::clamp(config::GetFloat(kVision, L"CenterDotOpacity", 100.0f), 10.0f, 100.0f) / 100.0f;
+    g_smaa = picturelogic::ParseAa(config::GetString(kSection, L"Antialiasing").c_str()) == picturelogic::Aa::Smaa;
+    g_adjB = picturelogic::ClampAdjust(config::GetFloat(kSection, L"Brightness", 1.0f));
+    g_adjC = picturelogic::ClampAdjust(config::GetFloat(kSection, L"Contrast", 1.0f));
+    g_adjS = picturelogic::ClampAdjust(config::GetFloat(kSection, L"Saturation", 1.0f));
+    g_aniso = anisologic::Parse(config::GetString(L"Graphics", L"Anisotropy").c_str());
+    d3d9hook::SetAnisotropy(g_aniso.load());
 }
 
 bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {
@@ -1837,10 +2119,32 @@ TestState GetTestState() {
     t.flashRuns = g_flashRuns.load(r);
     t.centerDot = g_dot.load(r);
     t.dotRuns = g_dotRuns.load(r);
+    t.smaa = g_smaa.load(r);
+    t.smaaFailed = g_smaaFailed.load(r);
+    t.smaaRuns = g_smaaRuns.load(r);
+    t.brightness = g_adjB.load(r);
+    t.contrast = g_adjC.load(r);
+    t.saturation = g_adjS.load(r);
+    t.gradeRuns = g_gradeRuns.load(r);
+    t.anisotropy = g_aniso.load(r);
     return t;
 }
 
 void SetTestFocus(bool on) { g_testFocus = on; }
+
+void RequestSmaaGrab() {
+    {
+        std::lock_guard lock(g_smaaGrabMx);
+        g_smaaGrabReady = false;
+    }
+    g_smaaGrabWanted = true;
+}
+bool TakeSmaaGrab(SmaaGrab& out) {
+    std::lock_guard lock(g_smaaGrabMx);
+    if (!g_smaaGrabReady) return false;
+    out = g_smaaGrab;
+    return true;
+}
 
 
 const char* PhotoFilterName(int filter) { return kLooks[std::clamp(filter, 0, kPhotoFilterCount - 1)].name; }
