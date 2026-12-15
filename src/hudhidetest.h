@@ -9,8 +9,10 @@
 //           judge: FAIL "show all did not show ...")
 //   H       HideAll 1 (what the H key does): boss bar, potion slots, ammo pips, overheat meter and Splitter prompt must
 //           stay hidden in every sample, and the hide-UI flag must be held (hud::HiddenNow)
-//   rows    HideAll 0 with BossHealth, GearIcon and Potions = Hidden: the same clips hidden (the gear icon takes the
-//           pips, the overheat meter and the prompt along)
+//   rows    HideAll 0 with BossHealth, GearIcon, Potions, Gilt and Minimap = Hidden: the same clips hidden (the gear
+//           icon takes the pips, the overheat meter and the prompt along), and the gilt counter, the Boatman coin
+//           counter beside it (the Gilt row hides both) and the minimap. Those three are judged when the shown phase
+//           had them visible; gilt and minimap must be (FAIL otherwise), the Boatman counter only exists with coins.
 // Samples every 0.25 s from 1 s into each 4 s phase (hud::RequestMeasure / Measured: the clips' _visible as the HUD
 // update left them, after DS2Fix's hide passes). Afterwards the overrides are dropped, show-all is switched off and the
 // HUD reloads its settings. "HudHideTest: SHOT hudhide_<phase>" per phase, "HudHideTest: RESULT PASS|FAIL|SKIP".

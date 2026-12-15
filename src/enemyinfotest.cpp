@@ -31,6 +31,7 @@ double g_start = 0, g_phaseAt = 0, g_nextSample = 0, g_firstShown = 0;
 timing::Sustain g_steady;
 uint64_t g_lastFrame = 0;
 bool g_finished = false, g_fail = false, g_seenTopBar = false, g_lineShot = false;
+bool g_afterBoss = false, g_bossSeen = false;  // boss=1: start only once a boss is registered and alive
 std::string g_failures;
 int g_samples = 0, g_judged = 0, g_shownSamples = 0;
 
@@ -137,8 +138,20 @@ void OnTick() {
     if (g_start == 0) g_start = now;
     if (g_step == Step::WaitGameplay) {
         bool ready = fixes::gamestate::InGameplay() && !fixes::framelimiter::Loading() && fixes::hud::ActiveGearRoot();
+        if (g_afterBoss) {  // the regression launch: the Samael fight its scene step starts, minutes after the launch
+            ei::Status s;
+            bool boss = ei::Last(s) && s.bossRegistered && s.bossAlive;
+            if (boss && !g_bossSeen) {
+                g_bossSeen = true;
+                logger::Info("EnemyInfoTest: boss registered ('{}'): starting after {:.0f} s of gameplay", s.name,
+                             2.0 + g_delay);
+            }
+            ready = ready && boss;
+        }
         if (!g_steady.Update(ready, now, 30, 2.0 + g_delay)) {
-            if (now - g_start > g_timeout) Finish("SKIP", "no gameplay with the HUD up in time");
+            if (now - g_start > g_timeout)
+                Finish("SKIP", g_afterBoss && !g_bossSeen ? "no boss registered in time (boss=1)"
+                                                          : "no gameplay with the HUD up in time");
             return;
         }
         config::SetOverride(L"HUD", L"HideAll", L"0");
@@ -199,7 +212,9 @@ void Install(const std::wstring& gameDir) {
     g_delay = Option(buf, "delay=", 0, 600, 0);
     g_wait = Option(buf, "wait=", 10, 3600, 600);
     g_timeout = Option(buf, "timeout=", 30, 3600, 600);
+    g_afterBoss = Option(buf, "boss=", 0, 1, 0) > 0;
     fixes::framelimiter::AddTickListener(&OnTick);
-    logger::Info("EnemyInfoTest: probe on: delay {:.0f} s, wait {:.0f} s, timeout {:.0f} s", g_delay, g_wait, g_timeout);
+    logger::Info("EnemyInfoTest: probe on: delay {:.0f} s, wait {:.0f} s, timeout {:.0f} s{}", g_delay, g_wait, g_timeout,
+                 g_afterBoss ? ", starts once a boss is registered (boss=1)" : "");
 }
 }  // namespace enemyinfotest

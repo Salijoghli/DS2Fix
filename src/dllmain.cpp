@@ -51,6 +51,9 @@
 #include "gnomadtest.h"
 #include "ngplustest.h"
 #include "chestbandstest.h"
+#include "bindsavetest.h"
+#include "dialogexittest.h"
+#include "padbindstest.h"
 #include "cutweaponstest.h"
 #include "scriptfixtest.h"
 #include "cutscenetest.h"
@@ -295,6 +298,9 @@ static DWORD WINAPI InitHooks(LPVOID) {
     gnomadtest::Install(g_dir);  // GnoMAD lost-scythe check; nothing without the flag file
     ngplustest::Install(g_dir);  // NG+ again check (end-game pop-up on an NG+ save); nothing without the flag file
     chestbandstest::Install(g_dir);  // chest loot bands check (tables in memory); nothing without the flag file
+    padbindstest::Install(g_dir);  // lock-on toggle / gear buttons / remapping on the virtual pad; nothing without the flag file
+    bindsavetest::Install(g_dir);  // key bindings saved after a change; nothing without the flag file
+    dialogexittest::Install(g_dir);  // right click leaves a conversation; nothing without the flag file
     cutweaponstest::Install(g_dir);  // cut weapons check (chest rolls, item panels, equip); nothing without the flag file
     scriptfixtest::Install(g_dir);  // gear swap / stuck scene / hidden menu checks; nothing without the flag files
     invtest::Install(g_dir);    // inventory size test; nothing without the flag file

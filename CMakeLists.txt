@@ -210,6 +210,9 @@ add_library(DS2Fix SHARED
     src/gnomadtest.cpp
     src/ngplustest.cpp
     src/chestbandstest.cpp
+    src/padbindstest.cpp
+    src/bindsavetest.cpp
+    src/dialogexittest.cpp
     src/cutweaponstest.cpp
     src/scriptfixtest.cpp
     src/invtest.cpp
@@ -345,6 +348,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_cutsceneskip.cpp
         tests/test_randomizer.cpp
         tests/test_keycombos.cpp
+        tests/test_radialmenu.cpp
         tests/test_testinput.cpp
         tests/test_smoothmove.cpp
         tests/test_sacrifice.cpp

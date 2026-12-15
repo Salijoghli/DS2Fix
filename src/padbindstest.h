@@ -1,0 +1,29 @@
+#pragma once
+// Probe for the controller items of the regression suite (docs/regression.md): the lock-on toggle ([Controls]
+// LockOnToggle, fixes/accessinput.cpp), DS2Fix's gear stepping buttons ([Gear] ControllerNext / ControllerPrev,
+// fixes/gearscroll.cpp) moved through the Controller tab's path (padbinds::Assign) and controller remapping ([Controller],
+// fixes/padbinds.cpp: an action put on another button in the game's own pad map). Driven by the virtual pad
+// (input::SetFakePad): needs DS2Fix_padtest at launch (the game looks for pads only at startup).
+// Inactive unless the flag file DS2Fix_padbindstest is in the game folder at launch: then it deletes the flag file and,
+// "delay=<s>" (wall time from the first gameplay frame, default 3; then in gameplay), runs:
+//   wake     a right stick nudge: the game must take the pad (input::PadUsedLast), else SKIP (no virtual pad)
+//   lockon   baseline (toggle off): LT held 1.2 s puts the gameplay camera in its focus (lock-on) state, letting go ends
+//            it within 1 s (if LT gives no focus here at all: lockon SKIP). Toggle on (in-memory override): a tap of LT
+//            must keep the focus camera 1 s after the release; a second tap must end it within 1 s
+//   gear     baseline: D-pad right steps the gear (active radial slot / Soul Splitter selection changes; if not: gear
+//            SKIP, fewer than two gear). The "DS2Fix: next gear" row put on D-pad down with padbinds::Assign (what the
+//            Controller tab does): gearscroll's next button must be D-pad down, and D-pad down must step the gear
+//   remap    baseline: A makes Death jump (his height rises 40+ units within 0.8 s; if not: remap SKIP). Remapping on
+//            (in-memory override) and Jump put on Y with padbinds::Assign: the game's pad map must hold Y in the jump
+//            slot (padbinds::SlotNow) and Power attack on A (the swap); Y must make Death jump
+//   Afterwards [Controller] and [Gear] get their values from before back (DS2Fix.ini as it was), the overrides are
+//   dropped and the game's pad map must hold the jump slot's button from before again.
+// Each check logs "PadBindsTest: <part>: ... ok|FAILED"; "PadBindsTest: RESULT PASS|FAIL|SKIP ..." (SKIP only when no
+// part could run). Options (flag file, any order): "delay=<0-600>", "timeout=<30-3600>" (default 900, from the launch).
+// Keyboard checks don't belong in the same stretch (the pad is the game's active device afterwards).
+#include <string>
+
+namespace padbindstest {
+// After padbinds, gearscroll and accessinput. Zero cost without the flag file.
+void Install(const std::wstring& gameDir);
+}  // namespace padbindstest

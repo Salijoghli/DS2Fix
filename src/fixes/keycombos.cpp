@@ -86,6 +86,7 @@ constexpr double kRefreshSeconds = 2.0;        // re-read which keys are bound t
 constexpr const wchar_t* kSection = L"KeyCombos";
 
 enum Mod : uint8_t { kNone, kShift, kCtrl, kAlt };
+static_assert(kShift == 1 && kCtrl == 2 && kAlt == 3, "keycombologic::SplitComboText's modifier numbers");
 const char* const kModNames[] = {"", "Shift", "Ctrl", "Alt"};
 
 struct Combo {
@@ -290,29 +291,24 @@ void Load() {
     std::string list;
     std::wstring backup = BackupPath();
     for (int i = 0; i < kSpares; ++i) {
-        std::wstring s = config::GetString(kSection, SpareName(i).c_str());
-        if (s.empty() && !backup.empty()) {
+        std::wstring copy;
+        if (!backup.empty()) {
             wchar_t buf[64] = L"";
             GetPrivateProfileStringW(kSection, SpareName(i).c_str(), L"", buf, 64, backup.c_str());
-            s = buf;
-            if (!s.empty()) {
-                config::SetString(kSection, SpareName(i).c_str(), s);
-                ++restored;
-            }
+            copy = buf;
+        }
+        keycombologic::Pick pick = keycombologic::PickCombo(config::GetString(kSection, SpareName(i).c_str()), copy);
+        std::wstring s = pick.value;
+        if (pick.restored) {
+            config::SetString(kSection, SpareName(i).c_str(), s);
+            ++restored;
         }
         if (s.empty()) continue;
-        size_t plus = s.find(L'+', 1);
         Combo c;
-        if (plus != std::wstring::npos) {
-            auto trim = [](std::wstring t) {
-                while (!t.empty() && iswspace(t.back())) t.pop_back();
-                while (!t.empty() && iswspace(t.front())) t.erase(t.begin());
-                return t;
-            };
-            std::wstring mod = trim(s.substr(0, plus)), key = trim(s.substr(plus + 1));
-            if (_wcsicmp(mod.c_str(), L"Shift") == 0) c.mod = kShift;
-            else if (_wcsicmp(mod.c_str(), L"Ctrl") == 0 || _wcsicmp(mod.c_str(), L"Control") == 0) c.mod = kCtrl;
-            else if (_wcsicmp(mod.c_str(), L"Alt") == 0) c.mod = kAlt;
+        int mod = 0;
+        std::wstring key;
+        if (keycombologic::SplitComboText(s, mod, key)) {
+            c.mod = static_cast<uint8_t>(mod);  // keycombologic's 1 / 2 / 3 = kShift / kCtrl / kAlt
             if (auto vk = config::ParseKey(key)) c.vk = static_cast<uint8_t>(*vk);
         }
         if (c.mod == kNone || c.vk == 0) {
@@ -324,11 +320,10 @@ void Load() {
         list += (n++ ? ", " : "") + Narrow(SpareName(i)) + " = " + ComboText(c);
         // Combos recorded before the copy existed: write them into it now, not only at the next recording.
         if (!backup.empty()) {
-            wchar_t have[64] = L"";
-            GetPrivateProfileStringW(kSection, SpareName(i).c_str(), L"", have, 64, backup.c_str());
             std::string t = ComboText(c);
             std::wstring w(t.begin(), t.end());
-            if (w != have) WritePrivateProfileStringW(kSection, SpareName(i).c_str(), w.c_str(), backup.c_str());
+            if (keycombologic::CopyNeedsWrite(w, copy))
+                WritePrivateProfileStringW(kSection, SpareName(i).c_str(), w.c_str(), backup.c_str());
         }
     }
     logger::Info("KeyCombos: {} combos from DS2Fix.ini{}{}", n, n ? ": " : "", list);

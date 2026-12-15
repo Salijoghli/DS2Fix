@@ -26,6 +26,10 @@ int CommandsOn(int device, int key, int context, int* out, int max);
 // SetBinding; device 1 keyboard with a VK code, 2 mouse with the map's code, e.g. 0x16 middle). Not saved to
 // controls.dcon by DS2Fix. False if the input map isn't readable.
 bool TestSetBinding(int command, int context, int device, int key);
+// Test probes only: save the bindings (controls.dcon) on the next game tick, the way DS2Fix does after a remap or a
+// reset on the Key Bindings screen (the same flag their answers set). Saves: how many times DS2Fix saved them. Any thread.
+void TestRequestSave();
+unsigned Saves();
 // Bit n set: the command has its own entry for input context n.
 unsigned BoundContexts(int command);
 }

@@ -34,6 +34,17 @@ constexpr Judge kHidden[] = {{kBoss, "boss health bar"},
                              {hud::kPromptRect, "Soul Splitter prompt"}};
 // Clips that show-all must put on screen in the shown phase (else nothing is proven).
 constexpr Judge kShown[] = {{kBoss, "boss health bar"}, {hud::kAmmoRect, "ammo pips"}};
+// The rows phase also sets Gilt and Minimap = Hidden: the gilt counter, the gem / Boatman coin counter beside it (the
+// same row hides both; HudSouls controls) and the minimap must be hidden then. Each is judged only when the shown phase
+// measured it visible (the Boatman counter exists only once the save has coins; gilt and minimap must be there).
+struct RowJudge {
+    int rect;
+    const char* name;
+    bool required;  // the shown phase must have it visible, else FAIL (nothing to judge)
+};
+constexpr RowJudge kRowHidden[] = {{hud::kGiltRect, "gilt counter", true},
+                                   {hud::kBoatmanRect, "Boatman coin counter", false},
+                                   {hud::kMinimapRect, "minimap", true}};
 
 struct Phase {
     const char* name;
@@ -42,7 +53,7 @@ struct Phase {
 };
 constexpr Phase kPhases[] = {{"shown", false, false, false}, {"H", true, false, true}, {"rows", false, true, true}};
 constexpr int kPhaseCount = static_cast<int>(std::size(kPhases));
-constexpr const wchar_t* kRowKeys[] = {L"BossHealth", L"GearIcon", L"Potions"};
+constexpr const wchar_t* kRowKeys[] = {L"BossHealth", L"GearIcon", L"Potions", L"Gilt", L"Minimap"};
 
 enum class Step { WaitGameplay, Run, Done };
 Step g_step = Step::WaitGameplay;
@@ -56,6 +67,8 @@ int g_samples[kPhaseCount] = {};
 int g_seen[kPhaseCount][hud::kMeasuredRects] = {};     // samples where the clip was measured
 int g_visible[kPhaseCount][hud::kMeasuredRects] = {};  // ... and visible
 int g_flagOff[kPhaseCount] = {};                       // H phase: samples without the hide-UI flag
+bool g_rowJudged[std::size(kRowHidden)] = {};          // kRowHidden: visible in the shown phase, judged in rows
+int g_rowsHidden = 0;
 
 void Fail(const std::string& why) {
     g_fail = true;
@@ -66,8 +79,8 @@ void SetPhase(const Phase& p) {
     config::SetOverride(L"HUD", L"HideAll", p.hideAll ? L"1" : L"0");
     for (auto k : kRowKeys) config::SetOverride(L"HUD", k, p.rows ? L"Hidden" : L"Auto");
     hud::Reload();
-    logger::Info("HudHideTest: phase {} (HideAll {}, BossHealth / GearIcon / Potions {})", p.name, p.hideAll ? 1 : 0,
-                 p.rows ? "Hidden" : "Auto");
+    logger::Info("HudHideTest: phase {} (HideAll {}, BossHealth / GearIcon / Potions / Gilt / Minimap {})", p.name,
+                 p.hideAll ? 1 : 0, p.rows ? "Hidden" : "Auto");
 }
 
 void Restore() {
@@ -95,6 +108,16 @@ void EndPhase() {
         return;
     }
     if (!p.expectHidden) {
+        for (auto& j : kRowHidden) {
+            bool shown = g_seen[g_phase][j.rect] && g_visible[g_phase][j.rect] == g_seen[g_phase][j.rect];
+            g_rowJudged[&j - kRowHidden] = shown;
+            if (!shown && j.required)
+                Fail(std::format("shown: the {} was not visible ({}/{} samples): its row can't be judged", j.name,
+                                 g_visible[g_phase][j.rect], g_seen[g_phase][j.rect]));
+            else if (!shown)
+                logger::Info("HudHideTest: the {} is not on screen here ({}/{} samples): its row is not judged", j.name,
+                             g_visible[g_phase][j.rect], g_seen[g_phase][j.rect]);
+        }
         for (auto& j : kShown)
             if (!g_seen[g_phase][j.rect] || g_visible[g_phase][j.rect] < g_seen[g_phase][j.rect])
                 Fail(std::format("shown: show all did not show the {} ({}/{} samples): nothing to judge", j.name,
@@ -105,6 +128,15 @@ void EndPhase() {
         if (g_visible[g_phase][j.rect])
             Fail(std::format("{}: the {} came back ({} of {} samples visible)", p.name, j.name, g_visible[g_phase][j.rect],
                              g_seen[g_phase][j.rect]));
+    if (p.rows)
+        for (auto& j : kRowHidden) {
+            if (!g_rowJudged[&j - kRowHidden]) continue;
+            if (!g_seen[g_phase][j.rect]) Fail(std::format("rows: the {} was not measured", j.name));
+            else if (g_visible[g_phase][j.rect])
+                Fail(std::format("rows: the {} stayed visible with its row Hidden ({} of {} samples)", j.name,
+                                 g_visible[g_phase][j.rect], g_seen[g_phase][j.rect]));
+            else ++g_rowsHidden;
+        }
     if (g_flagOff[g_phase]) Fail(std::format("{}: hide-UI flag off in {} samples", p.name, g_flagOff[g_phase]));
 }
 
@@ -167,8 +199,11 @@ void OnTick() {
     }
     if (g_fail) Finish("FAIL", g_failures);
     else
-        Finish("PASS", "with every part forced on screen, H and the Hidden rows kept the boss bar, potion slots, ammo pips, "
-                       "overheat meter and Soul Splitter prompt hidden");
+        Finish("PASS", std::format("with every part forced on screen, H and the Hidden rows kept the boss bar, potion slots, "
+                                   "ammo pips, overheat meter and Soul Splitter prompt hidden; the Gilt / Minimap rows hid "
+                                   "{} of {} ({}{}{})", g_rowsHidden, std::size(kRowHidden),
+                                   g_rowJudged[0] ? "gilt" : "", g_rowJudged[1] ? ", Boatman coins" : "",
+                                   g_rowJudged[2] ? ", minimap" : ""));
 }
 
 double Option(const char* buf, const char* key, double lo, double hi, double def) {
