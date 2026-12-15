@@ -40,9 +40,9 @@
 // elsewhere than at the end of the window (the finished layout) is a frame in a wrong layout. One "HudStartTest:
 // episode" line each (frames held, first frame shown, frames wrong); "HudStartTest: RESULT PASS|FAIL|SKIP"
 // "startcheck=<s>" seconds after the first world entry (default 420), FAIL if any judged episode had a wrong frame.
-// Judged: world entries, loads / travels (a loading screen since the last episode) and resolution changes. A window
-// that starts when a menu opens or closes (the pause menu draws the hudcanvas movie once at another size: same screen,
-// no load) is logged as "HudStartTest: INFO (not judged) episode ..." with the same per-frame numbers. HUD corner
+// Judged: world entries, loads / travels (a loading screen since the last episode), resolution changes and windows that
+// start when a menu opens or closes ("menu window": the pause menu draws the hudcanvas movie once at another size, same
+// screen, no load; judged since the gear icon's after-menu 2 px move was fixed, 2026-12-14). HUD corner
 // changes start no episode (the presets' own phase cycles them); test_hudstart covers their pending preset.
 // Flag file content (optional, space or line separated): "delay=<0-600>", "hold=<1-30>", "timeout=<30-3600>",
 // "showall=<0|1>", "shot=<1-30>", "startcheck=<10-3600>".

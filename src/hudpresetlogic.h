@@ -137,6 +137,20 @@ inline Rect Union(const Rect& a, const Rect& b) {
     return {std::min(a.l, b.l), std::min(a.t, b.t), std::max(a.r, b.r), std::max(a.b, b.b)};
 }
 
+// The gear icon movie's content (HudActiveGear: _root = activeDisplay {iconSecondary, iconGear} + ruinControl), the
+// anchor the HUD layout scales the gear box about. getBounds of _root is not steady: clips drawn at alpha 0 still
+// count, and some take other poses for a few seconds after a menu closes (measured in game 2026-12-14: the hidden
+// secondary icon reaching out to 76.8,92.9, and after other pause menus the content at 84.7,0 instead of 91,4), which
+// moved the gear box 2 px (y 57 -> 55 at 1440p). The icon art itself (iconGear.iconMC.iconMCSub, 143,48..207,112 in
+// every pose) never moves, so the content is that art with the margins the gear icon and the Ruin bar have around it
+// at rest (91,4..318.4,276.3: iconGear 91,4..318.4,143 + ruinControl 108.8,119.8..257.2,276.3). `whole` (the old
+// measure) only when the art can't be measured.
+constexpr double kGearArtL = 52, kGearArtT = 44, kGearArtR = 111.4, kGearArtB = 164.3;
+inline Rect GearContent(const Rect& whole, bool artMeasured, const Rect& art) {
+    if (!artMeasured) return whole;
+    return {art.l - kGearArtL, art.t - kGearArtT, art.r + kGearArtR, art.b + kGearArtB};
+}
+
 inline bool Inside(const Rect& r, double w, double h, double tolerance = 0) {
     return r.l >= -tolerance && r.t >= -tolerance && r.r <= w + tolerance && r.b <= h + tolerance;
 }

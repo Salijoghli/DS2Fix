@@ -844,3 +844,16 @@ TEST_CASE("HUD corner: the pips' allowed overlap with the gear icon on its other
     CHECK(hp::FollowerRef(pips, 2233, false).l == pips.l);
     CHECK(hp::FollowerRef(pips, 0, true).l == pips.l);
 }
+
+TEST_CASE("the gear icon's content comes from its art, not from its movie's changing bounds (GearContent)") {
+    // Measured in game (2026-12-14, HudActiveGear stage units): the icon art is the same in every pose, the movie's
+    // whole bounds are not (rest, after one pause menu, after another).
+    const hp::Rect art{143, 48, 207, 112};
+    const hp::Rect rest = hp::GearContent({91, 4, 300, 280}, true, art);
+    CHECK(hp::Near(rest, hp::GearContent({76.8, 4, 300, 280}, true, art), 0.01));
+    CHECK(hp::Near(rest, hp::GearContent({84.7, 0, 300, 276.3}, true, art), 0.01));
+    // At rest: the gear icon (91,4..318.4,143) and the Ruin bar (..276.3) around the art.
+    CHECK(hp::Near(rest, {91, 4, 318.4, 276.3}, 0.01));
+    // Art not measured: the whole movie as before.
+    CHECK(hp::Near(hp::GearContent({76.8, 4, 300, 280}, false, art), {76.8, 4, 300, 280}, 0.01));
+}

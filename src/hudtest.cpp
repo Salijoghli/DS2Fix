@@ -629,13 +629,13 @@ void Judge() {
             if (firstWrong.empty()) firstWrong = std::format("frame +{}: {}", i, why);
         }
     }
-    // What started it: judged are world entries, loads / travels and resolution changes; a window that starts when a
-    // menu closes or opens (the pause menu: the hudcanvas movie drawn once at another size, no load, same screen) is
-    // logged as INFO only.
+    // What started it: world entries, loads / travels, resolution changes and menu windows (a menu closing or opening,
+    // e.g. the pause menu: the hudcanvas movie drawn once at another size, no load, same screen). All are judged; menu
+    // windows were INFO only until the gear icon's 2 px after-menu move was fixed (hudpresets::GearContent).
     bool entry = g_epWhy.find("world entry") != std::string::npos;
     bool resized = g_judgedW && (g_epW != g_judgedW || g_epH != g_judgedH);
     if (!entry) g_epWhy = resized ? "resolution change" : g_sawLoad ? "load or travel" : "menu window";
-    bool scored = entry || resized || g_sawLoad || !g_judgedW;
+    bool scored = true;
     g_judgedW = g_epW;
     g_judgedH = g_epH;
     g_sawLoad = false;

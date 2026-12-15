@@ -5436,3 +5436,15 @@ Still unknown, and how to find out (one combined test session, all objective -> 
    level-up (dev toolkit: give a possessed weapon one level short of the cap and feed it).
 7. Steam OSK: Big Picture / Steam Deck only; check ShowGamepadTextInput's return value and the 714 callback in Big Picture.
 8. Japanese font coverage (font_ja): dump it if the game runs in Japanese; else restrict to the table above.
+
+## The gear icon's measured content
+
+The HUD layout scales the gear icon movie about an anchor from its measured content. getBounds of its `_root` is not
+steady: clips drawn at alpha 0 still count, and some take other poses for a few seconds after a menu closes (measured
+2026-12-14: the hidden `activeDisplay.iconSecondary` reaching out to 76.8,92.9 instead of 115,126; after other pause
+menus the whole content at 84.7,0 instead of 91,4), which moved the gear box 2 px after some pause menus (y 57 -> 55
+at 1440p, HudStartTest). The icon art (`activeDisplay.iconGear.iconMC.iconMCSub`, 143,48..207,112 in every pose) never
+moves, so the content is now that art with the margins the gear icon and the Ruin bar have around it at rest
+(`hudpresets::GearContent`, unit tested with the measured values): 91,4..300,276.3 after the cut to the stage, instead
+of the old 91,4..300,280 at rest (the bottom edge only: a gear icon scaled to s in a bottom corner moves by
+(1 - s) x 3.7 HUD units; at 100 % nothing moves).
