@@ -5437,6 +5437,18 @@ Still unknown, and how to find out (one combined test session, all objective -> 
 7. Steam OSK: Big Picture / Steam Deck only; check ShowGamepadTextInput's return value and the 714 callback in Big Picture.
 8. Japanese font coverage (font_ja): dump it if the game runs in Japanese; else restrict to the table above.
 
+## Live resolution changes in a borderless window
+
+The game applies a new Video Resolution with a device Reset whose back buffer is its window's client size, then sizes
+the window. Borderless keeps the window at the monitor size, so before 2026-12-14 a live change to a smaller size
+(2560x1080 on a 2560x1440 monitor) reset to a monitor-sized back buffer again: the game drew its 2560x1080 picture
+into the top of it and the rows below were never drawn (stale frames, the minimap's mask target: the "garbage" of the
+minimap regression shots; log `Resolution: asked the game for 2560x1080 5 s ago, the back buffer is still
+2560x1440`). Frame by frame captures of the switch (2026-12-14) showed no single bad frame: the switch frame was
+already the new picture, the garbage band stayed for as long as the size did. Now `resolution::LiveTarget` holds the
+size handed to the game until its Reset, and borderless gives that Reset this back buffer size (log `Borderless: live
+resolution change: back buffer WxH instead of ...`), which is then shown with black bars as at a start at that size.
+
 ## The gear icon's measured content
 
 The HUD layout scales the gear icon movie about an anchor from its measured content. getBounds of its `_root` is not

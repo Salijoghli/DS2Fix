@@ -32,4 +32,9 @@ struct LiveInfo {
     int keepW = 0, keepH = 0;    // the size the options file keeps while a test size is in effect (0 = none)
 };
 LiveInfo GetLiveInfo();
+// The size a live change handed to the game and whose device reset hasn't come yet (false when none). Borderless gives
+// that reset this back buffer size: the game resets with its window's client size, which borderless keeps at the
+// monitor's, so a smaller size kept a monitor-sized back buffer with the picture in its top-left corner and the rest
+// of it never drawn (garbage at the bottom). Any thread.
+bool LiveTarget(int& w, int& h);
 }  // namespace fixes::resolution
