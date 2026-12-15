@@ -35,11 +35,14 @@
 #include <format>
 #include <iterator>
 #include <string>
+#include <vector>
 
 #include "fixes/devtools.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gun.h"
+#include "fixes/itemhelp.h"
+#include "fixes/menutext.h"
 #include "fixes/savebackup.h"
 #include "fixes/shop.h"
 #include "config.h"
@@ -50,6 +53,7 @@
 #include "patches.h"
 #include "probelogic.h"
 #include "scriptvm.h"
+#include "shopnamelogic.h"
 #include "timing.h"
 
 namespace shoptest {
@@ -103,7 +107,7 @@ constexpr Spot kSpots[] = {
 constexpr double kReach = 700, kTalkEvery = 3;
 constexpr int kMaxTalks = 6, kMaxNav = 10;
 
-enum class Step { WaitShop, Open, Keys, CloseShop, FindFixed, BuyFixed, CheckFixed, FindRolled, BuyRolled, CheckRolled, CloseRolled, Done };
+enum class Step { WaitShop, Open, Keys, Names, CloseShop, FindFixed, BuyFixed, CheckFixed, FindRolled, BuyRolled, CheckRolled, CloseRolled, Done };
 Step g_step = Step::WaitShop;
 double g_start = -1, g_stepAt = 0, g_talkAt = -100, g_closeStart = 0;
 bool g_inWorld = false, g_funded = false, g_wantShop = false, g_inOptions = false, g_asked = false;
@@ -609,6 +613,176 @@ bool KeysStep(double now, double inStep) {
     return g_keyCheck >= std::size(kKeyChecks);
 }
 
+// ---- names=1: the item names in the merchant fields (fixes/itemhelp.cpp's name fit, Accessibility > Text) -------
+// Two passes over the shop's lists, each through the shop keys and the arrows: tags on ([ItemPanel] RarityName and
+// LevelMarker on: the longest names) and tags off (the game's names and sizes), set in memory (config overrides,
+// menutext::Reload; dropped again at the end). A pass: E (Sell; the list is built again with the setting), per
+// category kNameDowns Down presses then D, Q (Buy), kNameDowns Down presses. Every tick the merchant movie's name
+// fields as read back after the fit (itemhelp::ShopNameFits: text, textWidth, _width, the first character's size) are
+// kept per field and text (the last values win: after the fit). Checks: on, every name within its field's room
+// (textWidth <= room + 0.5) and the game's size measured as the SWF's (rows 22, header 20); off, every name at the
+// SWF's size. Logged too: shopnamelogic::TextWidth against the game's textWidth (the font table's error).
+constexpr int kNameDowns = 8, kMaxNameCategories = 6;
+bool g_names = false;
+struct NameSeen {
+    bool row;
+    std::string text;
+    double textWidth, room, base, size;
+};
+std::vector<NameSeen> g_nameSeen;
+int g_namePass = 0;           // 0 tags on, 1 tags off, 2 done
+std::vector<WORD> g_namePlan;  // keys still to press in this pass
+bool g_nameStarted = false, g_nameCatsPlanned = false;
+std::string g_namesSummary;
+// Pass 1 ends with names longer than the save's items may have, put into the first row and the header
+// (itemhelp::SetShopTestName): each must come out at the size shopnamelogic::ShownSize gives and within the room.
+const char* const kLongNames[] = {
+    "Scepter of the Deposed King (Legendary, level too high)",       // row 20, header 20
+    "Juggernaut Pauldron of Health (Uncommon, level too high)",      // row 19, header 20
+    "WWWWWWWWWWWWWWWW (Possessed, level too high)",                  // row 17, header 20
+};
+size_t g_longIdx = 0;
+bool g_longSet = false;
+int g_longChecks = 0;
+
+// One long name: set it, then (after its draw and fit) check both fields. True when every name was checked.
+bool LongNamesStep(double now, double inStep) {
+    namespace sn = shopnamelogic;
+    if (g_longIdx >= std::size(kLongNames)) return true;
+    std::string name = kLongNames[g_longIdx];
+    if (!g_longSet) {
+        fixes::itemhelp::SetShopTestName(name);
+        g_longSet = true;
+        g_stepAt = now;
+        return false;
+    }
+    if (inStep < 0.5) return false;
+    for (const sn::Field* f : {&sn::kRow, &sn::kHeader}) {
+        bool row = f == &sn::kRow;
+        const fixes::itemhelp::NameFitReadback* got = nullptr;
+        auto fits = fixes::itemhelp::ShopNameFits();
+        for (const auto& r : fits)
+            if (r.text == name && (r.field.find("m_Renderer") != std::string::npos) == row) got = &r;
+        double want = sn::ShownSize(name, *f);
+        std::string line =
+            got ? std::format("long name in the {}: \"{}\": textWidth {:.1f} of room {:.1f}, size {:.0f} (want {:.0f})",
+                              f->name, name, got->textWidth, got->room, got->size, want)
+                : std::format("long name in the {}: \"{}\" not read back", f->name, name);
+        ++g_longChecks;
+        if (got && got->textWidth <= got->room + 0.5 && std::fabs(got->size - want) < 0.5) Note(line);
+        else Fail(line);
+    }
+    ++g_longIdx;
+    g_longSet = false;
+    g_stepAt = now;
+    return g_longIdx >= std::size(kLongNames);
+}
+
+void SetTags(bool on) {
+    const wchar_t* v = on ? L"true" : L"false";
+    config::SetOverride(L"ItemPanel", L"RarityName", v);
+    config::SetOverride(L"ItemPanel", L"LevelMarker", v);
+    fixes::menutext::Reload();
+}
+
+void SampleNames() {
+    for (const auto& r : fixes::itemhelp::ShopNameFits()) {
+        bool row = r.field.find("m_Renderer") != std::string::npos;
+        NameSeen n{row, r.text, r.textWidth, r.room, r.base, r.size};
+        auto it = std::find_if(g_nameSeen.begin(), g_nameSeen.end(),
+                               [&](const NameSeen& x) { return x.row == row && x.text == r.text; });
+        if (it == g_nameSeen.end()) g_nameSeen.push_back(n);
+        else *it = n;
+    }
+}
+
+void NamesPassResult(bool on) {
+    namespace sn = shopnamelogic;
+    int shrunk = 0, over = 0, wrongSize = 0, lines = 0;
+    double worst = -1e9, modelErr = 0;
+    std::string worstName;
+    for (const auto& n : g_nameSeen) {
+        const sn::Field& f = n.row ? sn::kRow : sn::kHeader;
+        double model = sn::TextWidth(n.text, n.size);
+        modelErr = std::max(modelErr, std::fabs(model - n.textWidth));
+        if (n.textWidth - n.room > worst) {
+            worst = n.textWidth - n.room;
+            worstName = n.text;
+        }
+        bool small = n.size < f.size - 0.5;
+        if (small) ++shrunk;
+        if (n.textWidth > n.room + 0.5) ++over;
+        if (on ? (n.base > 0 && std::fabs(n.base - f.size) > 0.5) : small) ++wrongSize;
+        if (lines++ < 40)
+            logger::Info("ShopTest: names {}: {} \"{}\": textWidth {:.1f} of room {:.1f}, size {:.0f} (game's {:.0f}; "
+                         "font table {:.1f})",
+                         on ? "on" : "off", n.row ? "row" : "header", n.text, n.textWidth, n.room, n.size, f.size, model);
+    }
+    std::string line = std::format("names {}: {} names, {} at a smaller size, {} wider than their field, widest {:+.1f} "
+                                   "px against its room (\"{}\"), font table off by at most {:.1f} px",
+                                   on ? "on" : "off", g_nameSeen.size(), shrunk, over, worst, worstName, modelErr);
+    g_namesSummary += (g_namesSummary.empty() ? "" : "; ") + line;
+    if (g_nameSeen.empty()) Fail(line + " (no name read back)");
+    else if (on && over) Fail(line + " (tags on: every name must fit)");
+    else if (wrongSize) Fail(line + std::format(" ({} names not at the game's size)", wrongSize));
+    else Note(line);
+}
+
+// True when both passes ran.
+bool NamesStep(double now, double inStep) {
+    if (g_namePass >= 2) return true;
+    if (g_keyDown) {
+        if (Tap(g_keyScan, g_keyExt, now)) g_stepAt = now;
+        return false;
+    }
+    SampleNames();
+    if (!g_nameStarted) {
+        g_nameStarted = true;
+        fixes::itemhelp::WatchShopNames(true);
+        SetTags(g_namePass == 0);
+        g_nameSeen.clear();
+        g_namePlan = {kE};
+        g_nameCatsPlanned = false;
+        Note(std::format("names pass {}: item name tags {}", g_namePass + 1, g_namePass == 0 ? "on" : "off"));
+        g_stepAt = now;
+        return false;
+    }
+    if (inStep < 0.6) return false;
+    if (g_namePlan.empty()) {
+        if (!g_nameCatsPlanned) {  // after E: the Sell side's categories
+            g_nameCatsPlanned = true;
+            fixes::shop::Shown sh = fixes::shop::ShopShown();
+            int cats = std::clamp(sh.categories, 1, kMaxNameCategories);
+            Note(std::format("names: {} side, {} categories", sh.mode, sh.categories));
+            for (int c = 0; c < cats; ++c) {
+                g_namePlan.insert(g_namePlan.end(), kNameDowns, kDown);
+                g_namePlan.push_back(kD);
+            }
+            g_namePlan.push_back(kQ);
+            g_namePlan.insert(g_namePlan.end(), kNameDowns, kDown);
+            return false;
+        }
+        if (inStep < 1.0 && (g_namePass != 0 || g_longIdx == 0)) return false;  // the last press's names measured
+        SampleNames();
+        if (g_namePass == 0 && !LongNamesStep(now, inStep)) return false;
+        NamesPassResult(g_namePass == 0);
+        ++g_namePass;
+        g_nameStarted = false;
+        if (g_namePass >= 2) {
+            fixes::itemhelp::WatchShopNames(false);
+            config::ClearOverride(L"ItemPanel", L"RarityName");
+            config::ClearOverride(L"ItemPanel", L"LevelMarker");
+            fixes::menutext::Reload();
+            return true;
+        }
+        return false;
+    }
+    WORD key = g_namePlan.front();
+    Tap(key, key == kDown, now);
+    if (g_keyDown) g_namePlan.erase(g_namePlan.begin());  // pressed (Tap waits 0.35 s between taps)
+    return false;
+}
+
 void OnTick() {
     double now = timing::Seconds();
     if (g_step == Step::Done) return;
@@ -649,10 +823,12 @@ void OnTick() {
             Note("shop closed with Esc");
             return Finish(g_fail ? "FAIL" : "PASS",
                           g_fail ? g_failures
-                                 : std::format("{} key checks ({} of them categories){} as expected", g_keyChecks,
+                          : !g_keys ? g_namesSummary
+                                 : std::format("{} key checks ({} of them categories){} as expected{}", g_keyChecks,
                                                g_categoryChecks,
                                                g_prompts ? std::format(", {} prompt checks", g_promptChecks)
-                                                         : std::string()));
+                                                         : std::string(),
+                                               g_names ? "; " + g_namesSummary : std::string()));
         }
         if (g_keyDown || (inStep > 1.0 && inStep < 8)) {
             if (Tap(kEsc, false, now)) g_stepAt = now - 0.5;
@@ -680,9 +856,9 @@ void OnTick() {
                 return;
             }
             if (Overlay() || inStep < 1.0) return;
-            if (g_keys) {
+            if (g_keys || g_names) {
                 Note(std::format("shop open: {}", fixes::gamestate::ActiveWindowName()));
-                return go(Step::Keys);
+                return go(g_keys ? Step::Keys : Step::Names);
             }
             if (!g_funded) {
                 g_funded = true;
@@ -706,7 +882,14 @@ void OnTick() {
                 return;
             }
             if (g_prompts && !PromptsStep(now, inStep)) return;
-            if (KeysStep(now, inStep)) go(Step::CloseShop);
+            if (KeysStep(now, inStep)) go(g_names ? Step::Names : Step::CloseShop);
+            return;
+        case Step::Names:
+            if (Overlay()) {
+                if (inStep > 10) return Finish("FAIL", "a dialog stayed over the shop");
+                return;
+            }
+            if (NamesStep(now, inStep)) go(Step::CloseShop);
             return;
         case Step::CloseShop:
             return;
@@ -821,10 +1004,11 @@ void Install(const std::wstring& gameDir) {
     g_trace = Option(buf, "trace=", 0, 1, 0) != 0;
     g_keys = Option(buf, "keys=", 0, 1, 0) != 0;
     g_prompts = g_keys && Option(buf, "prompts=", 0, 1, 0) != 0;
+    g_names = Option(buf, "names=", 0, 1, 0) != 0;
     g_go = Option(buf, "go=", 0, 1, 0) != 0;
     g_direct = !g_go && Option(buf, "open=", 0, 1, 1) != 0;
     g_delay = Option(buf, "delay=", 0, 3600, 0);
-    if (g_keys) g_buy = false;
+    if (g_keys || g_names) g_buy = false;
     g_skipOn = config::GetBool(L"Shop", L"SkipFixedPopup", true);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     if (uintptr_t ret = memory::Resolve(patches::kSellGoldReturn))
@@ -845,10 +1029,10 @@ void Install(const std::wstring& gameDir) {
     if (gfx::InstallExternal()) gfx::AddExternalFilter(&OnExternal);
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("ShopTest: probe on: wait {:.0f} s, fixed row \"{}\", rolled row \"{}\", talk to merchants {}, popup "
-                 "skip {}, buy {}, trace {}, keys {}{}, open {}, delay {:.0f} s; this session's saves go to a temp folder",
+                 "skip {}, buy {}, trace {}, keys {}{}, names {}, open {}, delay {:.0f} s; this session's saves go to a temp folder",
                  g_wait, g_fixedText, g_rolledText, g_talk ? "on" : "off", g_skipOn ? "on" : "off",
                  g_buy ? "on" : "off (open only)", g_trace ? "on" : "off", g_keys ? "on" : "off",
-                 g_prompts ? " (prompts too)" : "",
+                 g_prompts ? " (prompts too)" : "", g_names ? "on" : "off",
                  g_direct ? "directly (showMerchant)" : g_go ? "travel to Vulgrim, talk" : "talk to a merchant nearby",
                  g_delay);
 }

@@ -39,7 +39,11 @@
 //   virtual pad, DS2Fix_padtest): first the caps' letters against the game's own prompt mode, untouched / after LB /
 //   after Q and a mouse move / after LB (SHOT shop_prompts_start / _pad / _key / _pad2). "go=1" (the fallback to the direct
 //   open): travel to Vulgrim's first-world spot first (goto + pos, ~70 units from him: the interact reach) and talk. "delay=<s>": gameplay seconds
-//   (wall time from the first gameplay frame) before anything.
+//   (wall time from the first gameplay frame) before anything. "names=1" (implies buy=0; after the key checks with
+//   keys=1): the item names in the merchant fields (itemhelp's name fit): two passes over the Sell side's categories
+//   and the Buy list (E, 8 Down per category and D, Q, 8 Down), [ItemPanel] RarityName + LevelMarker on, then both
+//   off (in memory only); each field's text, textWidth, room and size read back. On: every name within its field's
+//   room; off: every name at the game's size ("ShopTest: names on|off: ..." lines, then Esc leaves the shop).
 #include <string>
 
 namespace shoptest {

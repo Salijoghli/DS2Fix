@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 namespace fixes::itemhelp {
 // Item info panels: explains an item's special ability, and says when an item keeps scaling with Death's level, at the
@@ -34,4 +35,19 @@ std::string ItemClassName(const void* item);                   // script class (
 int OtherPanelShows(std::string* window = nullptr);
 // Exceptions caught in the panel code (inventory, other screens) since the start; for the probe.
 int PanelFaults(bool otherScreens);
+// The merchant screen's item name fields (list rows, the highlighted item's header) as drawn: read back on every draw
+// of the merchant movie while watched (shoptest names=1). Shown fields with text only.
+struct NameFitReadback {
+    std::string field, text;
+    double textWidth = 0;  // the field's textWidth
+    double width = 0;      // its _width
+    double room = 0;       // the room for text: width (unscaled) less the 2 px gutters
+    double base = 0;       // the game's size as DS2Fix read it (0: not measured with a tag setting on)
+    double size = 0;       // the first character's size now
+};
+void WatchShopNames(bool on);
+std::vector<NameFitReadback> ShopNameFits();
+// Test only: at the merchant movie's next draw, `name` goes into the first list row and the header (as the movie sets
+// an item's name), so the fit gets a name longer than the save's items have. The next list update replaces it.
+void SetShopTestName(const std::string& name);
 }
