@@ -1115,6 +1115,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "splitcam") camera::SetSplitKeep(on);
         else if (name == "tpslash") tpslash::SetEnabled(on);
         else if (name == "endguard") cutsceneskip::SetEndGuard(on);
+        else if (name == "gamekeys") cutsceneskip::SetGameKeys(on);
         else if (name == "videokeys") cutsceneskip::SetVideoTestMode(on ? 0 : 1);
         else if (name == "cutvanilla") cutsceneskip::SetVideoTestMode(on ? 2 : 0);
         else if (name == "sacwarn") sacrifice::SetWarnLegendary(on);
@@ -1127,7 +1128,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, videokeys, cutvanilla, sacwarn, possframe, headroom, "
+                         "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
                          "jumphold, doorway, cubeless, volfull, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }

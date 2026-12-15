@@ -285,6 +285,17 @@ std::atomic<bool> g_promptKeyPress{false};  // ... of the prompt key (Enter), wh
 std::atomic<bool> g_keyHeld[256] = {};   // keys down (window thread): a press is counted once, not its auto-repeat
 std::atomic<bool> g_swallowUp[256] = {};  // swallowed presses whose release (and auto-repeat) is swallowed too
 
+// ---- the game's own Skippable scenes with both options on (cutscenelogic::GameSceneConfirmCounts): DS2Fix shows the
+// game's prompt on a keyboard press its own check missed, and undoes its confirm from a key that isn't a confirm.
+// Always on (game test 2026-12-14: CS03, Nathaniel's scene); dev sw=gamekeys=0 for comparisons.
+std::atomic<bool> g_gameKeysOn{true};
+std::atomic<int64_t> g_gameSceneUntilMs{0};   // such a scene updated lately (game thread)
+std::atomic<bool> g_gamePromptPress{false};   // a fresh key (not Esc) pressed in it (window thread)
+std::atomic<int64_t> g_gameConfirmMs{0};      // last fresh Enter / Space / left click in it
+void* g_gameInst = nullptr;                   // the scene seen last (game thread)
+int64_t g_gameShownMs = 0;                    // when its prompt was first seen up (0 = not up)
+bool g_gameShowLogged = false, g_gameUndoLogged = false;
+
 // ---- story videos (cutscenelogic::VideoKeys): the game's Skippable scenes while a Bink video plays
 // 0 = DS2Fix's keys in videos (always), test only: 1 = as before them (the game's prompt check alone; dev
 // sw=videokeys=0), 2 = none of DS2Fix's scene input or prompt handling at all (sw=cutvanilla, videokeystest).
@@ -1316,6 +1327,19 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
                          vk == VK_LBUTTON ? "click" : vk == VK_RETURN ? "Enter" : "key");
         }
     }
+    // The game's own Skippable scenes with the prompt on: keyboard presses its check misses show the prompt (below).
+    bool gameScene = s.director && s.main && s.skippable && !g_fastForward && !Vanilla() && g_gameKeysOn.load() &&
+                     cutscenelogic::GamePromptAllowed(g_enabled, g_showPrompt);
+    if (gameScene) {
+        if (inst != g_gameInst) {
+            g_gameInst = inst;
+            g_gamePromptPress = false;
+            g_gameConfirmMs = 0;
+            g_gameShownMs = 0;
+            g_gameShowLogged = g_gameUndoLogged = false;
+        }
+        g_gameSceneUntilMs = static_cast<int64_t>(timing::Ms()) + 250;
+    }
     bool running = g_updateHook.call<bool>(inst, dt);
     if (!running && s.director && s.main && g_simArm && !SkippedFlag(inst)) {  // probe: hold it at its end
         g_simArm = false;
@@ -1324,6 +1348,43 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
         logger::Info("CutsceneSkip: probe: scene {} held at its end as if stuck (its normal end is kept back)",
                      NameOf(inst)[0] ? NameOf(inst) : "(unnamed)");
         return true;
+    }
+    if (gameScene) {
+        uint8_t* gp = PromptOf(inst);
+        int64_t nowMs = static_cast<int64_t>(timing::Ms());
+        const char* name = NameOf(inst)[0] ? NameOf(inst) : "scene";
+        PromptState st;
+        if (!running && SkippedFlag(inst) && s.time < s.length) {  // the game's prompt was confirmed this frame
+            if (!cutscenelogic::GameSceneConfirmCounts(input::PadUsedLast(), g_gameConfirmMs.load() / 1000.0,
+                                                       g_gameShownMs / 1000.0, nowMs / 1000.0)) {
+                SkippedFlag(inst) = false;
+                UndoConfirm(gp);
+                if (!g_gameUndoLogged) {
+                    g_gameUndoLogged = true;
+                    logger::Info("CutsceneSkip: {}: the game's skip prompt confirm from a key that isn't a confirm "
+                                 "undone at {:.1f} s (Enter, Space or a left click confirms it)",
+                                 name, s.time);
+                }
+                return true;
+            }
+        } else if (running && ReadPrompt(gp, st)) {
+            bool press = g_gamePromptPress.exchange(false);
+            if (st.shown) {
+                if (!g_gameShownMs) g_gameShownMs = nowMs;
+            } else if (!st.confirmed) {
+                g_gameShownMs = 0;
+                if (press && cutscenelogic::PromptShows(false, s.time, st.delay)) {
+                    bool ok = ShowPrompt(gp, s.time);
+                    g_gameShownMs = nowMs;
+                    if (!g_gameShowLogged) {
+                        g_gameShowLogged = true;
+                        logger::Info("CutsceneSkip: {}: skip prompt shown by DS2Fix at {:.1f} s (a key press the "
+                                     "game's own check didn't take){}",
+                                     name, s.time, ok ? "" : ": write FAILED");
+                    }
+                }
+            }
+        }
     }
     bool promptSkip = !running && eligible && g_enabled && SkippedFlag(inst) && s.time < s.length;
     if (!running && s.director && s.main && !promptSkip) NoteSceneEnd();
@@ -1394,6 +1455,13 @@ void OnKey(RAWKEYBOARD& k) {
         k.VKey = 0xFF;
         return;
     }
+    if (!up && fresh && g_enabled && !input::Blocked()) {  // the game's own Skippable scenes: the key still reaches it
+        int64_t now = static_cast<int64_t>(timing::Ms());
+        if (now < g_gameSceneUntilMs.load()) {
+            if (cutscenelogic::GameSceneKeyShows(vk)) g_gamePromptPress = true;
+            if (cutscenelogic::GameSceneConfirmKey(vk)) g_gameConfirmMs = now;
+        }
+    }
     if (!up && g_enabled && !input::Blocked()) {
         int64_t now = static_cast<int64_t>(timing::Ms());
         bool scene = now < g_sceneUntilMs.load();
@@ -1445,6 +1513,8 @@ void OnMouse(RAWMOUSE& m) {
         return;
     }
     if (!down || !g_enabled || input::Blocked()) return;
+    if (static_cast<int64_t>(timing::Ms()) < g_gameSceneUntilMs.load())
+        g_gameConfirmMs = static_cast<int64_t>(timing::Ms());  // the game's own scenes: the click reaches the game
     if (static_cast<int64_t>(timing::Ms()) >= g_sceneUntilMs.load()) return;
     m.usButtonFlags &= static_cast<USHORT>(~(RI_MOUSE_LEFT_BUTTON_DOWN | (up ? RI_MOUSE_LEFT_BUTTON_UP : 0)));
     g_clickUp = !up;
@@ -1931,6 +2001,11 @@ Current Now() {
 
 void RequestSkip() { g_skipRequest = true; }
 
+bool GameKeys() { return g_gameKeysOn.load(); }
+void SetGameKeys(bool on) {
+    if (g_gameKeysOn.exchange(on) != on)
+        logger::Info("CutsceneSkip: test: keyboard shows the story scene prompt {}", on ? "on" : "off");
+}
 bool EndGuard() { return g_endGuardOn.load(); }
 
 void SetEndGuard(bool on) {
