@@ -29,6 +29,9 @@ constexpr double kHealthSeconds = 60.0;
 void WriteHeader(const std::wstring& gameDir);
 // The header lines (for the report's summary.txt).
 std::vector<std::string> HeaderLines();
+// The DS2Fix version as players see it in game ("0.7.4", "0.7.4 dev 8f3f433a"; versionlogic::Display of the build's
+// git describe), for the Mod Settings page and the F2 window. Any thread.
+const std::string& DisplayVersion();
 // DllMain: the Present listener (frame times, adapter info); the watchdog thread (watches the startup too).
 void InstallEarly();
 // Main thread progress besides frames (file reads / opens, from fixes::loadtimes): a thread busy loading isn't hung.

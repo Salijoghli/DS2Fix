@@ -21,7 +21,8 @@ waypoint colour row shows the colour itself. Armor and weapon looks are picked i
 preset; the parts' place and size rows show with the preset at Custom. Long tabs scroll with the mouse wheel, by
 dragging the thin bar on the right (it shows where you are) or as you move down. Back (Esc, B) returns to the menu you
 came from (the pause menu or the title menu). Changes are saved to `DS2Fix.ini` at once and most apply right away. You
-can also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is explained there.
+can also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is explained there. The DS2Fix version
+you run shows in small grey letters next to the page's title (and in the F2 window's title).
 
 **F2** opens the developer menu (an overlay) with the Dev tab: test switches, the dev toolkit, diagnostics (crash log,
 verbose log, export problem report). It has no settings: they are all on the Mod Settings page and in `DS2Fix.ini`

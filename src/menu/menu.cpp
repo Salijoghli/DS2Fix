@@ -31,6 +31,7 @@
 #include "buildcheck.h"
 #include "config.h"
 #include "d3d9hook.h"
+#include "diag/diag.h"
 #include "fixes/captions.h"
 #include "input.h"
 #include "testinput.h"
@@ -84,7 +85,14 @@ void DrawMenu() {
                              ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
     bool open = true;
-    if (!ImGui::Begin("DS2Fix settings", &open, ImGuiWindowFlags_NoCollapse)) {
+    // The title shows the DS2Fix version; the ID after ### stays the same, so ImGui keeps the window's place and size.
+    static const std::string title = "DS2Fix " + diag::DisplayVersion() + "###DS2Fix settings";
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        logger::Info("Menu: window title '{}'", title.substr(0, title.find("###")));
+    }
+    if (!ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         return;
     }

@@ -338,6 +338,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_gunpress.cpp
         tests/test_blackbars.cpp
         tests/test_modpage.cpp
+        tests/test_version.cpp
         tests/test_bosses.cpp
         tests/test_lift.cpp
         tests/test_splitcam.cpp
