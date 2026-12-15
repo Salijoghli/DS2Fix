@@ -1851,6 +1851,10 @@ void Measure(void* hud) {
             StageSizeOf(e.controlId, sw, sh);
             hudpresets::Rect c;
             bool bounds = ClipBounds(root, "_root", c);
+            if (bounds && i == kGearPart) {  // from the icon art, which never moves (hudpresets::GearContent)
+                hudpresets::Rect art;
+                c = hudpresets::GearContent(c, GearIconArt(hud, art), art);
+            }
             if (!bounds) c = {0, 0, sw, sh};
             c = {std::max(c.l, 0.0), std::max(c.t, 0.0), std::min(c.r, sw), std::min(c.b, sh)};
             if (c.w() <= 0 || c.h() <= 0) c = {0, 0, sw, sh}, bounds = false;
