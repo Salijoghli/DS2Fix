@@ -25,6 +25,7 @@
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
+#include "probeskiplogic.h"
 #include "timing.h"
 
 namespace fixes::dialogexit {
@@ -38,9 +39,13 @@ std::atomic<bool> g_request{false};      // a right click waits for the movie's 
 bool g_loggedFail = false;
 
 // The conversation movie (game thread, inside its draw): its options are up.
+probeskip::MissCache g_notDialog;  // movies without g_allowExitAfter (game thread)
 bool OptionsUp(void* root) {
     double after = 0, visible = 0;
-    return gfx::GetNumber(root, "_root.g_allowExitAfter", after) && after > 0 &&
+    if (!hud::TestNoProbeSkip() && !g_notDialog.Probe(root, framelimiter::Frame())) return false;
+    bool has = gfx::GetNumber(root, "_root.g_allowExitAfter", after);
+    g_notDialog.Result(root, has);
+    return has && after > 0 &&
            gfx::GetNumber(root, "_root.m_PageMC.m_RadialIndicator._visible", visible) && visible != 0;
 }
 

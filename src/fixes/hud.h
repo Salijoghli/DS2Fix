@@ -112,6 +112,10 @@ struct AlwaysShowSample {
 // hudtest showall: every HUD part forced on screen at once (health bars, potions, gilt and gem counters, boss health
 // bar, ammo pips and overheat meter, Soul Splitter prompt, combo count, button prompts); off puts it back. Any thread.
 void SetShowAll(bool on);
+// The CPU probe's `hudab=`: the draw listeners that use probeskip::MissCache (subtitles, dialogexit) read on every
+// draw again (the old way), to compare. Any thread.
+void SetTestNoProbeSkip(bool on);
+bool TestNoProbeSkip();
 void SetAlwaysShowSampling(bool on);           // sample after every HUD update while on; any thread
 bool AlwaysShowLast(AlwaysShowSample& out);    // last sample; false if none; any thread
 }

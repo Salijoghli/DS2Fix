@@ -2279,6 +2279,7 @@ struct HiddenClip {
     const char* path;
     void* root = nullptr;  // hudcanvas root it was hidden in
     bool hidden = false;
+    std::string visible;   // path + "._visible", built once
 };
 HiddenClip g_bossClip{"_root.bosshealth"};
 HiddenClip g_wrathClip{"_root.wrathmenu"};
@@ -2292,12 +2293,13 @@ bool g_wrathIdLogged = false;
 void ApplyHiddenClip(void* root, HiddenClip& c, bool hide, bool visibleAfter) {
     if (root != c.root) c.hidden = false;  // new movie instance: nothing of ours on it
     c.root = root;
+    if (c.visible.empty()) c.visible = std::string(c.path) + "._visible";
     if (hide) {
-        SetBool(root, std::string(c.path) + "._visible", false);
+        SetBool(root, c.visible, false);
         if (!c.hidden) logger::Info("HUD: {} kept hidden", c.path);
         c.hidden = true;
     } else if (c.hidden) {
-        SetBool(root, std::string(c.path) + "._visible", visibleAfter);
+        SetBool(root, c.visible, visibleAfter);
         c.hidden = false;
         logger::Info("HUD: {} given back ({})", c.path, visibleAfter ? "shown" : "hidden");
     }
@@ -2328,10 +2330,21 @@ void ApplyHiddenClips(void* hud) {
     if (void* health = RootForId(hud, kHealthControlId)) ApplyHiddenClip(health, g_healthClip, hudhide::HideHealth(s), true);
 }
 
+// The CPU probe's part profile (`parts=1`): each HUD update step timed on its own (diag::perf::PartScope).
+#define HUD_STEP(call)                                   \
+    do {                                                 \
+        diag::perf::PartScope hudPart_("hud." #call);    \
+        call;                                            \
+    } while (0)
+
 void __fastcall HudUpdateDetour(void* hud, float dt) {
     std::optional<diag::perf::CpuScope> perfScope(std::in_place, diag::perf::kOurHud);  // not the game's update itself
     g_hudFrame.store(framelimiter::Frame(), std::memory_order_relaxed);
-    void* gearRoot = RootForId(hud, 5017);
+    void* gearRoot;
+    {
+        diag::perf::PartScope part("hud.RootForId");
+        gearRoot = RootForId(hud, 5017);
+    }
     // The gameplay HUD's gear display exists only while a level is loaded: log each arrival, so tests (and
     // anyone reading the log) know when the player is in the world.
     bool firstUpdate = gearRoot && !g_activeGearRoot;
@@ -2343,23 +2356,23 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
         g_boatman.defBox.valid = g_boatman.drawnBox.valid = false;
     }
     g_activeGearRoot = gearRoot;
-    PollToggle();
-    ApplyHideAll();
-    ApplyAlwaysShow(hud);
+    HUD_STEP(PollToggle());
+    HUD_STEP(ApplyHideAll());
+    HUD_STEP(ApplyAlwaysShow(hud));
     perfScope.reset();
     g_hook.call<void>(hud, dt);
     perfScope.emplace(diag::perf::kOurHud);
-    ApplyElements(hud);
-    ApplyShowAll(hud);
-    SampleAlwaysShow(hud);
-    UpdateLayoutMovies(hud);
-    ApplyLayout(hud);
-    ApplyHealthFlip(hud);
-    ApplySplitterPrompt(hud);
-    ApplyGearFollowers(hud);
-    ApplyHiddenClips(hud);
-    ApplyCombo(hud);
-    ApplyMinimap(hud);
+    HUD_STEP(ApplyElements(hud));
+    HUD_STEP(ApplyShowAll(hud));
+    HUD_STEP(SampleAlwaysShow(hud));
+    HUD_STEP(UpdateLayoutMovies(hud));
+    HUD_STEP(ApplyLayout(hud));
+    HUD_STEP(ApplyHealthFlip(hud));
+    HUD_STEP(ApplySplitterPrompt(hud));
+    HUD_STEP(ApplyGearFollowers(hud));
+    HUD_STEP(ApplyHiddenClips(hud));
+    HUD_STEP(ApplyCombo(hud));
+    HUD_STEP(ApplyMinimap(hud));
     // The first frames in the world / on a new screen: measured every update while the HUD is held off screen, and
     // held until every part is drawn where its layout puts it (hudstartlogic.h).
     Box mainNow;
@@ -2382,7 +2395,10 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     // not make it measure every frame for good.
     bool fast = gearRoot && ((g_gate.on && !g_gate.gaveUp) ||
                              (frameNow - enterFrame < 60 && (firstUpdate || g_holdUpdate || pendingNow())));
-    st.presetApplied = gearRoot && UpdatePresets(hud, fast);
+    {
+        diag::perf::PartScope part("hud.UpdatePresets");
+        st.presetApplied = gearRoot && UpdatePresets(hud, fast);
+    }
     st.presetPending = gearRoot && pendingNow();
     if (gearRoot)
         for (auto& e : g_layout) {
@@ -2394,7 +2410,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
     g_holdUpdate = hudstart::HoldFor(st);
     g_layoutW = mainNow.valid ? mainNow.bufferWidth : 0;
     g_layoutH = mainNow.valid ? mainNow.bufferHeight : 0;
-    ApplyDebugHide(hud);
+    HUD_STEP(ApplyDebugHide(hud));
     void* movie = g_mainMovie.load(std::memory_order_relaxed);
     for (const auto& l : g_updateListeners)
         if (l.fn) Call(l, hud, movie);
@@ -2501,6 +2517,10 @@ void AddUpdateListener(void (*fn)(void* hud, void* movie), std::source_location 
 void Reload() { LoadSettings(); }
 
 void SetShowAll(bool on) { g_showAll = on; }
+
+std::atomic<bool> g_testNoProbeSkip{false};
+void SetTestNoProbeSkip(bool on) { g_testNoProbeSkip.store(on); }
+bool TestNoProbeSkip() { return g_testNoProbeSkip.load(std::memory_order_relaxed); }
 
 bool PresetLayout(int level, float (*out)[3]) {
     Snapshot snap;

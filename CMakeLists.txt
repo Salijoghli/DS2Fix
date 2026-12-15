@@ -318,6 +318,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_envvolume.cpp
         tests/test_introlo.cpp
         tests/test_dialogskip.cpp
+        tests/test_probeskip.cpp
         tests/test_exitwait.cpp
         tests/test_scriptfixes.cpp
         tests/test_leveldefer.cpp

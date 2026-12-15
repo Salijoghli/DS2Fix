@@ -94,8 +94,11 @@ void ApplyFade() {
     *g_fadeSlot = &g_fade;  // aligned pointer store, atomic on x64
 }
 
+std::atomic<float> g_testScale{0};  // SetTestScale
+
 void LoadSettings() {
-    g_scale.store(std::clamp(config::GetFloat(kSection, L"DrawDistance", 1.0f), kMin, kMax),
+    float test = g_testScale.load();
+    g_scale.store(test > 0 ? test : std::clamp(config::GetFloat(kSection, L"DrawDistance", 1.0f), kMin, kMax),
                   std::memory_order_relaxed);
 }
 
@@ -172,6 +175,13 @@ NearFadeState GetNearFadeState() {
     s.maxStart = g_nearFadeMax.load(std::memory_order_relaxed);
     return s;
 }
+
+void SetTestScale(float scale) {
+    g_testScale = scale;
+    LoadSettings();
+    ApplyFade();
+}
+float TestScale() { return g_testScale.load(); }
 
 void Reload() {
     LoadSettings();

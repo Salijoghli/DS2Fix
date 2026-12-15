@@ -14,6 +14,9 @@ struct TestState {
     uint32_t cullHits, lodHits;
 };
 TestState GetTestState();
+// The CPU probe's A/B: a multiplier used instead of the setting while > 0 (0 = the setting again). Any thread.
+void SetTestScale(float scale);
+float TestScale();
 
 // Photo mode: characters (SkinMeshVisual) don't fade out near the camera while on (their NearFadeStartDistance is
 // read as 0; the far fade stays). Any thread.
