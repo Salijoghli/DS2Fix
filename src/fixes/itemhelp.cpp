@@ -81,12 +81,14 @@
 #include "fixes/menutext.h"
 #include "fixes/rename.h"
 #include "fixes/sacrifice.h"
+#include "fixes/shop.h"
 #include "gfx.h"
 #include "input.h"
 #include "itemhelplogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "shopnamelogic.h"
 #include "textscroll.h"
 #include "timing.h"
 
@@ -1174,8 +1176,9 @@ void UpdateMoreInfoSize(void* root) {
 // DS2Fix left measures it again. Only with a tag setting on (both off: the game's sizes), never while the rename editor
 // owns the header (it measures the header itself).
 struct NameFit {
-    const char* path;      // the TextField
+    std::string path;      // the TextField
     bool header;           // the inventory's item header (the rename editor's field)
+    bool newFormat = true; // the size also for the field's next text (setNewTextFormat)
     std::string text;      // last text measured
     double width = -1;     // its textWidth as DS2Fix left it
     double base = 0;       // the game's size (first character, read before DS2Fix changed it)
@@ -1187,18 +1190,31 @@ NameFit g_fits[] = {
     {"_root.m_PossessedFeedInterface.m_ItemHeader.textField", false},  // the sacrifice list's highlighted item
     {"_root.m_PossessedFeedInterface.m_PossessedName", false},         // the possessed weapon, screen title (htmlText)
 };
+// The merchant screen's name fields (shopnamelogic.h has their sizes from the SWF): the list rows' names and the
+// highlighted item's header. A row gets the next item's name with .text on scrolling (the field's new-text format):
+// its size is set on the text only, so another item's name comes in at the game's size and is measured from there.
+std::vector<NameFit> MakeShopFits() {
+    std::vector<NameFit> v;
+    for (int i = 1; i <= shopnamelogic::kRows; ++i)
+        v.push_back({std::format("_root.m_PageMC.m_Renderer{}.m_ItemName.m_Text", i), false, false});
+    v.push_back({"_root.m_PageMC.m_Merchant.m_ItemName", false, true});
+    return v;
+}
+std::vector<NameFit> g_shopFits = MakeShopFits();
+void* g_shopRoot = nullptr;  // the merchant movie g_shopFits were measured in
 constexpr const char* kFitFmt = "_root.ds2FitFmt";
 
+void ResetFit(NameFit& f) {
+    f.text.clear();
+    f.width = -1;
+    f.base = 0;
+    f.applied = 0;
+}
 void ResetFits() {
-    for (auto& f : g_fits) {
-        f.text.clear();
-        f.width = -1;
-        f.base = 0;
-        f.applied = 0;
-    }
+    for (auto& f : g_fits) ResetFit(f);
 }
 
-bool ApplySize(void* root, const std::string& field, double size) {
+bool ApplySize(void* root, const std::string& field, double size, bool newFormat = true) {
     Value whole;
     bool ok = gfx::InvokeResult(root, (field + ".getTextFormat").c_str(), nullptr, 0, whole) && (whole.type & 0x8F) >= 8 &&
               gfx::SetValue(root, kFitFmt, whole);
@@ -1208,7 +1224,7 @@ bool ApplySize(void* root, const std::string& field, double size) {
     Value fmt;
     if (!gfx::GetValue(root, kFitFmt, fmt)) return false;
     gfx::Invoke(root, (field + ".setTextFormat").c_str(), &fmt, 1);
-    gfx::Invoke(root, (field + ".setNewTextFormat").c_str(), &fmt, 1);
+    if (newFormat) gfx::Invoke(root, (field + ".setNewTextFormat").c_str(), &fmt, 1);
     gfx::ReleaseValue(fmt);
     return true;
 }
@@ -1220,7 +1236,7 @@ void FitName(void* root, NameFit& f, bool on) {
     if (!gfx::GetString(root, (field + ".text").c_str(), text)) return;
     bool editing = f.header && rename::Editing();
     if (!on || editing) {  // the game's size back
-        if (f.applied > 0 && f.base > 0) ApplySize(root, field, f.base);
+        if (f.applied > 0 && f.base > 0) ApplySize(root, field, f.base, f.newFormat);
         f.applied = 0;
         f.text.clear();
         f.width = -1;
@@ -1234,7 +1250,7 @@ void FitName(void* root, NameFit& f, bool on) {
     f.width = tw;
     if (text.empty()) return;
     if (f.applied > 0) {  // back to the game's size to measure
-        ApplySize(root, field, f.base);
+        ApplySize(root, field, f.base, f.newFormat);
         f.applied = 0;
     } else {  // the game's size, read before DS2Fix changes it
         Value a[2] = {Value::Number(0), Value::Number(1)}, first;
@@ -1252,7 +1268,7 @@ void FitName(void* root, NameFit& f, bool on) {
     double room = (xscale > 1 ? width * 100 / xscale : width) - 4;  // the field's 2-unit gutters
     double size = itemhelplogic::FitSize(f.base, tw, room);
     double after = tw;
-    if (size < f.base && ApplySize(root, field, size)) {
+    if (size < f.base && ApplySize(root, field, size, f.newFormat)) {
         f.applied = size;
         Num(root, field + ".textWidth", after);
     }
@@ -1269,6 +1285,61 @@ void FitName(void* root, NameFit& f, bool on) {
 void FitNames(void* root) {
     bool on = menutext::RarityName() || menutext::LevelMarker();
     for (auto& f : g_fits) FitName(root, f, on);
+}
+
+// For the shop probe (WatchShopNames): each field's text, textWidth, width and size read back after the fit.
+bool g_shopWatch = false;
+std::vector<NameFitReadback> g_shopRead;
+std::string g_shopTestName;  // SetShopTestName: put into the first row and the header at the next draw
+bool g_shopTestPending = false;
+void ReadBackShop(void* root) {
+    g_shopRead.clear();
+    for (const auto& f : g_shopFits) {
+        NameFitReadback r;
+        r.field = f.path;
+        double vis = 1;
+        if (!gfx::GetString(root, (f.path + ".text").c_str(), r.text) || r.text.empty()) continue;
+        // a row without an item hides its m_ItemName clip (the field keeps its last text)
+        size_t dot = f.path.rfind(".m_Text");
+        if (dot != std::string::npos && Num(root, f.path.substr(0, dot) + "._visible", vis) && vis == 0) continue;
+        double xscale = 100;
+        Num(root, f.path + ".textWidth", r.textWidth);
+        Num(root, f.path + "._width", r.width);
+        Num(root, f.path + "._xscale", xscale);
+        r.room = (xscale > 1 ? r.width * 100 / xscale : r.width) - 4;
+        r.base = f.base;
+        Value a[2] = {Value::Number(0), Value::Number(1)}, first;
+        if (gfx::InvokeResult(root, (f.path + ".getTextFormat").c_str(), a, 2, first) && (first.type & 0x8F) >= 8 &&
+            gfx::SetValue(root, kFitFmt, first))
+            Num(root, std::string(kFitFmt) + ".size", r.size);
+        gfx::ReleaseValue(first);
+        g_shopRead.push_back(std::move(r));
+    }
+}
+
+// The merchant screen (shop::MerchantRoot: MerchantMenu.swf in front): its name fields, as in the inventory. Only these
+// fixed paths are read (no clip walk: see the other screens' panel code).
+void ShopDraw(void* root) {
+    if (root != g_shopRoot) {
+        g_shopRoot = root;
+        for (auto& f : g_shopFits) ResetFit(f);
+    }
+    if (g_shopTestPending) {  // as the movie sets them (.text)
+        g_shopTestPending = false;
+        gfx::SetString(root, (g_shopFits.front().path + ".text").c_str(), g_shopTestName.c_str());
+        gfx::SetString(root, (g_shopFits.back().path + ".text").c_str(), g_shopTestName.c_str());
+    }
+    bool on = menutext::RarityName() || menutext::LevelMarker();
+    for (auto& f : g_shopFits) FitName(root, f, on);
+    if (g_shopWatch) ReadBackShop(root);
+}
+bool SafeShopDraw(void* root) {
+    __try {
+        ShopDraw(root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 // The sacrifice screen's title (m_PossessedName: the movie sets htmlText = the weapon's name, white from the field's
@@ -1330,6 +1401,12 @@ int g_faultsOther = 0, g_faultsInventory = 0;
 
 void OnDraw(void* root) {
     if (GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
+    static bool shopFailed = false;
+    if (!shopFailed && root && root == shop::MerchantRoot() && !SafeShopDraw(root)) {
+        shopFailed = true;
+        ++g_faultsOther;
+        logger::Write("ItemHelp: exception in the merchant name fit; names left at the game's size there");
+    }
     if (!InventoryOpen()) {
         if (GenPanel* g = GenFor(root, false)) {
             static bool loggedGen = false;
@@ -1634,12 +1711,21 @@ void* InventoryRoot() { return InventoryOpen() ? g_invRoot : nullptr; }
 void* HighlightedItem() { return InventoryOpen() ? g_highlighted : nullptr; }
 
 int WindowSerial() { return g_windowSerial; }
+void WatchShopNames(bool on) {
+    g_shopWatch = on;
+    if (!on) g_shopRead.clear();
+}
+std::vector<NameFitReadback> ShopNameFits() { return g_shopRead; }
+void SetShopTestName(const std::string& name) {
+    g_shopTestName = name;
+    g_shopTestPending = true;
+}
 
 void HeaderToGameSize(void* root) {
     NameFit& f = g_fits[0];
     if (!root || f.applied <= 0 || f.base <= 0) return;
     __try {
-        ApplySizeRaw(root, f.path, f.base);
+        ApplySizeRaw(root, f.path.c_str(), f.base);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     f.applied = 0;

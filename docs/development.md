@@ -3209,7 +3209,20 @@ rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check.
   `itemhelplogic::FitSize` gives (base x room / width, rounded down, at least 60 %). The next text is measured at the
   game's size again. Logged: `ItemHelp: name "<text>" in <field>: W wide, room R[, size a -> b (W' wide)]` (40 per
   session). Not while the rename editor is open (it measures the header itself; `itemhelp::HeaderToGameSize` puts the
-  size back before it measures). The merchant movies are not dumped (their name fields unknown): no fitting there.
+  size back before it measures).
+- **Merchant screens** (ui_merchant/MerchantMenu.swf: merchants, Vulgrim, the trainer; `shopnamelogic.h` has the
+  fields and the font): list rows `_root.m_PageMC.m_Renderer1..4.m_ItemName.m_Text` (character 48, `$MenuFontLarge` 22,
+  460 px: room 456) and the highlighted item's header `_root.m_PageMC.m_Merchant.m_ItemName` (character 75, 20, 532.65
+  px: room 528.65); no autoSize / wordWrap / maxLength, nothing in the AS shortens a name. The trainer's header
+  (`m_Trainer.m_ItemName`, 24, 530 px) shows skills only (never tagged). In ems at the game's size the rows give 20.7
+  and the header 26.4 against the inventory header's 15.8, so every name that fits the inventory fits there; only a long
+  name with both tags gets too wide for a row ("Scepter of the Deposed King (Legendary, level too high)" 500.6 at 22:
+  size 20). itemhelp's draw listener runs the same fit on these fields while `shop::MerchantRoot()` is drawn (fixed
+  paths only); the rows get `setTextFormat` only (no `setNewTextFormat`), so the next item's name the renderer sets on
+  scrolling comes in at the game's size. The font: `$MenuFontLarge` is Ascender Serif (font_default.swf, DefineFont3 id
+  1); the game's textWidth is its advances' plain sum at the size, without kerning (matches every width logged in the
+  inventory within 1 px; unit tested). The tome (`ui_tome/tomemenu`, the Serpent Tome's gifts) is not dumped: its name
+  fields are unknown, no fit there.
 
 ## The game's menus behind the Mod Settings page
 

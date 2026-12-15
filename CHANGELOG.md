@@ -12,6 +12,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### Fixes
+- **Rarity in item names, shops**: in the merchant and Vulgrim screens a name made too long by **Show item
+  rarity** / **Mark too-high levels** is now shown a little smaller (down to 60 %) instead of being cut, as in the
+  inventory: in the list rows and in the highlighted item's name.
+
 ## v0.7.4 (2026-12-13)
 
 ### New
