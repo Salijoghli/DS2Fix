@@ -356,6 +356,87 @@ std::string SurfText(IDirect3DSurface9* s) {
                        scaled ? std::format(" (scaled, for {}x{})", t.fullW, t.fullH) : std::string());
 }
 
+// Full-size stand-ins for the scaled screen targets, for passes outside the main view render (the inventory's paper
+// doll draws with fixed 1024 x 1024 viewports and composites into a 1024 x 1024 target by pixel position: on the scaled
+// targets it came out cut, too big and with the lighting off). Made when such a pass first binds the target, kept
+// until the next Reset (render thread).
+struct Twin {
+    IDirect3DTexture9* orig = nullptr;  // the game's scaled texture and its level 0 (not referenced)
+    IDirect3DSurface9* origSurf = nullptr;
+    IDirect3DTexture9* tex = nullptr;   // the full-size stand-in (ours)
+    IDirect3DSurface9* surf = nullptr;
+    D3DFORMAT format = D3DFMT_UNKNOWN;
+};
+constexpr int kMaxTwins = 24;
+Twin g_twins[kMaxTwins];
+int g_twinCount = 0;
+bool g_twinFailedLogged = false;
+std::atomic<unsigned long long> g_rsTwinBinds{0}, g_rsDimsPatched{0};
+// The scaled textures the game made (pointer + level 0), to tell them apart without a private-data query per bind.
+struct ScaledTex {
+    IDirect3DTexture9* tex;
+    IDirect3DSurface9* surf;
+};
+constexpr int kMaxScaled = 64;
+ScaledTex g_scaled[kMaxScaled];
+std::atomic<int> g_scaledCount{0};
+
+void ReleaseTwins() {
+    for (int i = 0; i < g_twinCount; ++i) {
+        if (g_twins[i].surf) g_twins[i].surf->Release();
+        if (g_twins[i].tex) g_twins[i].tex->Release();
+        g_twins[i] = {};
+    }
+    g_twinCount = 0;
+}
+
+bool KnownScaled(const void* p) {
+    if (!p) return false;
+    for (int i = 0, n = std::min(g_scaledCount.load(std::memory_order_acquire), kMaxScaled); i < n; ++i)
+        if (g_scaled[i].tex == p || g_scaled[i].surf == p) return true;
+    return false;
+}
+
+// The stand-in for a scaled texture (or its level-0 surface): nullptr if `r` is not one of the game's scaled
+// targets or the stand-in can't be made.
+Twin* TwinOf(IDirect3DDevice9* dev, IDirect3DResource9* r) {
+    if (!r || !KnownScaled(r)) return nullptr;
+    ScaledTag tag;
+    if (!TagOf(r, tag)) return nullptr;  // address reused by something else
+    IDirect3DTexture9* tex = nullptr;
+    IDirect3DSurface9* surf = nullptr;
+    if (r->GetType() == D3DRTYPE_TEXTURE) {
+        tex = static_cast<IDirect3DTexture9*>(r);
+    } else if (r->GetType() == D3DRTYPE_SURFACE) {
+        surf = static_cast<IDirect3DSurface9*>(r);
+    } else {
+        return nullptr;
+    }
+    for (int i = 0; i < g_twinCount; ++i)
+        if ((tex && g_twins[i].orig == tex) || (surf && g_twins[i].origSurf == surf)) return &g_twins[i];
+    // A new one: find the texture and its level 0 of the pair.
+    for (int i = 0, n = std::min(g_scaledCount.load(std::memory_order_acquire), kMaxScaled); i < n; ++i)
+        if (g_scaled[i].tex == r || g_scaled[i].surf == r) tex = g_scaled[i].tex, surf = g_scaled[i].surf;
+    D3DSURFACE_DESC d{};
+    if (!tex || FAILED(tex->GetLevelDesc(0, &d)) || g_twinCount >= kMaxTwins) return nullptr;
+    Twin t;
+    t.orig = tex, t.origSurf = surf, t.format = d.Format;
+    if (FAILED(g_CreateTexture(dev, tag.fullW, tag.fullH, 1, d.Usage, d.Format, D3DPOOL_DEFAULT, &t.tex, nullptr)) || !t.tex ||
+        FAILED(t.tex->GetSurfaceLevel(0, &t.surf)) || !t.surf) {
+        if (t.tex) t.tex->Release();
+        if (!g_twinFailedLogged) logger::Info("RenderScale: no full-size {}x{} target (format {}) for a pass outside the view render", tag.fullW, tag.fullH, static_cast<int>(d.Format));
+        g_twinFailedLogged = true;
+        return nullptr;
+    }
+    g_twins[g_twinCount] = t;
+    logger::Info("RenderScale: full-size {}x{} stand-in (format {}) for the {}x{} target outside the view render", tag.fullW,
+                 tag.fullH, static_cast<int>(d.Format), d.Width, d.Height);
+    return &g_twins[g_twinCount++];
+}
+
+// Outside the view render, on the game's own calls, with a scale in effect.
+bool OutsideView() { return t_view == 0 && !t_own && g_rsApplied.load(std::memory_order_relaxed) < 100; }
+
 void ReleaseProxy() {
     if (g_proxySurf) g_proxySurf->Release();
     if (g_proxy) g_proxy->Release();
@@ -395,25 +476,34 @@ HRESULT STDMETHODCALLTYPE HookSetRenderTarget(IDirect3DDevice9* device, DWORD in
         if (index == 0) t_rt0 = {};
         return g_SetRenderTarget(device, index, surface);
     }
-    bool redirected = false;
+    bool redirected = false, twin = false;
     if (!t_own && t_view > 0 && surface && surface == t_back && g_proxySurf) {
         surface = g_proxySurf;
         redirected = true;
         t_proxyUsed = true;
         t_resolved = false;
     }
+    IDirect3DSurface9* asked = surface;
+    if (OutsideView() && surface)
+        if (Twin* t = TwinOf(device, surface)) {
+            surface = t->surf;
+            twin = true;
+            g_rsTwinBinds.fetch_add(1, std::memory_order_relaxed);
+        }
     HRESULT hr = g_SetRenderTarget(device, index, surface);
     if (index == 0 && SUCCEEDED(hr)) {
         TagOf(surface, t_rt0);
         SurfSize(surface, t_rt0W, t_rt0H);
-        if (!t_own && t_rt0.fullW && t_view == 0) {
+        if (!t_own && t_view == 0 && (twin || t_rt0.fullW)) {
             g_rsOutside.fetch_add(1, std::memory_order_relaxed);
             static int logged = 0;
-            if (logged < 3 && ++logged) logger::Info("RenderScale: a scaled target was bound outside the view render: {}", SurfText(surface));
+            if (logged < 3 && ++logged)
+                logger::Info("RenderScale: a scaled target was bound outside the view render: {}{}", SurfText(asked),
+                             twin ? " (drawn into its full-size stand-in)" : "");
         }
     }
     if (t_trace > 0 && !t_own)
-        Trace("SetRenderTarget({}, {}){}", index, SurfText(surface), redirected ? " <- back buffer" : "");
+        Trace("SetRenderTarget({}, {}){}", index, SurfText(surface), redirected ? " <- back buffer" : twin ? " <- stand-in" : "");
     else if (!t_own && t_view == 0 && g_traceAfter.load(std::memory_order_relaxed) > 0 && index == 0) {
         g_traceAfter.fetch_sub(1);
         logger::Info("RenderScale: trace: after the view: SetRenderTarget(0, {})", SurfText(surface));
@@ -452,6 +542,10 @@ HRESULT STDMETHODCALLTYPE HookStretchRect(IDirect3DDevice9* device, IDirect3DSur
             t_resolved = false;
         }
     }
+    if (OutsideView()) {
+        if (Twin* t = TwinOf(device, src)) src = t->surf;
+        if (Twin* t = TwinOf(device, dst)) dst = t->surf;
+    }
     RECT s2, d2;
     ScaledTag t;
     unsigned w, h;
@@ -473,6 +567,8 @@ HRESULT STDMETHODCALLTYPE HookStretchRect(IDirect3DDevice9* device, IDirect3DSur
 
 HRESULT STDMETHODCALLTYPE HookColorFill(IDirect3DDevice9* device, IDirect3DSurface9* s, const RECT* r, D3DCOLOR c) {
     ScaledTag t;
+    if (OutsideView())
+        if (Twin* tw = TwinOf(device, s)) s = tw->surf;
     if (t_own || !r || !TagOf(s, t)) return g_ColorFill(device, s, r, c);
     unsigned w, h;
     SurfSize(s, w, h);
@@ -499,6 +595,8 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
     if (g_cb.onBeforeReset) g_cb.onBeforeReset();
     diag::perf::OnBeforeReset();
     ReleaseProxy();
+    ReleaseTwins();
+    g_scaledCount = 0;  // the game made its targets again after the Reset
     LatchRenderScale();
     HRESULT hr = g_Reset(device, pp);
     if (pp)
@@ -586,6 +684,8 @@ HRESULT STDMETHODCALLTYPE HookDrawIndexedPrimitive(IDirect3DDevice9* device, D3D
     return hr;
 }
 HRESULT STDMETHODCALLTYPE HookSetTexture(IDirect3DDevice9* device, DWORD stage, IDirect3DBaseTexture9* tex) {
+    if (tex && OutsideView() && KnownScaled(tex))
+        if (Twin* t = TwinOf(device, tex)) tex = t->tex;
     if (stage < 16) g_boundTex[stage] = tex;
     HRESULT hr = g_SetTexture(device, stage, tex);
     if (stage >= 16 || t_own || !g_SetSamplerState) return hr;
@@ -621,7 +721,19 @@ HRESULT STDMETHODCALLTYPE HookSetSamplerState(IDirect3DDevice9* device, DWORD st
     return hr;
 }
 HRESULT STDMETHODCALLTYPE HookSetPsConstF(IDirect3DDevice9* device, UINT start, const float* data, UINT count) {
-    if (data)
+    float patched[4 * 32];
+    if (data && g_twinCount > 0 && count <= 32 && OutsideView()) {  // ScreenDimensions of a scaled target -> full size
+        unsigned bw = g_bbW.load(std::memory_order_relaxed), bh = g_bbH.load(std::memory_order_relaxed);
+        renderscale::Size scene = renderscale::Scaled(bw, bh, g_rsApplied.load(std::memory_order_relaxed));
+        bool any = false;
+        for (UINT i = 0; i < count && !any; ++i) any = renderscale::IsScreenDims(data + 4 * i, scene);
+        if (any) {
+            std::memcpy(patched, data, 16 * count);
+            g_rsDimsPatched.fetch_add(renderscale::PatchScreenDims(patched, count, scene, {bw, bh}), std::memory_order_relaxed);
+            data = patched;
+        }
+    }
+    if (data && g_drawBefore)
         for (UINT i = 0; i < count && start + i < 256; ++i) std::memcpy(g_psConst[start + i], data + 4 * i, 16);
     return g_SetPsConstF(device, start, data, count);
 }
@@ -649,6 +761,13 @@ HRESULT STDMETHODCALLTYPE HookCreateTexture(IDirect3DDevice9* device, UINT w, UI
         if (SUCCEEDED((*out)->GetSurfaceLevel(0, &s0)) && s0) {
             s0->SetPrivateData(kScaledGuid, &tag, sizeof tag, 0);
             s0->Release();
+        }
+        IDirect3DSurface9* lvl = nullptr;
+        if (SUCCEEDED((*out)->GetSurfaceLevel(0, &lvl)) && lvl) lvl->Release();  // the level lives as long as the texture
+        int slot = g_scaledCount.load();
+        if (slot < kMaxScaled) {
+            g_scaled[slot] = {*out, lvl};
+            g_scaledCount.store(slot + 1, std::memory_order_release);
         }
         unsigned long long n = g_rsTargets.fetch_add(1) + 1;
         if (n <= 16)
@@ -708,8 +827,8 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
             g_StretchRect = reinterpret_cast<StretchRect_t>(o);
         if (auto o = SwapVtable(*out, kDeviceColorFill, reinterpret_cast<void*>(&HookColorFill)))
             g_ColorFill = reinterpret_cast<ColorFill_t>(o);
-        if (g_drawBefore)
-            if (auto o = SwapVtable(*out, kDeviceSetPixelShaderConstantF, reinterpret_cast<void*>(&HookSetPsConstF)))
+        // Always: render scale puts the screen size constant back to full size outside the view render.
+        if (auto o = SwapVtable(*out, kDeviceSetPixelShaderConstantF, reinterpret_cast<void*>(&HookSetPsConstF)))
                 g_SetPsConstF = reinterpret_cast<SetPsConstF_t>(o);
         if (auto o = SwapVtable(*out, kDeviceClear, reinterpret_cast<void*>(&HookClear))) g_Clear = reinterpret_cast<Clear_t>(o);
         if (g_atlasCounting || g_drawBefore) {
@@ -938,6 +1057,7 @@ RenderScaleState GetRenderScaleState() {
     s.fallbacks = g_rsFallbacks.load();
     s.viewports = g_rsViewports.load(), s.scissors = g_rsScissors.load(), s.rects = g_rsRects.load();
     s.scaledOutside = g_rsOutside.load();
+    s.twinBinds = g_rsTwinBinds.load(), s.dimsPatched = g_rsDimsPatched.load();
     return s;
 }
 void RequestRenderScaleTrace() { g_traceWanted = true; }

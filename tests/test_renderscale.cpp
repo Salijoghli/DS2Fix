@@ -94,3 +94,29 @@ TEST_CASE("render scale: only exactly screen-sized targets are scaled") {
     CHECK_FALSE(IsScreenTarget(1024, 1024, 2560, 1440));
     CHECK_FALSE(IsScreenTarget(2560, 1440, 0, 0));
 }
+
+TEST_CASE("render scale: ScreenDimensions of a scaled target go back to full size outside the view render") {
+    Size scene{1971, 1109}, full{2560, 1440};
+    float c[12] = {1971, 1109, 1.0f / 1971, 1.0f / 1109,  // the engine's constant (trace 2026-12-15, doll pass at 77 %)
+                   1, 1, 1, 1,
+                   1024, 1024, 1.0f / 1024, 1.0f / 1024};
+    CHECK(IsScreenDims(c, scene));
+    CHECK_FALSE(IsScreenDims(c + 4, scene));
+    CHECK_FALSE(IsScreenDims(c + 8, scene));
+    CHECK(PatchScreenDims(c, 3, scene, full) == 1);
+    CHECK(c[0] == 2560);
+    CHECK(c[1] == 1440);
+    CHECK(c[2] == doctest::Approx(1.0f / 2560));
+    CHECK(c[3] == doctest::Approx(1.0f / 1440));
+    CHECK(c[4] == 1);
+    CHECK(c[8] == 1024);
+    CHECK_FALSE(IsScreenDims(c, scene));
+    // Nothing to do at full size or without a size.
+    float d[4] = {2560, 1440, 1.0f / 2560, 1.0f / 1440};
+    CHECK(PatchScreenDims(d, 1, full, full) == 0);
+    CHECK_FALSE(IsScreenDims(d, Size{}));
+    CHECK_FALSE(IsScreenDims(nullptr, scene));
+    // Only the exact size: one pixel off is another constant.
+    float e[4] = {1970, 1109, 1.0f / 1970, 1.0f / 1109};
+    CHECK_FALSE(IsScreenDims(e, scene));
+}

@@ -3727,8 +3727,20 @@ The shadow maps (~5.2 ms at 4096, part of the view render) don't shrink with the
 the pixel count suggests; on a GPU-bound PC the scene part scales. Screenshots at every scale on both renderers: the
 picture framed exactly as at 100 %, the minimap and HUD icons pixel-sharp, FSR at 50 % visibly sharper than bilinear
 (edges of Death's armour). A live resolution change at 67 % (1920x1080 and back) made the targets again at 1286x724 /
-1715x965; the inventory's paper doll is drawn with the scaled screen targets outside the view render (log `a scaled
-target was bound outside the view render`) and looks right (it is shown smaller than the screen anyway).
+1715x965.
+
+**Passes outside the view render (the inventory's paper doll, 2026-12-15).** The doll (a View, see "Room above the
+head") renders with the same screen targets but outside 0x14076BD74: G-buffer MRT (fmt 113 x 2 + fmt 114 linear depth)
+with viewport 0 0 1024 1024, light pre-pass into fmt 21 targets with `ScreenDimensions` = the target's size, then the
+material pass into its own 1024 x 1024 A8R8G8B8 target (not a screen target, viewport not scaled), which reads the light
+buffer at `uv = vPos * ScreenDimensions.zw` with the screen target's size (trace at 77 %: c0 = 1971 1109 1/1971 1/1109
+while the 1024 target is bound). On the scaled targets the G-buffer / depth went into a 788 x 789 corner while the
+composite read 1024 x 1024 of it: Death too big, pieces missing (depth test against the shrunk pre-pass), flat lighting.
+Fix (d3d9hook `TwinOf`): outside the view render, a scaled target the game binds (render target, texture, StretchRect,
+ColorFill) is swapped for a full-size stand-in (made on first use, released at Reset), so no viewport / rectangle is
+scaled there, and pixel shader constants equal to the scaled `ScreenDimensions` are written as the full size
+(`renderscale::PatchScreenDims`, unit tested). The doll is then drawn exactly as at 100 %, at full resolution. Costs the
+VRAM of the stand-ins (about 130 MB at 2560x1440) once the inventory has been opened at a scale below 100 %.
 
 ## How the game rolls loot (research, 2026-12-10)
 
