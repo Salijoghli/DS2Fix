@@ -478,4 +478,13 @@ inline std::string NoteLine(std::string_view utf8, size_t maxBytes = 240) {
     }
     return out;
 }
+
+// Crash logger, first chance: a fatal exception inside the game exe gets the session's one crash dump (the game
+// bypasses the unhandled filter, so a real crash only ever shows here). Not when it is an execute fault called from
+// DS2Fix (the return address on the stack is in DS2Fix): DS2Fix calling a stale object's vtable inside its own
+// __try lands on game data, is caught, and the game goes on. A player report (2026-12-13) had three such dumps,
+// and one of them used up the dump a real crash 30 minutes later would have written.
+inline bool FirstChanceDump(bool ripInExe, bool executeFault, bool returnInDs2fix) {
+    return ripInExe && !(executeFault && returnInDs2fix);
+}
 }  // namespace diaglogic

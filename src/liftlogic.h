@@ -215,4 +215,10 @@ inline constexpr double kLiftJumpWindow = 0.5;  // s after the last ride frame
 // The ride may still read as active for a few frames after the take-off (the ground object is kept 3 frames).
 inline bool LiftJump(double takeOffAt, double lastRideAt) { return takeOffAt - lastRideAt <= kLiftJumpWindow; }
 
+// The ground object pointer is live only while contacts keep naming it: kept up to kFreshFrames frames after the last
+// contact. An older one may be freed (a player report, 2026-12-13: ground objects gone after a fall; calling their
+// vtable faulted), so nothing of it is read then, not even its class name.
+inline constexpr uint64_t kFreshFrames = 3;
+inline bool GroundFresh(bool haveObj, uint64_t frame, uint64_t objFrame) { return haveObj && frame - objFrame <= kFreshFrames; }
+
 }  // namespace liftlogic

@@ -4430,6 +4430,15 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
    - Crash dumps of these sessions (2026-12-11 23:20:35 and 23:33:45, exception 0xC0000005 execute at 0x141857FD0):
      the measurement build's class-name lookup calling a freed item's vtable inside its own `__try` (caught, the game
      went on); not the game's and not DS2Fix's shipped code.
+     Correction (a player report, 2026-12-13): shipped builds made the same dump too. v0.7.2 and v0.7.4 dumps (three,
+     all execute at 0x141857FD0, rax = 0x1412D3120) come from camera.cpp `ObjectClassName` in RideStep's "Death moves
+     ... with no lift ride" line, called on a stale ground object (older than 3 frames, freed after a fall): ClassOf's
+     vtable +0x8 call lands on game data (or reads 0x8 when the vtable pointer is 0). Caught by its `__try`, but the
+     crash logger's first-chance rule (fatal exception with rip in the exe) wrote the session's one dump, so a real
+     crash later that session (0xC0000005 at exe+0x6DAACA, Windows event log) got none. Fixed: no class name for a
+     stale object (`liftlogic::GroundFresh`), and no first-chance dump for an execute fault whose return address is
+     in DS2Fix (`diaglogic::FirstChanceDump`). Also: tpslash's dev snapshot read every search target's +0x3D0 health
+     (caught faults reading 0x2C60); it now runs only after a dev `tpcast`.
 3. *UI arena growth (another branch):* `UIMemory: UI arena ... extended by 64 MB` frames of 70-140 ms with ~10k page
    faults.
 
