@@ -126,4 +126,49 @@ struct AnisoState {
 };
 AnisoState GetAnisoState();
 void RequestAnisoReadback();  // read back at the next world-texture SetTexture on the render thread
+
+// Render scale ([Graphics] RenderScale, renderscalelogic.h): the 3D scene drawn at a fraction of the screen size.
+// While a scale below 100 % is in effect:
+//   - the render-target textures the game creates at exactly the back buffer's size (its screen targets) are created at
+//     the scene size instead (tagged with the full size they stand in for);
+//   - viewports, scissor rectangles, clear rectangles and StretchRect rectangles the game gives in full-size pixels on
+//     such a target are scaled to it;
+//   - inside the main view render (ViewScope) the back buffer is replaced by a scene-sized "proxy" texture (the
+//     engine's ScreenDimensions shader constant follows the real target size by itself);
+//   - at the end of the view render the proxy is upscaled onto the back buffer (postfx's FSR passes, or a bilinear
+//     StretchRect), so the HUD and menus draw at the full size.
+// The scale applies when the game creates its screen targets: at device creation and at every Reset. A change asks
+// the game for a device reset (fixes/displaymode.cpp).
+void SetRenderScale(int pct);
+int RenderScaleWanted();
+int RenderScaleApplied();  // the scale of the screen targets in use (100 = full size)
+// The main view render (render thread; postfx's detour of it). Calls the game's view render inside it.
+class ViewScope {
+public:
+    explicit ViewScope(IDirect3DDevice9* dev);
+    ~ViewScope();  // a proxy picture nobody upscaled: bilinear StretchRect onto the back buffer, which is then bound
+    // The scene-sized picture the game drew in this scope (nullptr when it drew straight into the back buffer).
+    IDirect3DTexture9* Proxy() const;
+    // The caller has put the proxy's picture into the back buffer and bound the back buffer.
+    void Resolved();
+    ViewScope(const ViewScope&) = delete;
+    ViewScope& operator=(const ViewScope&) = delete;
+
+private:
+    IDirect3DDevice9* dev_;
+    bool outer_;
+};
+struct RenderScaleState {
+    int wanted = 100, applied = 100;
+    unsigned sceneW = 0, sceneH = 0;              // the proxy's size (0 before the first scaled frame)
+    unsigned long long targetsScaled = 0;          // game screen targets created at the scene size
+    unsigned long long proxyFrames = 0;            // view renders that drew into the proxy
+    unsigned long long fallbacks = 0;              // proxies put on the back buffer by the bilinear fallback
+    unsigned long long viewports = 0, scissors = 0, rects = 0;  // game values scaled
+    unsigned long long scaledOutside = 0;          // scaled targets the game bound outside the view render
+};
+RenderScaleState GetRenderScaleState();
+// Logs the device calls of the next scaled view render (and the targets bound after it until Present), once. The first
+// scaled view render of a session is traced anyway.
+void RequestRenderScaleTrace();
 }  // namespace d3d9hook

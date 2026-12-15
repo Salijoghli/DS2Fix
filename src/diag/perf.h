@@ -27,7 +27,9 @@ enum Cpu : int {
     kGameCall,      // game work a DS2Fix tick listener started (GameCallScope): the game's time, not DS2Fix's
     kCpuCount
 };
-enum Gpu : int { kGpuShadows, kGpuAo, kGpuSharpen, kGpuGrain, kGpuLuma, kGpuSmaa, kGpuGrade, kGpuCount };  // kGpuLuma: diag/darken.cpp
+// kGpuLuma: diag/darken.cpp; kGpuView: the game's whole view render (shadows, scene, post chain; postfx's detour);
+// kGpuUpscale: render scale's upscale (FSR 1 or bilinear).
+enum Gpu : int { kGpuShadows, kGpuAo, kGpuSharpen, kGpuGrain, kGpuLuma, kGpuSmaa, kGpuGrade, kGpuView, kGpuUpscale, kGpuCount };
 
 void AddCpu(Cpu c, int64_t qpcTicks);
 int64_t Qpc();

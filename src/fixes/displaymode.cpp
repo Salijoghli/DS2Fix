@@ -419,6 +419,17 @@ void MouseTick() {
                      g_mouseFixes == 3 ? "; not logged again" : "");
 }
 
+std::atomic<const char*> g_resetWanted{nullptr};  // RequestDeviceReset: why (nullptr = none)
+
+// A reset asked for by another fix: once nothing else is resetting the device.
+void ResetTick(void* app, uint8_t* r, const RendererState& rs) {
+    const char* why = g_resetWanted.load();
+    if (!why || rs.resetPending || AppDirty(app)) return;
+    g_resetWanted = nullptr;
+    if (RequestReset(r)) logger::Info("Display: device reset for {} (the game's own reset path)", why);
+    else logger::Info("Display: device reset for {} not possible (renderer not writable): applies at the next start", why);
+}
+
 void OnTick() {
     g_gameThread = GetCurrentThreadId();
     auto ps = d3d9hook::GetPresentState();
@@ -444,6 +455,7 @@ void OnTick() {
     double now = timing::Seconds();
     FullscreenTick(now, app, r, rs, ps);
     VSyncTick(now, app, r, rs, ps);
+    ResetTick(app, r, rs);
     g_fsNow = rs.fullscreen ? 1 : 0;
     g_vsNow = VSyncOf(ps.interval);
     g_vsWanted = rs.vsMode == 1 ? 1 : rs.vsMode == 2 ? 0 : -1;
@@ -528,4 +540,5 @@ bool ProbeSetVSync(bool on) {
     g_probeCall = false;
     return true;
 }
+void RequestDeviceReset(const char* why) { g_resetWanted = why; }
 }  // namespace fixes::displaymode

@@ -25,3 +25,5 @@ if not exist "%FXC%" (
 "%FXC%" /nologo /O3 /T ps_3_0 /E WeightPS /Vn kSmaaWeightPS /Fh "%ROOT%\src\fixes\shaders\smaa_weight_ps.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1
 "%FXC%" /nologo /O3 /T vs_3_0 /E BlendVS /Vn kSmaaBlendVS /Fh "%ROOT%\src\fixes\shaders\smaa_blend_vs.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1
 "%FXC%" /nologo /O3 /T ps_3_0 /E BlendPS /Vn kSmaaBlendPS /Fh "%ROOT%\src\fixes\shaders\smaa_blend_ps.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T ps_3_0 /E main /Vn kFsrEasuPS /Fh "%ROOT%\src\fixes\shaders\fsr_easu_ps.h" "%ROOT%\src\fixes\shaders\fsr_easu.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T ps_3_0 /E main /Vn kFsrRcasPS /Fh "%ROOT%\src\fixes\shaders\fsr_rcas_ps.h" "%ROOT%\src\fixes\shaders\fsr_rcas.hlsl" || exit /b 1

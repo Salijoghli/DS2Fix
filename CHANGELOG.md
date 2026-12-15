@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Render scale with FSR 1**: the 3D picture can be drawn at 50 to 100 % of the screen size and scaled up with AMD
+  FidelityFX Super Resolution 1 (or plain bilinear) before the HUD, for more frame rate on weaker PCs; the HUD and menus
+  stay sharp. 100 % (off) by default. Mod Settings > Graphics > Display; the upscaler in DS2Fix.ini.
+  `[Graphics] RenderScale`, `Upscaler`
 - **No dark shade behind subtitles**: the dark gradient the game fades in over the bottom of the screen with every
   spoken line is gone; the subtitle text stays. On by default; turn it off for the game's look. Mod Settings >
   Accessibility > Vision > Hide dialogue shade. `[Subtitles] HideShade`
