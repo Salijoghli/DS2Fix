@@ -88,7 +88,9 @@
 #include <tlhelp32.h>
 #include <thread>
 
+#include "anisologic.h"
 #include "d3d9hook.h"
+#include "diag/perf.h"
 #include "gfxmetrics.h"
 #include "hudpresetlogic.h"
 #include "presetlogic.h"
@@ -195,7 +197,7 @@ bool PlaceShadowOnly() { return !g_places.empty() && g_places[g_placeIdx].shadow
 
 enum class Id {
     Control, DrawDistance, StableLights, FilmGrain, Sharpen, DepthOfField, Bloom, ColorGrading, GodRays, HeatHaze, MaxFps, Fov, HudHide,
-    AmbientOcclusion, GameSsao
+    AmbientOcclusion, GameSsao, Anisotropy, Smaa, Brightness, Contrast, Saturation
 };
 
 struct Target {
@@ -217,6 +219,11 @@ const Target kTargets[] = {
     {Id::Sharpen, L"PostFX", L"Sharpen", {100, 0}, false},
     {Id::AmbientOcclusion, L"PostFX", L"AmbientOcclusion", {100, 0}, false},
     {Id::GameSsao, L"Graphics", L"GameSSAO", {1, 2, 0}, false},  // On, Off, Game (choice indices)
+    {Id::Anisotropy, L"Graphics", L"Anisotropy", {4, 0}, false},  // 16, Game (choice indices)
+    {Id::Smaa, L"PostFX", L"Antialiasing", {1, 0}, false},       // SMAA, Off
+    {Id::Brightness, L"PostFX", L"Brightness", {1.5f, 0.5f, 1}, false},
+    {Id::Contrast, L"PostFX", L"Contrast", {1.5f, 0.5f, 1}, false},
+    {Id::Saturation, L"PostFX", L"Saturation", {1.5f, 0.5f, 1}, false},
     {Id::DepthOfField, L"PostFX", L"DepthOfField", {0, 2}, false},
     {Id::Bloom, L"PostFX", L"Bloom", {0, 3}, false},
     {Id::ColorGrading, L"PostFX", L"ColorGrading", {0, 1}, true},
@@ -440,11 +447,18 @@ struct Snap {
     fixes::drawdistance::TestState dd;
     double cap;
     fixes::fov::State fov;
+    d3d9hook::AnisoState af;
 };
 Snap TakeSnap() {
     return {fixes::postfx::GetTestState(), fixes::lightfade::GetTestState(), fixes::drawdistance::GetTestState(),
-            fixes::framelimiter::GameplayCap(), fixes::fov::GetState()};
+            fixes::framelimiter::GameplayCap(), fixes::fov::GetState(), d3d9hook::GetAnisoState()};
 }
+// Choice index of [Graphics] Anisotropy -> the level it asks for.
+int AnisoLevelOf(float index) { return anisologic::kLevels[std::clamp(static_cast<int>(index), 0, anisologic::kCount - 1)]; }
+float AdjustOf(const fixes::postfx::TestState& p, Id id) {
+    return id == Id::Brightness ? p.brightness : id == Id::Contrast ? p.contrast : p.saturation;
+}
+bool AdjustDefaults(const fixes::postfx::TestState& p) { return p.brightness == 1.0f && p.contrast == 1.0f && p.saturation == 1.0f; }
 
 bool Near(float a, float b, float eps = 0.001f) { return std::fabs(a - b) <= eps; }
 
@@ -576,6 +590,49 @@ StateResult CheckState(Id id, float v, const Snap& s0, const Snap& s1, bool natu
             r.text = b;
             break;
         }
+        case Id::Anisotropy: {
+            const auto& a = s1.af;
+            int want = anisologic::Clamp(AnisoLevelOf(v), a.capsMax, a.capsMinAniso);
+            unsigned long long worldBinds = a.binds[anisologic::kWorld] - s0.af.binds[anisologic::kWorld];
+            unsigned long long otherBinds = 0;
+            for (int k = 0; k < anisologic::kClassCount; ++k)
+                if (k != anisologic::kWorld) otherBinds += a.binds[k] - s0.af.binds[k];
+            bool readback = a.readbacks > s0.af.readbacks;
+            r.ok = p.anisotropy == AnisoLevelOf(v) && a.level == want;
+            if (want >= 2)  // the device's own sampler states, read back during the case
+                r.ok = r.ok && readback && a.rbWorldAniso > 0 && a.rbWorldMissed == 0 && a.rbOtherAniso == 0 &&
+                       a.rbMaxAniso == static_cast<unsigned>(want);
+            std::snprintf(b, sizeof b,
+                          "level %d applied (device max %u); texture binds: %llu world, %llu other (render targets %llu, one mip %llu, "
+                          "not 2D %llu, dynamic %llu, none %llu); read-back%s: world stages anisotropic %d (max %u), world at the game's "
+                          "filter %d (missed %d), other stages anisotropic %d, other at the game's filter %d, cache mismatch %d; stages "
+                          "with world textures %#x, forced %#x",
+                          a.level, a.capsMax, worldBinds, otherBinds, a.binds[anisologic::kRenderTarget] - s0.af.binds[anisologic::kRenderTarget],
+                          a.binds[anisologic::kOneLevel] - s0.af.binds[anisologic::kOneLevel],
+                          a.binds[anisologic::kNotTexture2D] - s0.af.binds[anisologic::kNotTexture2D],
+                          a.binds[anisologic::kDynamic] - s0.af.binds[anisologic::kDynamic], a.binds[0] - s0.af.binds[0],
+                          readback ? "" : " (none in the window: values from before)", a.rbWorldAniso, a.rbMaxAniso, a.rbWorldOther,
+                          a.rbWorldMissed, a.rbOtherAniso, a.rbOtherKept, a.rbCacheMismatch, a.stagesWorld, a.stagesForced);
+            r.text = b;
+            break;
+        }
+        case Id::Smaa: {
+            uint32_t runs = p.smaaRuns - s0.pfx.smaaRuns;
+            r.ok = p.smaa == (v != 0) && !p.smaaFailed && (v != 0 ? runs > 0 : runs == 0);
+            std::snprintf(b, sizeof b, "SMAA %s applied, ran %u x%s", p.smaa ? "on" : "off", runs, p.smaaFailed ? " (FAILED: see the PostFX lines)" : "");
+            r.text = b;
+            break;
+        }
+        case Id::Brightness:
+        case Id::Contrast:
+        case Id::Saturation: {
+            uint32_t runs = p.gradeRuns - s0.pfx.gradeRuns;
+            r.ok = Near(AdjustOf(p, id), v) && (AdjustDefaults(p) ? runs == 0 : runs > 0);
+            std::snprintf(b, sizeof b, "brightness %.2f, contrast %.2f, saturation %.2f applied, pass ran %u x", p.brightness, p.contrast,
+                          p.saturation, runs);
+            r.text = b;
+            break;
+        }
         case Id::Control:
             r.ok = Near(p.bloom, v);
             r.text = "bloom re-applied at the player's value";
@@ -610,6 +667,11 @@ bool StateAtOriginal(Id id, float orig) {
         case Id::DrawDistance: return Near(fixes::drawdistance::GetTestState().scale, std::clamp(orig, 0.5f, 3.0f));
         case Id::AmbientOcclusion: return Near(p.ao, std::clamp(orig, 0.0f, 100.0f) / 100);
         case Id::GameSsao: return p.gameSsao == static_cast<int>(orig);
+        case Id::Anisotropy: return p.anisotropy == AnisoLevelOf(orig);
+        case Id::Smaa: return p.smaa == (orig != 0);
+        case Id::Brightness:
+        case Id::Contrast:
+        case Id::Saturation: return Near(AdjustOf(p, id), std::clamp(orig, 0.5f, 1.5f));
         case Id::Fov: return true;  // no module state to read; the shadow check compares pictures
         case Id::HudHide: return true;
         case Id::MaxFps: {
@@ -659,9 +721,9 @@ struct Case {
     float fov = 0;     // FOV scale held (switched live) for base, value and restored frames; 0 = the player's
 };
 
-enum class Phase { WaitGameplay, Travel, Still, Baseline, HudProbe, Cases, Presets, DeathShadow, Turn, Orbit, Finish, Done };
+enum class Phase { WaitGameplay, Travel, Still, Baseline, HudProbe, Cases, Cost, Presets, DeathShadow, Turn, Orbit, Finish, Done };
 const char* PhaseName(Phase p) {
-    static const char* kNames[] = {"waiting", "travel", "camera settling", "baseline", "HUD probe", "cases", "presets",
+    static const char* kNames[] = {"waiting", "travel", "camera settling", "baseline", "HUD probe", "cases", "cost", "presets",
                                    "Death's shadow", "camera turn", "camera orbit", "finish", "done"};
     return kNames[static_cast<int>(p)];
 }
@@ -889,8 +951,20 @@ float BlockNeed8() { return std::max(0.6f, g_controlBlocks8 * 1.5f + 0.4f); }
 constexpr float kAoBrightLossMax = 0.10f, kAoMeanDropMin = 0.02f, kAoMeanDropMax = 0.15f, kAoCreaseMin = 1.0f;
 
 bool g_dofSharper = false;  // the DoF case being judged lowers the strength (expects more detail)
+bool c_afUp = true;         // the anisotropy case being judged raises the level (expects more detail)
+bool c_smaaOn = true;       // the SMAA case being judged switches it on
+float c_adjustRatio = 1;    // brightness / contrast / saturation: the value over the player's value
+std::string c_caseFile;     // the case's capture name
 bool g_hudPresent = true;   // the health portrait is where the sharpen check looks (HUD probe)
 float g_hudProbeDiff = 0;
+// HUD probe patches (shown / hidden): whether the health portrait is still on screen in a later frame (the game fades
+// the health HUD out after a while without fighting).
+Image g_hudShownPatch, g_hudHiddenPatch;
+bool HudShownIn(const Capture& c) {
+    if (!g_hudPresent || g_hudShownPatch.empty()) return false;
+    Diff ds = Compare(c.hud, g_hudShownPatch), dh = Compare(c.hud, g_hudHiddenPatch);
+    return ds.valid && dh.valid && ds.meanAbs < dh.meanAbs && ds.meanAbs < 4.0f;
+}
 
 float HudHfChange(const Capture& a, const Capture& b) {
     float ha = HighFreq(a.hud), hb = HighFreq(b.hud);
@@ -917,6 +991,59 @@ ImageResult CompareImages(Id id, const Capture& base, const Capture& cap, const 
     if (id == Id::FilmGrain || id == Id::Sharpen) {
         r.visible = std::fabs(hv) > std::max(0.08f, g_hfNoise * 3);
         r.restored = r.restored && std::fabs(hr) <= std::max(0.05f, g_hfNoise * 2 + 0.03f);
+    } else if (id == Id::Anisotropy) {
+        // Sharper texture detail where surfaces are seen at an angle: more fine detail in the native crop (16x) or less
+        // (back to the game's), never a different picture otherwise.
+        bool up = c_afUp;
+        r.visible = std::fabs(hv) > std::max(0.02f, g_hfNoise * 3) && (hv > 0) == up;
+        r.restored = r.restored && std::fabs(hr) <= std::max(0.02f, g_hfNoise * 2 + 0.01f);
+    } else if (id == Id::Smaa) {
+        // Edge pixels change, flat pixels don't (native crop), against what the restored frame changes (animation).
+        EdgeChange e = EdgeFlatChange(base.crop, cap.crop, rest.crop);
+        char t[300];
+        std::snprintf(t, sizeof t,
+                      "; edge pixels %d: luma moved %.2f (restored %.2f), flat pixels %d: moved %.3f (restored %.3f), flat pixels "
+                      "moved by more than 2: %+.2f%% vs restored",
+                      e.edgePx, e.edge, e.edgeRest, e.flatPx, e.flat, e.flatRest, e.flatMovedPct);
+        r.text += t;
+        bool edgesMoved = e.edge - e.edgeRest >= 0.5f;
+        bool flatKept = e.flat - e.flatRest <= 0.3f && e.flatMovedPct <= 0.5f;
+        r.visible = e.edgePx >= 100 && edgesMoved && flatKept;
+        // Switching it on: the verdict comes from the same frame right before and after the pass (no animation in
+        // between), the middle crop: edges must move, flat pixels must stay exactly.
+        fixes::postfx::SmaaGrab g;
+        if (c_smaaOn && fixes::postfx::TakeSmaaGrab(g) && g.w > 0) {
+            Image before, after;
+            before.w = after.w = g.w, before.h = after.h = g.h;
+            before.rgb = g.before, after.rgb = g.after;
+            EdgeChange s = EdgeFlatChange(before, after, before);
+            Diff all = Compare(before, after, 2);
+            std::snprintf(t, sizeof t,
+                          "; same frame before / after the pass (%dx%d): edge pixels %d moved %.2f, flat pixels %d moved %.4f "
+                          "(%.2f%% by more than 2), %.2f%% of all pixels changed by more than 2",
+                          g.w, g.h, s.edgePx, s.edge, s.flatPx, s.flat, s.flatMovedPct, all.changedPct);
+            r.text += t;
+            r.visible = s.edgePx >= 100 && s.flatPx >= 100 && s.edge >= 0.5f && s.flat <= 0.05f && s.flatMovedPct <= 0.1f;
+            SaveBmp(before, c_caseFile + "_same_a_before");
+            SaveBmp(after, c_caseFile + "_same_b_after");
+        } else if (c_smaaOn) {
+            r.text += "; no same-frame grab from the pass";
+        }
+    } else if (id == Id::Brightness || id == Id::Contrast || id == Id::Saturation) {
+        Stats mb = Measure(base.thumb), mv = Measure(cap.thumb);
+        PictureSpread pb = MeasureSpread(base.thumb), pv = MeasureSpread(cap.thumb);
+        float lumaRatio = mb.luma > 0 ? mv.luma / mb.luma : 0, stdRatio = pb.lumaStd > 0 ? pv.lumaStd / pb.lumaStd : 0,
+              chromaRatio = pb.chroma > 0 ? pv.chroma / pb.chroma : 0;
+        char t[200];
+        std::snprintf(t, sizeof t, "; mean luma x%.3f, contrast (luma spread) x%.3f, saturation (chroma) x%.3f", lumaRatio, stdRatio,
+                      chromaRatio);
+        r.text += t;
+        float ratio = id == Id::Brightness ? lumaRatio : id == Id::Contrast ? stdRatio : chromaRatio;
+        float want = c_adjustRatio;  // the value over the player's
+        // Down to 0.5: about the ratio (no clipping); up: clipping takes some, so at least 40% of the step.
+        if (want < 1.0f) r.visible = ratio < 1.0f - (1.0f - want) * 0.6f && ratio > want * 0.8f;
+        else if (want > 1.0f) r.visible = ratio > 1.0f + (want - 1.0f) * 0.4f;
+        else r.visible = std::fabs(ratio - 1.0f) < 0.01f;
     } else if (id == Id::DepthOfField) {
         // With the forced focus everything is in the blur range: a lower strength must sharpen the frame, a higher one
         // blur it. Judged on the detail of the native crop: blur hardly moves block averages, least in a dark scene.
@@ -977,6 +1104,10 @@ bool Evaluate(const Case& c, const Capture& rest) {
     StateResult st = CheckState(id, c.value, g_s0, g_s1);
     bool back = StateAtOriginal(id, c.original);
     g_dofSharper = c.value < c.original;
+    c_afUp = AnisoLevelOf(c.value) > AnisoLevelOf(c.original);
+    c_smaaOn = c.value != 0;
+    c_adjustRatio = c.original > 0 ? c.value / c.original : 1;
+    c_caseFile = c.file;
     if (id == Id::HeatHaze && g_s1.pfx.distortionFilled == g_s0.pfx.distortionFilled) {
         st.ok = false;
         st.text += "; the test fill of the distortion buffer never ran (postfx.distortionClear hook missing?)";
@@ -1003,8 +1134,10 @@ bool Evaluate(const Case& c, const Capture& rest) {
     }
     std::string text = im.text + "; state: " + st.text + (back ? "" : "; module NOT back at the player's value");
     SaveBmp(g_value.thumb, c.file);
-    if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::DepthOfField || id == Id::AmbientOcclusion)
+    if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::DepthOfField || id == Id::AmbientOcclusion || id == Id::Anisotropy ||
+        id == Id::Smaa)
         SaveBmp(g_value.crop, c.file + "_crop");
+    if (id == Id::Anisotropy || id == Id::Smaa) SaveBmp(g_base.crop, c.file + "_a_base_crop");
     if (id == Id::DepthOfField) SaveBmp(g_base.crop, c.file + "_a_base_crop");
     if (id == Id::Sharpen) {
         SaveBmp(g_base.hud, c.file + "_hud_a_base");
@@ -1024,11 +1157,12 @@ bool Evaluate(const Case& c, const Capture& rest) {
                                                  : id == Id::HeatHaze     ? "; with the distortion buffer filled by the test"
                                                                           : "; with every light faded out while the fix is off";
     // The forced cases put the effect into every scene: no change there means the option doesn't reach the picture.
-    else if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::AmbientOcclusion || Forced(id)) {
+    else if (id == Id::FilmGrain || id == Id::Sharpen || id == Id::AmbientOcclusion || id == Id::Smaa || id == Id::Brightness ||
+             id == Id::Contrast || id == Id::Saturation || Forced(id)) {
         status = "FAIL";
         text += id == Id::DepthOfField ? "; no (or the wrong) change with everything in the blur range" : "; no visible change";
     }
-    else if (id == Id::DrawDistance) status = "STATE-ONLY", text += "; no visible change from a still camera";
+    else if (id == Id::DrawDistance || id == Id::Anisotropy) status = "STATE-ONLY", text += "; no visible change from a still camera";
     else if (!st.inScene) status = "STATE-ONLY", text += "; effect not in this scene";
     else status = "WARN", text += "; effect active in the scene but no visible change";
     if (id == Id::Sharpen && st.ok) {
@@ -1051,6 +1185,17 @@ bool Evaluate(const Case& c, const Capture& rest) {
             if (!std::strcmp(status, "PASS")) status = "FAIL";
         }
     }
+    if (id == Id::Smaa || id == Id::Brightness || id == Id::Contrast || id == Id::Saturation) {
+        // These work on the 3D picture before the HUD. The health portrait patch is only a note here: it is at a fixed
+        // place (the default layout) and the game fades the health HUD out, so it often shows the scene. The verdict
+        // is "Picture adjust before the HUD" (cost phase: HUD shown / hidden frames, gfxmetrics::HudKept).
+        Diff hv = Compare(g_base.hud, g_value.hud), hr = Compare(g_base.hud, rest.hud);
+        char h[200];
+        std::snprintf(h, sizeof h, "; portrait patch diff %.2f (restored %.2f)%s", hv.meanAbs, hr.meanAbs,
+                      HudShownIn(g_base) ? "" : " (the portrait may not be there)");
+        text += h;
+    }
+    if (id == Id::Anisotropy && !std::strcmp(status, "STATE-ONLY")) text += " (no surface at a shallow angle in the crop?)";
     if (id == Id::AmbientOcclusion && c.value > c.original) {
         // Occlusion darkens creases, not the frame, and never light sources: the brightest 2 % of the baseline (flames,
         // lamps, glow) must keep their brightness, the frame's mean brightness must drop visibly but not much, and the
@@ -1444,6 +1589,25 @@ void StateChecks(IDirect3DDevice9* dev) {
                       t.hooked ? "yes" : "NO", t.slices, t.shortened, t.workMs, sleepMs, sleepMs < 3.0 ? "1 ms" : "NOT 1 ms");
         Report(ok ? "STATE-ONLY" : "FAIL", "GameTiming (high fps)", b);
     }
+    {
+        // The new picture options at their defaults draw nothing and change no sampler state (so the frame is the
+        // game's own), as far as the player's settings are at the defaults.
+        auto p = fixes::postfx::GetTestState();
+        auto a = d3d9hook::GetAnisoState();
+        std::string text;
+        bool ok = true, any = false;
+        auto add = [&](bool atDefault, bool fine, const std::string& what) {
+            if (!atDefault) return;
+            any = true;
+            ok &= fine;
+            text += (text.empty() ? "" : "; ") + what + (fine ? "" : " (NOT idle)");
+        };
+        add(p.anisotropy == 0, a.forced == 0, "Anisotropy Game: " + std::to_string(a.forced) + " sampler states changed");
+        add(!p.smaa, p.smaaRuns == 0, "Antialiasing Off: SMAA drawn " + std::to_string(p.smaaRuns) + " x");
+        add(AdjustDefaults(p), p.gradeRuns == 0, "brightness / contrast / saturation 1.0: pass drawn " + std::to_string(p.gradeRuns) + " x");
+        // The counters run from the start of the launch: only the first place has seen no case yet.
+        if (any && g_placeIdx == 0) Report(ok ? "PASS" : "FAIL", "Picture options at defaults", text + " since the start");
+    }
 }
 
 void WriteReport() {
@@ -1637,9 +1801,73 @@ bool g_presetsDone = false;
 
 bool g_deathShadowDone = false;
 
+// ---- cost window: what the new picture options cost, frame rate uncapped (MaxFps 0 for these few seconds only).
+// Each setting off / on twice, alternating, so a drift of the scene's own cost doesn't land on one side; per window
+// 1 s settling and 3 s of frame times, plus the GPU time of DS2Fix's SMAA / picture adjust passes (timestamp queries).
+struct CostStep {
+    const wchar_t* section;
+    const wchar_t* key;
+    const wchar_t* value;
+    int group;  // 0 anisotropy, 1 SMAA, 2 picture adjust
+    bool on;
+};
+const CostStep kCostSteps[] = {
+    {L"Graphics", L"Anisotropy", L"Game", 0, false}, {L"Graphics", L"Anisotropy", L"16", 0, true},
+    {L"Graphics", L"Anisotropy", L"Game", 0, false}, {L"Graphics", L"Anisotropy", L"16", 0, true},
+    {L"PostFX", L"Antialiasing", L"Off", 1, false},  {L"PostFX", L"Antialiasing", L"SMAA", 1, true},
+    {L"PostFX", L"Antialiasing", L"Off", 1, false},  {L"PostFX", L"Antialiasing", L"SMAA", 1, true},
+    {L"PostFX", L"Saturation", L"1", 2, false},      {L"PostFX", L"Saturation", L"1.2", 2, true},
+};
+constexpr double kCostSettleSec = 1.0, kCostMeasureSec = 3.0;
+struct CostResult {
+    double ms = 0;
+    int frames = 0;
+    double gpuMs = 0;  // per frame the pass ran in
+};
+std::vector<CostResult> g_costRes;
+Capture g_hudCaps[4];  // HUD check: brightness 1.0 / 0.5 x HUD shown / hidden
+size_t g_costStep = 0;
+int g_hudStep = 0;
+double g_costGpu0 = 0;
+uint64_t g_costGpuF0 = 0;
+diag::perf::Gpu CostGpuKind(int group) { return group == 2 ? diag::perf::kGpuGrade : diag::perf::kGpuSmaa; }
+
+void ReportCost() {
+    static const char* kNames[] = {"anisotropic filtering 16x", "SMAA", "picture adjust (saturation 1.2)"};
+    for (int g = 0; g < 3; ++g) {
+        double off = 0, on = 0, gpu = 0;
+        int nOff = 0, nOn = 0, nGpu = 0, frames = 0;
+        for (size_t i = 0; i < g_costRes.size() && i < std::size(kCostSteps); ++i) {
+            if (kCostSteps[i].group != g) continue;
+            const CostResult& r = g_costRes[i];
+            frames += r.frames;
+            if (kCostSteps[i].on) {
+                on += r.ms, ++nOn;
+                if (r.gpuMs > 0) gpu += r.gpuMs, ++nGpu;
+            } else {
+                off += r.ms, ++nOff;
+            }
+        }
+        if (!nOff || !nOn) continue;
+        off /= nOff, on /= nOn;
+        char b[300];
+        std::snprintf(b, sizeof b, "uncapped: off %.2f ms (%.0f fps), on %.2f ms (%.0f fps): %+.2f ms per frame (%+.1f%%), %d frames%s",
+                      off, off > 0 ? 1000 / off : 0, on, on > 0 ? 1000 / on : 0, on - off, off > 0 ? (on / off - 1) * 100 : 0, frames,
+                      g == 0 ? "" : nGpu ? "" : "; GPU time: not measured (no timed frames)");
+        std::string text = b;
+        if (g > 0 && nGpu) {
+            std::snprintf(b, sizeof b, "; GPU time of the pass %.3f ms", gpu / nGpu);
+            text += b;
+        }
+        Report("INFO", std::string("Cost: ") + kNames[g], text);
+    }
+}
+
+bool g_costDone = false;  // once per launch (the first place)
 Phase AfterCases() {
     if (g_shadowsOnly || g_bisect) return Phase::Orbit;
     if (PlaceShadowOnly()) return g_deathShadowDone ? Phase::Finish : Phase::DeathShadow;
+    if (!g_costDone) return Phase::Cost;
     if (!g_presetsDone) return Phase::Presets;
     if (!g_deathShadowDone) return Phase::DeathShadow;
     return !g_poses.empty() && g_turn.size() >= 2 ? Phase::Turn : Phase::Orbit;
@@ -2885,6 +3113,8 @@ void Tick(IDirect3DDevice9* dev) {
                         g_phase = Phase::Finish;
                         return;
                     }
+                    if (c.t->id == Id::Anisotropy) d3d9hook::RequestAnisoReadback();
+                    if (c.t->id == Id::Smaa && c.value != 0) fixes::postfx::RequestSmaaGrab();
                     g_waitLeft = fps ? kFpsSettleSec : kSettleSec;
                     g_intervals.clear();
                     g_sub = 1;
@@ -2958,6 +3188,83 @@ void Tick(IDirect3DDevice9* dev) {
                     return;
             }
         }
+        case Phase::Cost: {
+            g_frameWhat = "cost window";
+            const CostStep& st = kCostSteps[g_costStep];
+            switch (g_sub) {
+                case 0:
+                    if (g_costStep == 0) g_costRes.assign(std::size(kCostSteps), CostResult{});
+                    ApplyText(Find(L"FrameLimiter", L"MaxFps"), L"0");
+                    ApplyText(Find(st.section, st.key), st.value);
+                    g_waitLeft = kCostSettleSec;
+                    g_sub = 1;
+                    return;
+                case 1:
+                    if (!Wait(dt)) return;
+                    g_intervals.clear();
+                    diag::perf::GpuTotal(CostGpuKind(st.group), g_costGpu0, g_costGpuF0);
+                    g_waitLeft = kCostMeasureSec;
+                    g_sub = 2;
+                    return;
+                case 2: {
+                    if (fixes::gamestate::InGameplay() && dt > 0) g_intervals.push_back(dt);
+                    if (!Wait(dt)) return;
+                    FrameStats f = Frames(g_intervals);
+                    double gms = 0;
+                    uint64_t gf = 0;
+                    diag::perf::GpuTotal(CostGpuKind(st.group), gms, gf);
+                    CostResult& r = g_costRes[g_costStep];
+                    r.ms = f.meanMs;
+                    r.frames = f.frames;
+                    r.gpuMs = gf > g_costGpuF0 ? (gms - g_costGpu0) / static_cast<double>(gf - g_costGpuF0) : 0;
+                    g_sub = 0;
+                    if (++g_costStep >= std::size(kCostSteps)) {
+                        RestoreAll();
+                        ReportCost();
+                        g_costStep = 0;
+                        g_hudStep = 0;
+                        g_sub = 10;
+                    }
+                    return;
+                }
+                // Before the HUD: brightness 1.0 / 0.5, each with the HUD shown and hidden (gfxmetrics::HudKept).
+                case 10:
+                    ApplyText(Find(L"PostFX", L"Brightness"), g_hudStep < 2 ? L"1" : L"0.5");
+                    ApplyText(Find(L"HUD", L"HideAll"), g_hudStep % 2 ? L"1" : L"0");
+                    g_waitLeft = kSettleSec * 1.5;
+                    g_sub = 11;
+                    return;
+                case 11: {
+                    if (!Wait(dt)) return;
+                    g_hudCaps[g_hudStep] = Grab(dev);
+                    if (++g_hudStep < 4) {
+                        g_sub = 10;
+                        return;
+                    }
+                    RestoreAll();
+                    HudKeep k = HudKept(g_hudCaps[0].thumb, g_hudCaps[1].thumb, g_hudCaps[2].thumb, g_hudCaps[3].thumb);
+                    char b[300];
+                    std::snprintf(b, sizeof b,
+                                  "brightness 0.5 against 1.0, HUD shown / hidden: %d HUD pixels, %d over a scene that changed, "
+                                  "%.1f%% of those kept their value (opaque HUD: needs 25%%); %.1f%% of the scene changed",
+                                  k.hudPx, k.eligible, k.keptPct, k.sceneMovedPct);
+                    bool judged = k.eligible >= 50 && k.sceneMovedPct >= 50;
+                    Report(!judged ? "STATE-ONLY" : k.keptPct >= 25 ? "PASS" : "FAIL", "Picture adjust before the HUD",
+                           std::string(b) + (judged ? "" : " (not judged: too few HUD pixels on screen)"));
+                    SaveBmp(g_hudCaps[0].thumb, "hudcheck_a_off_shown");
+                    SaveBmp(g_hudCaps[2].thumb, "hudcheck_b_on_shown");
+                    SaveBmp(g_hudCaps[3].thumb, "hudcheck_c_on_hidden");
+                    for (auto& c : g_hudCaps) c = Capture{};
+                    g_costDone = true;
+                    g_waitLeft = kFpsSettleSec;
+                    g_base = Grab(dev);
+                    g_sub = 0;
+                    g_phase = AfterCases();
+                    return;
+                }
+            }
+            return;
+        }
         case Phase::HudProbe:
             switch (g_sub) {
                 case 0:
@@ -2972,6 +3279,8 @@ void Tick(IDirect3DDevice9* dev) {
                     Diff d = Compare(g_base.hud, hidden.hud);
                     g_hudProbeDiff = d.meanAbs;
                     g_hudPresent = d.valid && d.meanAbs > 4.0f;
+                    g_hudShownPatch = g_base.hud;
+                    g_hudHiddenPatch = hidden.hud;
                     char t[160];
                     std::snprintf(t, sizeof t, "HUD probe: health portrait %s (patch diff %.1f with the HUD hidden)",
                                   g_hudPresent ? "on screen" : "NOT on screen", g_hudProbeDiff);

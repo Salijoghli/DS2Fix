@@ -2,11 +2,13 @@
 
 #include <windows.h>
 #include <d3d9.h>
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <format>
 #include <string>
 
+#include "anisologic.h"
 #include "diag/perf.h"
 #include "iat.h"
 #include "log.h"
@@ -34,6 +36,7 @@ constexpr int kDeviceDrawPrimitive = 81;
 constexpr int kDeviceDrawIndexedPrimitive = 82;
 constexpr int kDeviceSetTexture = 65;
 constexpr int kDeviceSetPixelShaderConstantF = 109;
+constexpr int kDeviceSetSamplerState = 69;
 
 using Clear_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
 using DrawPrimitive_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT);
@@ -52,6 +55,95 @@ void (*g_drawObserver)(IDirect3DDevice9*, int, unsigned, unsigned, bool) = nullp
 void (*g_drawAfter)(IDirect3DDevice9*) = nullptr;
 IDirect3DBaseTexture9* g_boundTex[16] = {};
 float g_psConst[256][4] = {};
+
+// ---- anisotropic filtering (anisologic.h)
+using SetSamplerState_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, D3DSAMPLERSTATETYPE, DWORD);
+SetSamplerState_t g_SetSamplerState;
+thread_local int t_own = 0;  // DS2Fix's own drawing on this thread (OwnDrawScope)
+std::atomic<int> g_afRequested{0}, g_afLevel{0};
+std::atomic<unsigned> g_afCapsMax{0};
+std::atomic<bool> g_afCapsMinAniso{false}, g_afReadback{false};
+// Per pixel sampler 0..15, render thread: what the game set (MINFILTER, MAXANISOTROPY; the D3D9 defaults after
+// creation and Reset), what DS2Fix put on the device, and the class of the texture bound there.
+struct AfSampler {
+    DWORD gameMin = D3DTEXF_POINT, gameAniso = 1;
+    DWORD appliedMin = D3DTEXF_POINT, appliedAniso = 1;
+    uint8_t cls = 0;  // anisologic::Class, 0 = no texture
+};
+AfSampler g_af[16];
+std::atomic<unsigned long long> g_afBinds[anisologic::kClassCount]{}, g_afForced{0}, g_afReadbacks{0};
+std::atomic<unsigned> g_afStagesWorld{0}, g_afStagesForced{0};
+std::atomic<int> g_rbWorldAniso{0}, g_rbWorldOther{0}, g_rbWorldMissed{0}, g_rbOtherAniso{0}, g_rbOtherKept{0},
+    g_rbCacheMismatch{0};
+std::atomic<unsigned> g_rbMaxAniso{0};
+// The class is tagged on the texture itself (private data), so a pointer reused by a new texture can't inherit it.
+constexpr GUID kAfClassGuid = {0x5d2f1a3c, 0x7b41, 0x4c2e, {0x9a, 0x61, 0x3e, 0x0b, 0x52, 0xd4, 0x8f, 0x17}};
+
+uint8_t ClassOf(IDirect3DBaseTexture9* tex) {
+    if (!tex) return 0;
+    uint8_t cls = 0;
+    DWORD size = sizeof cls;
+    if (SUCCEEDED(tex->GetPrivateData(kAfClassGuid, &cls, &size)) && size == sizeof cls && cls) return cls;
+    D3DRESOURCETYPE type = tex->GetType();
+    unsigned levels = tex->GetLevelCount();
+    unsigned long usage = 0;
+    if (type == D3DRTYPE_TEXTURE) {
+        D3DSURFACE_DESC d{};
+        if (SUCCEEDED(static_cast<IDirect3DTexture9*>(tex)->GetLevelDesc(0, &d))) usage = d.Usage;
+    }
+    cls = anisologic::Classify(static_cast<int>(type), levels, usage);
+    tex->SetPrivateData(kAfClassGuid, &cls, sizeof cls, 0);
+    return cls;
+}
+
+// Puts what the stage should have on the device (only what differs from what DS2Fix last set).
+void AfSync(IDirect3DDevice9* dev, DWORD stage, int level) {
+    AfSampler& a = g_af[stage];
+    anisologic::Want w = anisologic::For(a.gameMin, a.gameAniso, a.cls == anisologic::kWorld, level);
+    if (w.maxAniso != a.appliedAniso) {
+        g_SetSamplerState(dev, stage, D3DSAMP_MAXANISOTROPY, w.maxAniso);
+        a.appliedAniso = w.maxAniso;
+    }
+    if (w.minFilter != a.appliedMin) {
+        g_SetSamplerState(dev, stage, D3DSAMP_MINFILTER, w.minFilter);
+        a.appliedMin = w.minFilter;
+        if (w.minFilter == D3DTEXF_ANISOTROPIC && a.gameMin != D3DTEXF_ANISOTROPIC) {
+            g_afForced.fetch_add(1, std::memory_order_relaxed);
+            g_afStagesForced.fetch_or(1u << stage, std::memory_order_relaxed);
+        }
+    }
+}
+
+// The device's sampler states of all 16 stages against the texture classes and what the hook set (graphics self-test).
+void AfReadback(IDirect3DDevice9* dev, int level) {
+    int worldAniso = 0, worldOther = 0, worldMissed = 0, otherAniso = 0, otherKept = 0, mismatch = 0;
+    unsigned maxAniso = 0;
+    for (DWORD s = 0; s < 16; ++s) {
+        const AfSampler& a = g_af[s];
+        if (!a.cls) continue;
+        DWORD mn = 0, an = 0;
+        if (FAILED(dev->GetSamplerState(s, D3DSAMP_MINFILTER, &mn)) || FAILED(dev->GetSamplerState(s, D3DSAMP_MAXANISOTROPY, &an))) return;
+        if (mn != a.appliedMin || an != a.appliedAniso) ++mismatch;
+        if (a.cls == anisologic::kWorld) {
+            if (mn == D3DTEXF_ANISOTROPIC) ++worldAniso, maxAniso = std::max<unsigned>(maxAniso, an);
+            else {
+                ++worldOther;
+                if (level >= 2 && a.gameMin == D3DTEXF_LINEAR) ++worldMissed;
+            }
+        } else if (mn == D3DTEXF_ANISOTROPIC && a.gameMin != D3DTEXF_ANISOTROPIC) {
+            ++otherAniso;
+        } else {
+            ++otherKept;
+        }
+    }
+    g_rbWorldAniso = worldAniso, g_rbWorldOther = worldOther, g_rbWorldMissed = worldMissed;
+    g_rbOtherAniso = otherAniso, g_rbOtherKept = otherKept, g_rbCacheMismatch = mismatch, g_rbMaxAniso = maxAniso;
+    g_afReadbacks.fetch_add(1);
+}
+
+void AfResetState() {
+    for (auto& a : g_af) a = AfSampler{};
+}
 // Sun atlas counting (graphics self-test): render thread writes, Present publishes.
 bool g_atlasCounting = false;
 std::atomic<unsigned> g_atlasSize{0};
@@ -195,6 +287,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
                                                  : (pp->Windowed ? "windowed" : "fullscreen")),
                      ParamsText(pp), static_cast<uint32_t>(hr));
     if (SUCCEEDED(hr) && pp) NoteBackBuffer(pp);
+    if (SUCCEEDED(hr)) AfResetState();  // Reset puts every sampler state back to the defaults
     (SUCCEEDED(hr) ? g_resetsOk : g_resetsFailed).fetch_add(1);
     if (SUCCEEDED(hr) && g_cb.onAfterReset) g_cb.onAfterReset(device);
     return hr;
@@ -210,6 +303,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src,
     }
     {
         diag::perf::CpuScope scope(diag::perf::kOurPresent);
+        OwnDrawScope own;  // DS2Fix's drawing: not the game's sampler states
         for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
             if (g_listeners[i].onPresent) g_listeners[i].onPresent(device);
         if (g_cb.onPresent) g_cb.onPresent(device);
@@ -262,7 +356,38 @@ HRESULT STDMETHODCALLTYPE HookDrawIndexedPrimitive(IDirect3DDevice9* device, D3D
 }
 HRESULT STDMETHODCALLTYPE HookSetTexture(IDirect3DDevice9* device, DWORD stage, IDirect3DBaseTexture9* tex) {
     if (stage < 16) g_boundTex[stage] = tex;
-    return g_SetTexture(device, stage, tex);
+    HRESULT hr = g_SetTexture(device, stage, tex);
+    if (stage >= 16 || t_own || !g_SetSamplerState) return hr;
+    AfSampler& a = g_af[stage];
+    int level = g_afLevel.load(std::memory_order_relaxed);
+    // At Game with the stage already at the game's own state there is nothing to do (no texture query).
+    if (level < 2 && a.appliedMin == a.gameMin && a.appliedAniso == a.gameAniso) {
+        a.cls = 0xFF;  // not classified: AfSync treats it as not a world texture
+        return hr;
+    }
+    a.cls = ClassOf(tex);
+    g_afBinds[a.cls < anisologic::kClassCount ? a.cls : 0].fetch_add(1, std::memory_order_relaxed);
+    if (a.cls == anisologic::kWorld) g_afStagesWorld.fetch_or(1u << stage, std::memory_order_relaxed);
+    AfSync(device, stage, level);
+    if (a.cls == anisologic::kWorld && level >= 2 && g_afReadback.exchange(false)) AfReadback(device, level);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE HookSetSamplerState(IDirect3DDevice9* device, DWORD stage, D3DSAMPLERSTATETYPE type, DWORD value) {
+    if (stage >= 16 || t_own || (type != D3DSAMP_MINFILTER && type != D3DSAMP_MAXANISOTROPY))
+        return g_SetSamplerState(device, stage, type, value);
+    AfSampler& a = g_af[stage];
+    (type == D3DSAMP_MINFILTER ? a.gameMin : a.gameAniso) = value;
+    // Always passed on (with what the stage should have): the device may hold something else after a state block.
+    anisologic::Want w = anisologic::For(a.gameMin, a.gameAniso, a.cls == anisologic::kWorld,
+                                         g_afLevel.load(std::memory_order_relaxed));
+    HRESULT hr = g_SetSamplerState(device, stage, type, type == D3DSAMP_MINFILTER ? w.minFilter : w.maxAniso);
+    (type == D3DSAMP_MINFILTER ? a.appliedMin : a.appliedAniso) = type == D3DSAMP_MINFILTER ? w.minFilter : w.maxAniso;
+    if (type == D3DSAMP_MINFILTER && w.minFilter == D3DTEXF_ANISOTROPIC && value != D3DTEXF_ANISOTROPIC) {
+        g_afForced.fetch_add(1, std::memory_order_relaxed);
+        g_afStagesForced.fetch_or(1u << stage, std::memory_order_relaxed);
+    }
+    AfSync(device, stage, g_afLevel.load(std::memory_order_relaxed));  // the other state of the pair
+    return hr;
 }
 HRESULT STDMETHODCALLTYPE HookSetPsConstF(IDirect3DDevice9* device, UINT start, const float* data, UINT count) {
     if (data)
@@ -323,9 +448,24 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
             if (auto o = SwapVtable(*out, kDeviceDrawIndexedPrimitive, reinterpret_cast<void*>(&HookDrawIndexedPrimitive)))
                 g_DrawIndexedPrimitive = reinterpret_cast<DrawIndexedPrimitive_t>(o);
         }
+        // SetTexture / SetSamplerState: always (anisotropic filtering is switched live; at Game they pass through).
+        if (auto o = SwapVtable(*out, kDeviceSetTexture, reinterpret_cast<void*>(&HookSetTexture)))
+            g_SetTexture = reinterpret_cast<SetTexture_t>(o);
+        if (auto o = SwapVtable(*out, kDeviceSetSamplerState, reinterpret_cast<void*>(&HookSetSamplerState)))
+            g_SetSamplerState = reinterpret_cast<SetSamplerState_t>(o);
+        AfResetState();
+        {
+            D3DCAPS9 caps{};
+            if (SUCCEEDED((*out)->GetDeviceCaps(&caps))) {
+                g_afCapsMax = caps.MaxAnisotropy;
+                g_afCapsMinAniso = (caps.TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC) != 0;
+            }
+            SetAnisotropy(g_afRequested.load());
+            logger::Info("D3D9: anisotropic filtering up to {}x{}; setting {}", g_afCapsMax.load(),
+                         g_afCapsMinAniso.load() ? "" : " (no anisotropic minification)",
+                         g_afLevel.load() ? std::to_string(g_afLevel.load()) + "x" : std::string("Game"));
+        }
         if (g_drawBefore) {
-            if (auto o = SwapVtable(*out, kDeviceSetTexture, reinterpret_cast<void*>(&HookSetTexture)))
-                g_SetTexture = reinterpret_cast<SetTexture_t>(o);
             if (auto o = SwapVtable(*out, kDeviceSetPixelShaderConstantF, reinterpret_cast<void*>(&HookSetPsConstF)))
                 g_SetPsConstF = reinterpret_cast<SetPsConstF_t>(o);
         }
@@ -424,4 +564,38 @@ IDirect3DBaseTexture9* BoundTexture(unsigned stage) { return stage < 16 ? g_boun
 const float* PsConstant(unsigned reg) { return reg < 256 ? g_psConst[reg] : nullptr; }
 void SetAtlasSize(unsigned atlasSize) { g_atlasSize.store(atlasSize); }
 AtlasFrame LastAtlasFrame() { return {g_pubFrame.load(), g_pubDraws.load(), g_pubClears.load(), g_pubBinds.load()}; }
+
+OwnDrawScope::OwnDrawScope() { ++t_own; }
+OwnDrawScope::~OwnDrawScope() { --t_own; }
+
+void SetAnisotropy(int level) {
+    g_afRequested = level;
+    int use = anisologic::Clamp(level, g_afCapsMax.load(), g_afCapsMinAniso.load());
+    if (!g_afCapsMax.load()) use = level >= 2 ? level : 0;  // before the device: clamped once its caps are known
+    if (g_afLevel.exchange(use) != use && g_afCapsMax.load())
+        logger::Info("D3D9: anisotropic filtering {}{}", use ? std::to_string(use) + "x on world textures" : std::string("Game (the game's own filtering)"),
+                     use != level && level >= 2 ? std::format(" ({}x asked, the device does {}x)", level, g_afCapsMax.load()) : std::string());
+}
+
+AnisoState GetAnisoState() {
+    AnisoState a;
+    a.requested = g_afRequested.load();
+    a.level = g_afLevel.load();
+    a.capsMax = g_afCapsMax.load();
+    a.capsMinAniso = g_afCapsMinAniso.load();
+    for (int i = 0; i < anisologic::kClassCount; ++i) a.binds[i] = g_afBinds[i].load();
+    a.forced = g_afForced.load();
+    a.stagesWorld = g_afStagesWorld.load();
+    a.stagesForced = g_afStagesForced.load();
+    a.readbacks = g_afReadbacks.load();
+    a.rbWorldAniso = g_rbWorldAniso.load();
+    a.rbWorldOther = g_rbWorldOther.load();
+    a.rbWorldMissed = g_rbWorldMissed.load();
+    a.rbOtherAniso = g_rbOtherAniso.load();
+    a.rbOtherKept = g_rbOtherKept.load();
+    a.rbCacheMismatch = g_rbCacheMismatch.load();
+    a.rbMaxAniso = g_rbMaxAniso.load();
+    return a;
+}
+void RequestAnisoReadback() { g_afReadback = true; }
 }  // namespace d3d9hook

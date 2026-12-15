@@ -19,3 +19,9 @@ if not exist "%FXC%" (
 "%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kFlashAdaptPS /Fh "%ROOT%\src\fixes\shaders\flash_adapt_ps.h" "%ROOT%\src\fixes\shaders\flash_adapt.hlsl" || exit /b 1
 "%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kFlashApplyPS /Fh "%ROOT%\src\fixes\shaders\flash_apply_ps.h" "%ROOT%\src\fixes\shaders\flash_apply.hlsl" || exit /b 1
 "%FXC%" /nologo /O3 /T ps_2_0 /E main /Vn kDotPS /Fh "%ROOT%\src\fixes\shaders\dot_ps.h" "%ROOT%\src\fixes\shaders\dot.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T vs_3_0 /E EdgeVS /Vn kSmaaEdgeVS /Fh "%ROOT%\src\fixes\shaders\smaa_edge_vs.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T ps_3_0 /E EdgePS /Vn kSmaaEdgePS /Fh "%ROOT%\src\fixes\shaders\smaa_edge_ps.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T vs_3_0 /E WeightVS /Vn kSmaaWeightVS /Fh "%ROOT%\src\fixes\shaders\smaa_weight_vs.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T ps_3_0 /E WeightPS /Vn kSmaaWeightPS /Fh "%ROOT%\src\fixes\shaders\smaa_weight_ps.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T vs_3_0 /E BlendVS /Vn kSmaaBlendVS /Fh "%ROOT%\src\fixes\shaders\smaa_blend_vs.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1
+"%FXC%" /nologo /O3 /T ps_3_0 /E BlendPS /Vn kSmaaBlendPS /Fh "%ROOT%\src\fixes\shaders\smaa_blend_ps.h" "%ROOT%\src\fixes\shaders\smaa.hlsl" || exit /b 1

@@ -1,10 +1,11 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 struct IDirect3DDevice9;
 struct IDirect3DTexture9;
-// Post-processing options: film grain, sharpening and ambient occlusion (DS2Fix's own; the game has none of the first
-// two, and only a weaker SSAO), depth of field strength, bloom strength, on/off for colour grading, god rays and heat
-// haze, and an override of the game's own SSAO option. Accessibility ([Vision]): a colour-blind filter, flash
+// Post-processing options: film grain, sharpening, ambient occlusion, SMAA and brightness / contrast / saturation
+// (DS2Fix's own; the game has only a weaker SSAO and a post AA of its own), depth of field strength, bloom strength,
+// on/off for colour grading, god rays and heat haze, and an override of the game's own SSAO option. Accessibility ([Vision]): a colour-blind filter, flash
 // reduction and a centre dot. Defaults leave the game's look unchanged.
 
 namespace fixes::postfx {
@@ -63,8 +64,22 @@ struct TestState {
     uint32_t flashRuns;                          // flash limiter frames (before the HUD)
     bool centerDot;                              // the option (shown only in gameplay, not in photo mode)
     uint32_t dotRuns;                            // frames the centre dot was drawn
+    // Gameplay picture options (before the HUD) and [Graphics] Anisotropy as set (d3d9hook::GetAnisoState for the device).
+    bool smaa, smaaFailed;
+    uint32_t smaaRuns;                           // SMAA passes drawn
+    float brightness, contrast, saturation;      // as applied (1 = unchanged)
+    uint32_t gradeRuns;                          // brightness / contrast / saturation passes drawn
+    int anisotropy;                              // 0 = Game, else 2..16
 };
 TestState GetTestState();
+// Graphics self-test: the next SMAA pass keeps the middle (up to 512 x 512) of the picture right before and right
+// after it, same frame (so nothing in the scene moves between the two). rgb: w * h * 3, row-major.
+struct SmaaGrab {
+    int w = 0, h = 0;
+    std::vector<uint8_t> before, after;
+};
+void RequestSmaaGrab();
+bool TakeSmaaGrab(SmaaGrab& out);  // false while none is ready
 
 // Graphics self-test only. They make an effect show in any scene, so the test can see whether the option itself
 // changes the picture; the option values are applied on top exactly as in play.

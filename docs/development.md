@@ -3683,6 +3683,72 @@ settings, without touching the Options file:
   should ever set the AA level: the Options object copies it from a config int (0x141C3C428, probably Options +0x54)
   and applies changes through `onAntiAliasingChanged` (Options vtable +0xB8); not verified.
 
+## Anisotropic filtering, SMAA and picture adjust (2026-12-14)
+
+### Anisotropic filtering
+
+`[Graphics] Anisotropy` (Game / 2 / 4 / 8 / 16; `anisologic.h`, applied in `d3d9hook.cpp`). The game samples its
+world textures with MINFILTER LINEAR (trilinear) and never sets D3DSAMP_MAXANISOTROPY. The device's `SetTexture`
+(vtable 65) and `SetSamplerState` (69) are now always hooked (pass-through at Game: one compare per call, no texture
+query). Per pixel sampler 0..15 the hook keeps what the game set (MINFILTER, MAXANISOTROPY; D3D9 defaults after
+creation and Reset), what it put on the device, and the class of the bound texture. With a level set, a sampler whose
+texture is a world texture and whose game filter is LINEAR gets MINFILTER ANISOTROPIC + MAXANISOTROPY = level
+(clamped to the caps). World texture (`anisologic::Classify`): a 2D texture with more than one mip level that is not
+a render target, depth surface or dynamic texture. That excludes by construction: shadow maps and the depth buffer
+(render targets; the engine has no hardware depth texture), the post chain's screen buffers and DS2Fix's own
+targets (render targets), Scaleform UI, fonts, the SSAO noise and other lookup textures (one level), colour grading
+tables (volume textures) and cube maps. A sampler the game sets to POINT stays POINT. The class is stored on the
+texture with SetPrivateData (a reused pointer can't inherit a stale class).
+DS2Fix's own drawing must not be taken for the game's: Present listeners run inside `d3d9hook::OwnDrawScope`, and
+postfx's `SavedState` holds one, so their SetTexture / SetSamplerState calls pass straight through; their state block
+Apply puts the device back to the state the hook already knows. The graphics self-test reads the device's sampler
+states back (`RequestAnisoReadback`: all 16 stages at the next world-texture bind) and checks them against the classes
+and the hook's cache. dxvk.conf's `d3d9.samplerAnisotropy` (forces every sampler, shadow maps included) is not used.
+
+### SMAA
+
+`[PostFX] Antialiasing` = SMAA (`picturelogic.h`, postfx.cpp `Smaa`): the reference SMAA 1x (src/fixes/shaders/smaa/,
+MIT licence, unchanged; wrapper `shaders/smaa.hlsl`, preset High, luma edges, `SMAA_HLSL_3`) on the post chain's
+output, right after the post chain returns, before sharpening: after the game's tonemap and its own post AA option,
+before the HUD. Three passes into two A8R8G8B8 targets (edges, weights, both cleared first) from a copy of the
+picture; the area texture is D3DFMT_A8L8 (read .ra), the search texture L8, both managed. Gamma space throughout (the
+picture is stored gamma-encoded; luma edge detection wants that). GPU time: `diag::perf::kGpuSmaa` ("SMAA" in the
+Perf line). With the game's own AA on, SMAA finds fewer edges (the game's pass has softened them already).
+
+### Picture adjust
+
+`[PostFX] Brightness`, `Contrast`, `Saturation` (0.5..1.5): the photo mode grade (`photo.hlsl`, `PhotoConstants`) with
+look 0, after sharpening, before the HUD; all three at 1.0 = not drawn. In photo mode the gameplay pass is skipped
+and the photo look (at Present) gets the photo values multiplied by the gameplay ones (`picturelogic::Combine`).
+GPU time: `kGpuGrade`.
+
+### Checks (graphics self-test)
+
+New cases: `Graphics.Anisotropy = 4` (16x: device read-back, more fine detail in the native crop),
+`PostFX.Antialiasing = 1` (`gfxmetrics::EdgeFlatChange`: edge pixels move, flat pixels don't, against the restored
+frame; HUD portrait unchanged), Brightness / Contrast / Saturation 1.5 and 0.5 (mean luma, luma spread, chroma move as
+set; HUD unchanged); "Picture options at defaults" (nothing drawn, no sampler state changed); a cost window ("Cost:"
+lines, uncapped for a few seconds: each option off / on twice, frame time and the pass's GPU time).
+
+### Results (2026-12-14, 2560x1440, meadow and lava cave, both renderers)
+
+- Anisotropic filtering 16x: the device read-back during the case: world stages anisotropic at MAXANISOTROPY 16, no
+  world stage missed, no other stage anisotropic, cache and device agree. The game binds world textures on samplers
+  0..7 only (stages seen 0xff); of all SetTexture calls about 40 % are world textures, 30 % render targets (shadow
+  maps, depth, screen buffers), 15 % one-level textures, 15 % unbinds and a few cube / volume textures. Picture: fine detail in the
+  native middle crop +19 / +12 % (meadow floor, DX9 / Vulkan), +8 / +5 % (lava cave); restored within 1-2 %. Cost
+  (uncapped, alternating off / on twice): +1.4 ms (13.3 -> 14.7 ms, DX9) and +1.0 ms (12.1 -> 13.1 ms, Vulkan).
+- SMAA: same frame before / after the pass (middle 512 x 512, meadow): ~13 900 edge pixels moved 5.9 luma on average,
+  ~11 000 flat pixels moved 0.0000 (none by more than 2); 4.8 % of all pixels changed. GPU time 0.54 ms (DX9) /
+  0.52 ms (Vulkan) per frame at 1440p; frame time +0.5 ms. The first SMAA frame (shaders and lookup textures created)
+  was a 195 ms frame once.
+- Picture adjust: brightness 1.5 / 0.5 -> mean luma x1.47 / x0.52; contrast 1.5 / 0.5 -> luma spread x1.33 / x0.57;
+  saturation 1.5 / 0.5 -> chroma x1.49 / x0.51. HUD shown / hidden at brightness 1.0 / 0.5: 60 % (DX9) / 72 % (Vulkan)
+  of the HUD pixels over a changed scene kept their value exactly (opaque HUD; translucent parts follow the scene):
+  the pass runs before the HUD. GPU time 0.20 ms. At the defaults none of the three draws anything and no sampler
+  state is changed ("Picture options at defaults").
+- The rest of the graphics test as before (the same AO fails and bloom / SSAO warnings as the 2026-12-13 runs).
+
 ## How the game rolls loot (research, 2026-12-10)
 
 Read from the exe and `media/scripts.obsp` (no DS2Fix change). The loot data are `BOD` records in scripts.obsp (an

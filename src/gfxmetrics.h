@@ -394,6 +394,107 @@ inline float HighFreq(const Image& img) {
     return static_cast<float>(sum / (static_cast<double>(img.w - 2) * (img.h - 2)));
 }
 
+// Picture spread for the brightness / contrast / saturation check: standard deviation of luma (contrast) and the mean
+// chroma, max - min channel per pixel (saturation).
+struct PictureSpread {
+    float lumaStd = 0, chroma = 0;
+};
+inline PictureSpread MeasureSpread(const Image& img) {
+    PictureSpread s;
+    if (img.empty()) return s;
+    size_t n = static_cast<size_t>(img.w) * img.h;
+    double sum = 0, sq = 0, ch = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const uint8_t* p = &img.rgb[i * 3];
+        double l = Luma(p);
+        sum += l, sq += l * l;
+        ch += std::max({p[0], p[1], p[2]}) - std::min({p[0], p[1], p[2]});
+    }
+    double mean = sum / n;
+    s.lumaStd = static_cast<float>(std::sqrt(std::max(0.0, sq / n - mean * mean)));
+    s.chroma = static_cast<float>(ch / n);
+    return s;
+}
+
+// Anti-aliasing check (SMAA): how much the luma changed from `base` to `value` at edge pixels (a 4-neighbour of the
+// base differs by edgeT or more) and at flat pixels (the base's 3x3 around them spans at most flatT), and the same from
+// `base` to `rest` (the restored frame: what animation alone changes). Edge AA must move edge pixels and leave flat ones
+// exactly as they were (SMAA blends a pixel only across an edge next to it).
+struct EdgeChange {
+    float edge = 0, flat = 0;          // mean |value - base| luma at edge / flat pixels
+    float edgeRest = 0, flatRest = 0;  // the same for rest
+    float flatMovedPct = 0;            // % of flat pixels that moved by more than 2 (value) minus the same for rest
+    int edgePx = 0, flatPx = 0;
+};
+inline EdgeChange EdgeFlatChange(const Image& base, const Image& value, const Image& rest, float edgeT = 48, float flatT = 3) {
+    EdgeChange r;
+    if (base.empty() || value.w != base.w || value.h != base.h || rest.w != base.w || rest.h != base.h) return r;
+    int w = base.w, h = base.h;
+    std::vector<float> l(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) l[static_cast<size_t>(y) * w + x] = Luma(base.px(x, y));
+    double e = 0, f = 0, er = 0, fr = 0;
+    int fMoved = 0, fMovedRest = 0;
+    for (int y = 1; y < h - 1; ++y)
+        for (int x = 1; x < w - 1; ++x) {
+            size_t i = static_cast<size_t>(y) * w + x;
+            float c = l[i];
+            float grad = std::max({std::fabs(c - l[i - 1]), std::fabs(c - l[i + 1]), std::fabs(c - l[i - w]), std::fabs(c - l[i + w])});
+            float lo = c, hi = c;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    float v = l[i + dy * w + dx];
+                    lo = std::min(lo, v), hi = std::max(hi, v);
+                }
+            float dv = std::fabs(Luma(value.px(x, y)) - c), dr = std::fabs(Luma(rest.px(x, y)) - c);
+            if (grad >= edgeT) {
+                e += dv, er += dr, ++r.edgePx;
+            } else if (hi - lo <= flatT) {
+                f += dv, fr += dr, ++r.flatPx;
+                fMoved += dv > 2.0f, fMovedRest += dr > 2.0f;
+            }
+        }
+    if (r.edgePx) r.edge = static_cast<float>(e / r.edgePx), r.edgeRest = static_cast<float>(er / r.edgePx);
+    if (r.flatPx) {
+        r.flat = static_cast<float>(f / r.flatPx), r.flatRest = static_cast<float>(fr / r.flatPx);
+        r.flatMovedPct = 100.0f * static_cast<float>(fMoved - fMovedRest) / r.flatPx;
+    }
+    return r;
+}
+
+// Whether a picture change happened before the HUD was drawn: four frames of the same view, the change off / on, each
+// with the HUD shown and hidden. HUD pixels: shown and hidden differ by more than hudT in luma (off). Of those, the
+// ones whose scene underneath the change moved by more than sceneT (hidden off -> on) should keep their shown value
+// (within keepT) where the HUD is opaque: a change drawn after the HUD would move them all.
+struct HudKeep {
+    int hudPx = 0, eligible = 0;
+    float keptPct = 0;   // % of eligible HUD pixels whose shown value stayed
+    float sceneMovedPct = 0;  // % of non-HUD pixels that moved (the change itself)
+};
+inline HudKeep HudKept(const Image& offShown, const Image& offHidden, const Image& onShown, const Image& onHidden,
+                       float hudT = 25, float sceneT = 8, float keepT = 4) {
+    HudKeep r;
+    if (offShown.empty() || offHidden.w != offShown.w || onShown.w != offShown.w || onHidden.w != offShown.w ||
+        offHidden.h != offShown.h || onShown.h != offShown.h || onHidden.h != offShown.h)
+        return r;
+    int kept = 0, scene = 0, sceneMoved = 0;
+    for (int y = 0; y < offShown.h; ++y)
+        for (int x = 0; x < offShown.w; ++x) {
+            float os = Luma(offShown.px(x, y)), oh = Luma(offHidden.px(x, y));
+            float ns = Luma(onShown.px(x, y)), nh = Luma(onHidden.px(x, y));
+            bool moved = std::fabs(nh - oh) > sceneT;
+            if (std::fabs(os - oh) > hudT) {
+                ++r.hudPx;
+                if (moved) ++r.eligible, kept += std::fabs(ns - os) <= keepT;
+            } else {
+                ++scene, sceneMoved += moved;
+            }
+        }
+    if (r.eligible) r.keptPct = 100.0f * kept / r.eligible;
+    if (scene) r.sceneMovedPct = 100.0f * sceneMoved / scene;
+    return r;
+}
+
 // A cast shadow, from two frames of the same view with an object shown (`shown`) and taken out of the scene
 // (`hidden`). The ground under a shadow keeps its texture and hue and only gets darker, so a shadow block is one where
 // `shown` is a darkened copy of `hidden`: every channel's block mean at kShadowMin..kShadowMax of the hidden one, the
