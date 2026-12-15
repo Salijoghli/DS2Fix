@@ -8,6 +8,7 @@
 #include <intrin.h>
 #include <psapi.h>
 
+#include <algorithm>
 #include <atomic>
 #include <format>
 #include <mutex>
@@ -223,8 +224,49 @@ int64_t Qpc() {
 
 void AddCpu(Cpu c, int64_t ticks) { g_acc[c].fetch_add(ticks, std::memory_order_relaxed); }
 
+namespace {
+std::atomic<bool> g_partsOn{false};
+SRWLOCK g_partsLock = SRWLOCK_INIT;
+struct PartAcc {
+    const char* site;
+    int line;
+    int64_t ticks;
+    uint64_t calls;
+};
+PartAcc g_parts[96];
+int g_nParts = 0;
+}  // namespace
+
+void SetPartProfile(bool on) { g_partsOn.store(on, std::memory_order_relaxed); }
+bool PartProfile() { return g_partsOn.load(std::memory_order_relaxed); }
+
+void NotePart(const char* site, int line, int64_t ticks) {
+    if (!g_partsOn.load(std::memory_order_relaxed)) return;
+    AcquireSRWLockExclusive(&g_partsLock);
+    int i = 0;
+    while (i < g_nParts && (g_parts[i].site != site || g_parts[i].line != line)) ++i;
+    if (i == g_nParts && g_nParts < static_cast<int>(std::size(g_parts))) g_parts[g_nParts++] = {site, line, 0, 0};
+    if (i < g_nParts) g_parts[i].ticks += ticks, ++g_parts[i].calls;
+    ReleaseSRWLockExclusive(&g_partsLock);
+}
+
+std::vector<PartTime> TakeParts() {
+    std::vector<PartTime> out;
+    AcquireSRWLockExclusive(&g_partsLock);
+    for (int i = 0; i < g_nParts; ++i) {
+        PartAcc& a = g_parts[i];
+        if (a.calls)
+            out.push_back({a.line ? std::format("{}:{}", a.site, a.line) : std::string(a.site), a.ticks * g_msPerTick, a.calls});
+        a.ticks = 0, a.calls = 0;
+    }
+    ReleaseSRWLockExclusive(&g_partsLock);
+    std::sort(out.begin(), out.end(), [](const PartTime& x, const PartTime& y) { return x.ms > y.ms; });
+    return out;
+}
+
 void NoteListener(const char* site, int line, int64_t ticks) {
     if (GetCurrentThreadId() == g_gameTid) g_slowest.Note(site, line, ticks);
+    NotePart(site, line, ticks);
 }
 
 void AddGameCall(const char* what, int64_t ticks) {

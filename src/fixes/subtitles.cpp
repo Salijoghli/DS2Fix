@@ -47,6 +47,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "probeskiplogic.h"
 #include "subtitlelogic.h"
 #include "timing.h"
 
@@ -416,9 +417,11 @@ uint64_t g_lineMs = 0;
 int g_lineRectLogs = 0;
 sl::Rect g_lineLogged;
 
+bool g_trackHit = false;  // Track's last read found the subtitle field (probeskip)
 void Track(void* root) {
     std::string text;
-    if (!gfx::GetString(root, (std::string(kField) + ".text").c_str(), text) || text.empty()) return;
+    g_trackHit = gfx::GetString(root, (std::string(kField) + ".text").c_str(), text);
+    if (!g_trackHit || text.empty()) return;
     std::string label;
     if (gfx::GetString(root, (std::string(kClip) + "._currentlabel").c_str(), label) && label == "off") return;
     int vl = 0, vt = 0, vw = 0, vh = 0, bw = 0, bh = 0;
@@ -467,9 +470,14 @@ bool SafeDraw(void* root) {
     }
 }
 
+probeskip::MissCache g_notSubtitles;  // movies without the subtitle field (game thread)
 void OnDraw(void* root) {
     if (g_failed || !root || GetCurrentThreadId() != g_gameThread.load(std::memory_order_relaxed)) return;
-    if (!SafeDraw(root)) {
+    if (!hud::TestNoProbeSkip() && !g_notSubtitles.Probe(root, framelimiter::Frame())) return;
+    g_trackHit = false;
+    bool ok = SafeDraw(root);
+    g_notSubtitles.Result(root, g_trackHit);
+    if (!ok) {
         g_failed = true;
         logger::Write("Subtitles: exception while laying out a subtitle; subtitle options off for this session");
     }

@@ -18,10 +18,13 @@
 
 #include "diag/perf.h"
 #include "fixes/devtools.h"
+#include "fixes/drawdistance.h"
 #include "fixes/framelimiter.h"
+#include "fixes/hud.h"
 #include "fixes/gamestate.h"
 #include "fixes/loadtimes.h"
 #include "fixes/pausestill.h"
+#include "fixes/shadows.h"
 #include "gpuload.h"
 #include "log.h"
 #include "pacelogic.h"
@@ -36,6 +39,10 @@ int g_pauseAb = 0;   // flip the pause menu cap switch every this many windows a
 int g_stillAb = 0;  // flip the pause menu still picture switch every this many windows (0 = never)
 bool g_calls = true;  // loadtimes times the game's Sleep / wait calls outside loads too (for the call site list)
 int g_callsAb = 0;    // flip that every this many windows (its cost: A/B in one launch)
+bool g_parts = false;  // `parts=1`: DS2Fix's time per listener / HUD update step (diag::perf part profile) per window
+int g_eyeAb = 0;       // flip the sun cascade shadow camera fix (shadows::SetTestGameEye) every this many windows
+int g_hudAb = 0;       // flip the draw listeners' movie probe skip (hud::SetTestNoProbeSkip) every this many windows
+int g_drawAb = 0;      // flip [Graphics] DrawDistance between its setting and 1 every this many windows
 std::vector<std::pair<std::string, pacelogic::Phase>> g_phases;
 
 // ---- game thread -> probe thread: screens seen in the window
@@ -423,6 +430,8 @@ DWORD WINAPI Run(LPVOID) {
     GetSystemInfo(&si);
     fl::SetPaceStats(true);
     fixes::loadtimes::SetTestTimeCalls(g_calls);
+    diag::perf::SetPartProfile(g_parts);
+    diag::perf::TakeParts();
     diag::perf::Totals lastTot = diag::perf::RunningTotals();
     Sample();
     TakeLabels();
@@ -510,9 +519,32 @@ DWORD WINAPI Run(LPVOID) {
             double n = static_cast<double>(tot.frames - lastTot.frames);
             auto per = [&](dp::Cpu c) { return n > 0 ? (tot.ms[c] - lastTot.ms[c]) / n : 0.0; };
             logger::Info("CpuTest:   per frame ({:.0f} frames outside loads, {:.2f} ms avg): game tick {:.2f} ms, Present "
-                         "{:.2f}, limiter wait {:.2f}; Sleep / wait timing outside loads {}",
+                         "{:.2f}, limiter wait {:.2f}; DS2Fix tick {:.3f}, HUD {:.3f}, Present {:.3f}, render {:.3f}; "
+                         "Sleep / wait timing outside loads {}; shadow camera fix {}; draw distance x{:.2f}; movie probe skip {}",
                          n, n > 0 ? (tot.frameMs - lastTot.frameMs) / n : 0.0, per(dp::kGameTick), per(dp::kPresent),
-                         per(dp::kLimiterWait), fixes::loadtimes::TestTimeCalls() ? "on" : "off");
+                         per(dp::kLimiterWait), per(dp::kOurTick), per(dp::kOurHud), per(dp::kOurPresent),
+                         per(dp::kOurRender), fixes::loadtimes::TestTimeCalls() ? "on" : "off",
+                         fixes::shadows::TestGameEye() ? "off" : "on", fixes::drawdistance::GetTestState().scale,
+                         fixes::hud::TestNoProbeSkip() ? "off" : "on");
+            double gpu = 0;
+            uint64_t gpuFrames = 0;
+            dp::GpuTotal(dp::kGpuShadows, gpu, gpuFrames);
+            static double lastGpu = 0;
+            static uint64_t lastGpuFrames = 0;
+            if (gpuFrames > lastGpuFrames)
+                logger::Info("CpuTest:   GPU shadow maps {:.2f} ms per frame ({} timed frames)",
+                             (gpu - lastGpu) / static_cast<double>(gpuFrames - lastGpuFrames), gpuFrames - lastGpuFrames);
+            lastGpu = gpu, lastGpuFrames = gpuFrames;
+            if (g_parts && n > 0) {
+                std::string text;
+                int shown = 0;
+                for (const auto& p : dp::TakeParts()) {
+                    if (shown++ >= 24) break;
+                    text += std::format("{}{} {:.4f} ({:.1f} calls)", text.empty() ? "" : ", ", p.name, p.ms / n,
+                                        static_cast<double>(p.calls) / n);
+                }
+                logger::Info("CpuTest:   DS2Fix parts, ms per frame: {}", text.empty() ? "none" : text);
+            }
         }
         lastTot = tot;
         logger::Info("CpuTest:   Sleep / wait call sites: {}", SitesText(secs));
@@ -559,6 +591,27 @@ DWORD WINAPI Run(LPVOID) {
             if (++since >= g_callsAb) {
                 since = 0;
                 fixes::loadtimes::SetTestTimeCalls(!fixes::loadtimes::TestTimeCalls());
+            }
+        }
+        if (g_eyeAb) {
+            static int since = 0;
+            if (++since >= g_eyeAb) {
+                since = 0;
+                fixes::shadows::SetTestGameEye(!fixes::shadows::TestGameEye());
+            }
+        }
+        if (g_hudAb) {
+            static int since = 0;
+            if (++since >= g_hudAb) {
+                since = 0;
+                fixes::hud::SetTestNoProbeSkip(!fixes::hud::TestNoProbeSkip());
+            }
+        }
+        if (g_drawAb) {
+            static int since = 0;
+            if (++since >= g_drawAb) {
+                since = 0;
+                fixes::drawdistance::SetTestScale(fixes::drawdistance::TestScale() > 0 ? 0.0f : 1.0f);
             }
         }
         if (g_pauseAb && phase >= g_phases.size()) {
@@ -610,6 +663,10 @@ DWORD WINAPI Run(LPVOID) {
     fl::SetPauseMenuCap(true);
     fixes::loadtimes::SetTestTimeCalls(false);
     fixes::pausestill::SetEnabled(true);
+    fixes::shadows::SetTestGameEye(false);
+    fixes::drawdistance::SetTestScale(0);
+    fixes::hud::SetTestNoProbeSkip(false);
+    diag::perf::SetPartProfile(false);
     logger::Write("CpuTest: RESULT PASS");
     return 0;
 }
@@ -641,6 +698,10 @@ void Install(const std::wstring& gameDir) {
     g_callsAb = static_cast<int>(Opt(buf, "callsab=", 0, 0, 100));
     g_stillAb = static_cast<int>(Opt(buf, "stillab=", 0, 0, 100));
     g_profile = Opt(buf, "profile=", 0, 0, 1) > 0;
+    g_parts = Opt(buf, "parts=", 0, 0, 1) > 0;
+    g_eyeAb = static_cast<int>(Opt(buf, "eyeab=", 0, 0, 100));
+    g_drawAb = static_cast<int>(Opt(buf, "drawab=", 0, 0, 100));
+    g_hudAb = static_cast<int>(Opt(buf, "hudab=", 0, 0, 100));
     std::string list = "sleep,timer";
     if (const char* s = std::strstr(buf, "phases=")) {
         s += 7;

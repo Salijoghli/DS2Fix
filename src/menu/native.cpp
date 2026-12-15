@@ -108,6 +108,7 @@
 #include "menu/photomode.h"
 #include "patches.h"
 #include "pauserowslogic.h"
+#include "probeskiplogic.h"
 #include "timing.h"
 
 namespace menu::native {
@@ -1480,8 +1481,13 @@ void DirectCloseDraw(void* root, int kind) {
     menu::menuclose::NoteMenu(1, sent);
 }
 
+// Movies that are neither list nor title (kind 0, kept in the movie): not read again every draw (probeskiplogic.h).
+probeskip::MissCache g_otherMovies;
 void DrawBody(void* root) {
+    bool skip = !fixes::hud::TestNoProbeSkip();
+    if (skip && !g_otherMovies.Probe(root, fixes::framelimiter::Frame())) return;
     int kind = MovieKind(root);
+    if (skip) g_otherMovies.Result(root, kind != 0);
     if (kind == 1) SelectionDraw(root);
     else if (kind == 2) TitleDraw(root);
     if (kind == 1 && root == g_pauseRoot && !g_rows.empty() && g_choosePhoto.exchange(false))

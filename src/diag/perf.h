@@ -9,6 +9,7 @@
 //   A "Perf:" line next to the health line every minute: averages per frame.
 #include <cstdint>
 #include <string>
+#include <vector>
 
 struct IDirect3DDevice9;
 struct IDirect3DSurface9;
@@ -59,6 +60,28 @@ struct GameCallScope {
 // A DS2Fix listener (tick, HUD update, HUD draw) registered at `site`:`line` took `qpcTicks` (game thread only; other
 // threads are ignored). The slowest of the frame is named in the long frame line.
 void NoteListener(const char* site, int line, int64_t qpcTicks);
+
+// Part profile (the CPU probe's `parts=1`; off otherwise, then NotePart costs one load): time per listener (every
+// NoteListener) and per named piece of DS2Fix work (NotePart: HUD update steps), summed until TakeParts. Any thread.
+void SetPartProfile(bool on);
+bool PartProfile();
+void NotePart(const char* site, int line, int64_t qpcTicks);
+struct PartTime {
+    std::string name;  // "site:line" ("site" alone for line 0)
+    double ms = 0;
+    uint64_t calls = 0;
+};
+std::vector<PartTime> TakeParts();  // slowest first
+struct PartScope {  // NotePart(site, 0, span) when the profile is on
+    const char* site;
+    int64_t t0;
+    explicit PartScope(const char* s) : site(s), t0(PartProfile() ? Qpc() : 0) {}
+    ~PartScope() {
+        if (t0) NotePart(site, 0, Qpc() - t0);
+    }
+    PartScope(const PartScope&) = delete;
+    PartScope& operator=(const PartScope&) = delete;
+};
 
 // GPU spans (any thread with the device; nested spans of the same kind are ignored).
 void GpuBegin(IDirect3DDevice9* dev, Gpu g);

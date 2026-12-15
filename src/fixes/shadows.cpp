@@ -889,6 +889,7 @@ void SetTestOccluders(bool on) {
     logger::Info("Shadows: world occluders {} (test; boxes hidden so far {})", on ? "on (the game's)" : "OFF", g_occHidden.load());
 }
 void SetTestGameEye(bool on) { g_testGameEye.store(on); }
+bool TestGameEye() { return g_testGameEye.load(); }
 bool CascadeEyeHooked() { return static_cast<bool>(g_eyeHook); }
 EyeStats GetEyeStats() { return {g_eyeMoves.load(), g_eyeExtraMax.load()}; }
 

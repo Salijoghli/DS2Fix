@@ -4207,6 +4207,59 @@ at the Tree of Life meadow, 10 s windows. % = of one core.
   that began before a load no longer counts whole in the load's line ("other threads waited" 50 s instead of 309 s for
   a 4.5 s load). cputest turns it on for its call site list (`calls=0`: off) and gives the game tick per window.
 
+**DS2Fix's own CPU per frame, by part (2026-12-15, work/perf2).** The CPU probe's `parts=1` (`diag::perf` part
+profile: every tick / HUD update / draw listener by registration site, each HUD update step by name, ms and calls per
+frame; off otherwise) at the 60 fps cap, 2560x1440, HUD preset Compact, Minimap / BossHealth / Potions / HealthBars
+Hidden (WrathMenu Hidden by default), FOV x1.7, two spots: the snowy meadow Z1_OS_03 (12956,-4499,13042) and the
+Weeping Crag Z1_OS_06 (14839,-1374,13065), standing still, 10 s windows, 23-32 windows a launch.
+
+| DS2Fix part | ms per frame |
+|---|---|
+| tick listeners, all | 0.08-0.09 (gearscroll 0.018-0.023, appearance 0.009, dust 0.007, accessinput 0.006, the rest under 0.005 each) |
+| HUD update steps + update / draw listeners, all | 0.21-0.22 before, 0.17 after (below) |
+| - ApplyLayout (Compact: 4 clip transforms written per moved part) | 0.041-0.048 |
+| - subtitles draw listener (6 movies drawn per frame) | 0.034 -> 0.030 |
+| - dialogexit draw listener | 0.030 -> 0.004 |
+| - native menu draw listener | 0.0066 -> 0.0019 |
+| - ApplyCombo / ApplyGearFollowers / ApplyHealthFlip / ApplyHiddenClips | 0.017 / 0.012 / 0.007 / 0.007 |
+| Present listeners | 0.034-0.037 |
+| render thread (post FX set-up, shadow cascade hooks) | 0.001 |
+
+- *Where the HUD time goes.* A Scaleform `GetVariable` / `SetVariable` by path costs ~1 us, but the first read of a
+  movie in a frame ~4-5 us, whoever makes it. The draw listeners that find their movie by reading a path on every movie
+  drawn (subtitles: the text field, dialogexit: `_root.g_allowExitAfter`, the native menu: `_root.ds2fixKind`) paid that
+  for each of the 6 movies a gameplay frame draws. Now (`probeskiplogic.h`, `probeskip::MissCache`, unit tested) a root
+  that missed on every draw for a second (60 draws) is read only every 16th draw; a hit, a root not drawn for more than 2 frames
+  (freed, another movie at the address) or a new root reads every draw again. Both variables exist from the movies'
+  first frame (NPCDialog `var g_allowExitAfter = 0`, the subtitle movie's field placed on frame 1 and never removed;
+  native's kind is decided once and kept), so no movie is recognised later than before. Measured (cputest `hudab=2`:
+  the skip off / on every 2 windows, Crag, 11 / 12 windows): HUD 0.206 -> 0.166 ms per frame; skipping only two of the
+  three moved the first-read cost to the next listener (native 0.0065 -> 0.029), so all three skip.
+- *Hidden clips (not changed).* Re-setting `_visible` of the hidden boss bar / potion slots / wrath menu / minimap /
+  health every frame costs 0.007 ms for all five; reading `_visible` first and writing only when the game turned it on
+  measured the same (`hudab=4` in the first launch: HUD 0.221 / 0.215 ms), so it stays a write (the path string is
+  built once now). The Compact layout's per-frame transforms (ApplyLayout, combo, gear followers) are the placement
+  itself (the game's timelines reset them), not waste.
+- *VirtualQuery in hot paths.* `memory::Readable` (VirtualQuery) per frame was left in one place: dialogskip's tick
+  (the dialog manager, once a first talk has made it). A heap region's VirtualQuery cost 0.1-0.5 ms in the 0.7.4 speed
+  bug; it now goes through the same `gearowner::LookupCache` (a range found readable is reused for 0.5 s, the reads
+  under SEH). No other per-frame `Readable` / `VirtualQuery` / `LooksLikeObject` use was found (the rest are in probes,
+  load-time set-up or one-off paths).
+
+**Shadow camera fix and draw distance cost (2026-12-15).** Same launches, cputest `eyeab=1` (sun cascade shadow camera
+fix off / on every window, shadows::SetTestGameEye) and `drawab=2` (`[Graphics] DrawDistance` 3 / 1 every 2 windows,
+drawdistance::SetTestScale), FOV x1.7, 16 windows each side:
+
+| | Meadow: fix off / on | Meadow: DrawDistance 1 / 3 | Crag: fix off / on | Crag: DrawDistance 1 / 3 |
+|---|---|---|---|---|
+| Game tick, ms | 8.78 / 8.83 | 8.85 / 8.76 | 11.26 / 11.28 | 11.18 / 11.36 |
+| GPU shadow maps, ms | 3.00 / 3.00 | 3.03 / 2.97 | 2.89 / 2.90 | 2.72 / 3.07 |
+| Present (GPU wait), ms | 1.48 / 1.48 | 1.48 / 1.48 | 1.18 / 1.18 | 1.18 / 1.18 |
+
+The shadow camera fix costs nothing measurable (its hook is inside DS2Fix's 0.001 ms render-thread time; the shadow
+pass draws the same). DrawDistance 3 costs nothing in the meadow and ~0.2 ms of game tick and ~0.35 ms of shadow map GPU
+time at the Crag's long view (more far casters drawn): what the setting is for; nothing to trim.
+
 **Hitches DS2Fix caused or carries:**
 
 1. *Ambient occlusion depth check (fixed 2026-12-08).* With `[PostFX] AmbientOcclusion` on, a 64x64 copy of the depth

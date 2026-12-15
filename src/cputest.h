@@ -22,6 +22,11 @@
 // also gives the GPU load (nvml, NVIDIA only) and the still picture's counters. `profile=1`: a sampling profiler (every
 // ~1 ms the game thread and the two busiest other exe threads are suspended, their stacks unwound with the modules'
 // unwind data) logs per window each thread's top functions, inclusive and self.
+// `parts=1`: per window DS2Fix's CPU time per listener and per HUD update step (diag::perf part profile, ms per frame
+// and calls per frame), with DS2Fix's tick / HUD / Present / render totals and the GPU shadow map time in every window.
+// `eyeab=<n>` flips the sun cascade shadow camera fix (shadows::SetTestGameEye) every n windows, `drawab=<n>` flips
+// [Graphics] DrawDistance between its setting and 1 (drawdistance::SetTestScale): their cost, A/B in one launch.
+// `hudab=<n>` flips the draw listeners' movie probe skip (hud::SetTestNoProbeSkip, probeskiplogic.h).
 // Ends after `total=<s>` (default 900) with "CpuTest: RESULT PASS" (or SKIP when gameplay never came).
 #include <string>
 

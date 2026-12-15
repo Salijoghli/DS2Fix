@@ -18,6 +18,7 @@
 #include <string>
 
 #include "dialogskiplogic.h"
+#include "gearownerlogic.h"
 #include "fixes/framelimiter.h"
 #include "log.h"
 #include "memory.h"
@@ -35,20 +36,48 @@ dialogskiplogic::LogLimit g_log;
 double g_last = 0;
 unsigned g_clears = 0;
 
+// The manager sits in a large heap region: a VirtualQuery there costs 0.1-0.5 ms (gearowner::LookupCache), so a range
+// found readable is taken as readable for the cache's reuse time; the reads stay under SEH.
+bool ManagerReadable(const uint8_t* mgr, double now) {
+    static gearowner::LookupCache cache;
+    auto v = reinterpret_cast<uintptr_t>(mgr);
+    if (cache.Hit(v, kFrameCount + 4, now)) return true;
+    if (!memory::Readable(mgr, kFrameCount + 4)) return false;
+    cache.Store(v, kFrameCount + 4, now);
+    return true;
+}
+bool ReadManager(const uint8_t* mgr, bool& early, int& frames) {
+    __try {
+        early = mgr[kEarlyFlag] != 0;
+        frames = *reinterpret_cast<const int*>(mgr + kFrameCount);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool ClearFlag(uint8_t* mgr) {
+    __try {
+        mgr[kEarlyFlag] = 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void OnTick() {
     double now = timing::Seconds();
     double dt = now - g_last;
     g_last = now;
     if (dt < 0 || dt > 1.0) dt = 0;  // first frame, or a long stall: count from here
     auto* mgr = static_cast<uint8_t*>(*g_managerRef);
-    if (!mgr || !memory::Readable(mgr, kFrameCount + 4)) {
+    bool early = false;
+    int frames = 0;
+    if (!mgr || !ManagerReadable(mgr, now) || !ReadManager(mgr, early, frames)) {
         g_watch = {};
         return;
     }
-    bool early = mgr[kEarlyFlag] != 0;
-    int frames = *reinterpret_cast<const int*>(mgr + kFrameCount);
     if (!g_watch.Step(early, frames, dt)) return;
-    mgr[kEarlyFlag] = 0;
+    if (!ClearFlag(mgr)) return;
     ++g_clears;
     int unlogged = 0;
     if (g_log.Allow(now, unlogged))
