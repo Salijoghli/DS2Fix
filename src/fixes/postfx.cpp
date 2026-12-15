@@ -2100,11 +2100,13 @@ void RenderScalePerf() {
         uint32_t n = frames - g_rsPerfFrames;
         auto st = d3d9hook::GetRenderScaleState();
         logger::Info("RenderScale: perf {:.1f} s at {}% ({}x{}, {}): {} frames, {:.2f} ms per frame; GPU view render {:.3f} ms "
-                     "({} frames), upscale {:.3f} ms ({} frames)",
+                     "({} frames), upscale {:.3f} ms ({} frames); outside the view render: {} full-size target binds, {} size "
+                     "constants (total)",
                      now - g_rsPerfAt, st.applied, st.applied < 100 ? st.sceneW : 0, st.applied < 100 ? st.sceneH : 0,
                      g_upscaler.load() == 0 ? "FSR" : "bilinear", n, n ? (now - g_rsPerfAt) * 1000.0 / n : 0.0,
                      vn > g_rsPerfViewN ? (v - g_rsPerfView) / (vn - g_rsPerfViewN) : 0.0, vn - g_rsPerfViewN,
-                     un > g_rsPerfUpN ? (u - g_rsPerfUp) / (un - g_rsPerfUpN) : 0.0, un - g_rsPerfUpN);
+                     un > g_rsPerfUpN ? (u - g_rsPerfUp) / (un - g_rsPerfUpN) : 0.0, un - g_rsPerfUpN, st.twinBinds,
+                     st.dimsPatched);
         g_rsPerfAt = -1;
     }
     if (g_rsPerfAt < 0) {

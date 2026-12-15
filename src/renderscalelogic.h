@@ -80,4 +80,30 @@ inline float RcasAmount(float stops) { return std::exp2(-std::max(0.0f, stops));
 // back buffer's size. Smaller fractions of it (bloom, half-size SSAO) keep their size; they read the scaled targets by
 // texture coordinate.
 inline bool IsScreenTarget(unsigned w, unsigned h, unsigned bbW, unsigned bbH) { return bbW && bbH && w == bbW && h == bbH; }
+
+// Passes outside the main view render (the inventory's paper doll) use the screen targets too, but with fixed-size
+// viewports (1024 x 1024) and a composite into a fixed-size target that reads them by pixel position: on the smaller
+// targets the picture breaks. There they get full-size stand-ins instead, and the engine's ScreenDimensions shader
+// constant (w, h, 1 / w, 1 / h of the scaled target) is put back to the full size. True if `c` is that constant for
+// a target of `scene`.
+inline bool IsScreenDims(const float* c, Size scene) {
+    if (!c || !scene.w || !scene.h) return false;
+    auto same = [](float a, float b) { return std::fabs(a - b) <= std::fabs(b) * 1e-5f; };
+    return c[0] == static_cast<float>(scene.w) && c[1] == static_cast<float>(scene.h) &&
+           same(c[2], 1.0f / static_cast<float>(scene.w)) && same(c[3], 1.0f / static_cast<float>(scene.h));
+}
+// Rewrites every float4 register in `c` (count registers) that is ScreenDimensions for `scene` to `full`; returns how
+// many it changed.
+inline int PatchScreenDims(float* c, unsigned count, Size scene, Size full) {
+    int n = 0;
+    if (!c || !full.w || !full.h || (scene.w == full.w && scene.h == full.h)) return 0;
+    for (unsigned i = 0; i < count; ++i) {
+        float* r = c + 4 * i;
+        if (!IsScreenDims(r, scene)) continue;
+        r[0] = static_cast<float>(full.w), r[1] = static_cast<float>(full.h);
+        r[2] = 1.0f / static_cast<float>(full.w), r[3] = 1.0f / static_cast<float>(full.h);
+        ++n;
+    }
+    return n;
+}
 }  // namespace renderscale

@@ -136,7 +136,9 @@ void RequestAnisoReadback();  // read back at the next world-texture SetTexture 
 //   - inside the main view render (ViewScope) the back buffer is replaced by a scene-sized "proxy" texture (the
 //     engine's ScreenDimensions shader constant follows the real target size by itself);
 //   - at the end of the view render the proxy is upscaled onto the back buffer (postfx's FSR passes, or a bilinear
-//     StretchRect), so the HUD and menus draw at the full size.
+//     StretchRect), so the HUD and menus draw at the full size;
+//   - outside the view render (the inventory's paper doll) a scaled target the game binds is swapped for a full-size
+//     stand-in and its ScreenDimensions constant put back to the full size: those passes draw as at 100 %.
 // The scale applies when the game creates its screen targets: at device creation and at every Reset. A change asks
 // the game for a device reset (fixes/displaymode.cpp).
 void SetRenderScale(int pct);
@@ -166,6 +168,7 @@ struct RenderScaleState {
     unsigned long long fallbacks = 0;              // proxies put on the back buffer by the bilinear fallback
     unsigned long long viewports = 0, scissors = 0, rects = 0;  // game values scaled
     unsigned long long scaledOutside = 0;          // scaled targets the game bound outside the view render
+    unsigned long long twinBinds = 0, dimsPatched = 0;  // their full-size stand-ins bound; screen size constants put back
 };
 RenderScaleState GetRenderScaleState();
 // Logs the device calls of the next scaled view render (and the targets bound after it until Present), once. The first
