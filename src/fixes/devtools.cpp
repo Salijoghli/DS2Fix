@@ -153,7 +153,7 @@ unsigned g_listenFails = 0;  // FailCount() when the batch was queued
 double g_played = 0, g_lastHud = 0;
 
 // The command being run when it takes more than one step.
-enum class Phase { Idle, Wait, TravelStart, TravelArrive, Walk, BossWait };
+enum class Phase { Idle, Wait, TravelStart, TravelArrive, Walk, BossWait, Scene };
 struct Run {
     Phase phase = Phase::Idle;
     std::string what;
@@ -167,6 +167,7 @@ struct Run {
     bool fallback = false;  // this is the fast travel fallback after warpToMap refused the region
     std::string after;  // queued at the front once this finishes (scene after its region's travel)
     double walkSecs = 0;  // walk: its length; from / target = its ends
+    std::string scene;    // Scene: the cinematic object, played by the next game tick (OnTick)
     int walkSteps = 0;
     // BossWait: kBosses index, scenes skipped, gameplay seconds since the start / since the external call
     int boss = -1;
@@ -601,13 +602,32 @@ bool StartScene(const std::string& name, bool mayTravel, void* movie) {
         return Fail("scene " + name + ": no object of that name in " + WorldName(world)), false;
     }
     Guard("scene");
+    // Played at the start of the next game tick (OnTick), not here: this runs inside the Hud control's update, in the
+    // UI manager's loop over the HUD controls. A story scene can unload the HUD's controls at once (the CS03 portal
+    // video does), and the loop then went on to update the unloaded health / potion controls, whose game code reads
+    // their null parts (crashes 2026-12-13 / 12-14 at exe+0x25980F and exe+0x1598E8). The level scripts start scenes
+    // from the world tick, outside that loop.
+    g_run.phase = Phase::Scene;
+    g_run.what = "scene " + name;
+    g_run.scene = name;
+    g_run.start = timing::Seconds();
+    return true;
+}
+
+void FinishRun(const std::string& result, bool failed);
+
+// The game tick's half of scene= (see StartScene).
+void PlayPendingScene() {
+    const std::string name = g_run.scene;
+    void* world = PlayerWorld();
+    void* obj = world ? FindRaw(world, name.c_str()) : nullptr;
+    if (!obj) return FinishRun("scene " + name + ": the object is gone before the game tick", true);
     int r = PlaySceneRaw(obj);
     auto* s = FindScene(name);
     char extra[160] = "";
     if (s) std::snprintf(extra, sizeof extra, " (%.1f s, level script %s)", s->length, s->script[0] ? s->script : "-");
-    if (r == 3) Note("played scene " + name + extra + "; the level script's follow-up of its module does not run");
-    else Fail("play scene " + name + (r == 2 ? ": the game did not start it" : r == 1 ? ": no CinematicComponent" : ": call failed"));
-    return r == 3;
+    if (r == 3) FinishRun("played scene " + name + extra + "; the level script's follow-up of its module does not run", false);
+    else FinishRun("play scene " + name + (r == 2 ? ": the game did not start it" : r == 1 ? ": no CinematicComponent" : ": call failed"), true);
 }
 
 // ---- bosses (boss=<name>, see devtools.h)
@@ -1489,6 +1509,9 @@ void Step(void* movie, double dt) {
             }
             return;
         }
+        case Phase::Scene:  // the game tick plays it
+            if (now - g_run.start > 10) FinishRun(g_run.what + ": no game tick within 10 s", true);
+            return;
         case Phase::Idle:
             break;
     }
@@ -1521,6 +1544,7 @@ void PollUiCommands(double now);
 void OnTick() {
     // Level loads (map loader) and loading screens: a warp inside Death's world shows only the latter.
     if (framelimiter::Loading() || loadtimes::Active()) g_loadSeen = true;
+    if (g_run.phase == Phase::Scene) PlayPendingScene();
     PollUiCommands(timing::Seconds());
 }
 
