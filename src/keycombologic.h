@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <cwctype>
+#include <string>
 #include <string_view>
 
 namespace keycombologic {
@@ -175,5 +176,54 @@ inline Btn ButtonUp(uint8_t& active, uint8_t& spare) {
     active = 0;
     return spare ? Btn::kReleaseSpare : Btn::kPass;
 }
+
+// ---- the copy next to controls.dcon (%LOCALAPPDATA%\Darksiders2\DS2Fix_keycombos.ini) ----
+// The game keeps the spare keys F13-F24 bound in controls.dcon when DS2Fix (and its DS2Fix.ini) is deleted and
+// installed again; DS2Fix keeps a copy of [KeyCombos] there, so those rows don't come back as a bare F14 / F15.
+
+// A spare key's combo text as DS2Fix.ini / the copy hold it, e.g. "Shift+1", "Ctrl + Mouse 4", "Alt++": the modifier
+// (1 Shift, 2 Ctrl or Control, 3 Alt; any case) and the key's name (config::ParseKey reads it), spaces trimmed. The
+// '+' after the modifier splits (a '+' key keeps its own). False if there is no '+' after a first character or the
+// modifier is none of those (the line is then ignored and logged).
+inline bool SplitComboText(std::wstring_view s, int& mod, std::wstring& key) {
+    auto trim = [](std::wstring_view t) {
+        while (!t.empty() && std::iswspace(t.front())) t.remove_prefix(1);
+        while (!t.empty() && std::iswspace(t.back())) t.remove_suffix(1);
+        return t;
+    };
+    auto is = [](std::wstring_view a, std::wstring_view b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (std::towlower(a[i]) != std::towlower(b[i])) return false;
+        return true;
+    };
+    mod = 0;
+    key.clear();
+    size_t plus = s.find(L'+', 1);
+    if (plus == std::wstring_view::npos) return false;
+    std::wstring_view m = trim(s.substr(0, plus));
+    if (is(m, L"Shift")) mod = 1;
+    else if (is(m, L"Ctrl") || is(m, L"Control")) mod = 2;
+    else if (is(m, L"Alt")) mod = 3;
+    else return false;
+    key = std::wstring(trim(s.substr(plus + 1)));
+    return !key.empty();
+}
+
+// One spare key at startup: DS2Fix.ini's value wins; missing there, the copy's is used and written back into
+// DS2Fix.ini (restored = true: a reinstall).
+struct Pick {
+    std::wstring value;     // the combo text to use ("" = no combo on this spare key)
+    bool restored = false;  // taken from the copy: write it into DS2Fix.ini
+};
+inline Pick PickCombo(const std::wstring& ini, const std::wstring& copy) {
+    if (!ini.empty()) return {ini, false};
+    if (!copy.empty()) return {copy, true};
+    return {};
+}
+
+// The copy is brought up to date when its line differs from the combo's text: combos recorded before the copy existed
+// get written at the next startup, not only at the next recording. Nothing to write when they match.
+inline bool CopyNeedsWrite(std::wstring_view comboText, std::wstring_view copyLine) { return comboText != copyLine; }
 
 }  // namespace keycombologic

@@ -253,3 +253,48 @@ TEST_CASE("KeyCombos mouse: a second press before the release keeps the first sp
     CHECK(spare == 0x7D);
     CHECK(ButtonDown(active, 0) == Btn::kPass);
 }
+
+TEST_CASE("KeyCombos copy: combo text splits into modifier and key, any case and spacing") {
+    int mod = -1;
+    std::wstring key;
+    CHECK(SplitComboText(L"Shift+1", mod, key));
+    CHECK(mod == 1);
+    CHECK(key == L"1");
+    CHECK(SplitComboText(L"  ctrl + Mouse 4 ", mod, key));
+    CHECK(mod == 2);
+    CHECK(key == L"Mouse 4");
+    CHECK(SplitComboText(L"Control+J", mod, key));
+    CHECK(mod == 2);
+    CHECK(SplitComboText(L"ALT++", mod, key));  // the '+' key itself
+    CHECK(mod == 3);
+    CHECK(key == L"+");
+}
+
+TEST_CASE("KeyCombos copy: lines that are no combo are refused") {
+    int mod = -1;
+    std::wstring key;
+    CHECK_FALSE(SplitComboText(L"", mod, key));
+    CHECK_FALSE(SplitComboText(L"F14", mod, key));       // no modifier
+    CHECK_FALSE(SplitComboText(L"+1", mod, key));        // '+' first: no modifier before it
+    CHECK_FALSE(SplitComboText(L"Win+1", mod, key));     // DS2Fix keys never take Win
+    CHECK_FALSE(SplitComboText(L"Shift+  ", mod, key));  // no key
+    CHECK(mod == 1);                                     // (the modifier was read; the line still doesn't count)
+}
+
+TEST_CASE("KeyCombos copy: DS2Fix.ini wins, a missing combo comes back from the copy (reinstall)") {
+    auto p = PickCombo(L"Shift+1", L"Alt+2");
+    CHECK(p.value == L"Shift+1");
+    CHECK_FALSE(p.restored);
+    p = PickCombo(L"", L"Alt+2");  // DS2Fix.ini new (reinstalled): the copy's combo, written back into DS2Fix.ini
+    CHECK(p.value == L"Alt+2");
+    CHECK(p.restored);
+    p = PickCombo(L"", L"");
+    CHECK(p.value.empty());
+    CHECK_FALSE(p.restored);
+}
+
+TEST_CASE("KeyCombos copy: brought up to date only when it differs") {
+    CHECK(CopyNeedsWrite(L"Shift+1", L""));       // recorded before the copy existed
+    CHECK(CopyNeedsWrite(L"Shift+1", L"Alt+1"));  // changed in DS2Fix.ini by hand
+    CHECK_FALSE(CopyNeedsWrite(L"Shift+1", L"Shift+1"));
+}

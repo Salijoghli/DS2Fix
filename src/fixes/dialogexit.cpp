@@ -37,6 +37,7 @@ std::atomic<bool> g_free{false};         // game thread: no menu over the game, 
 std::atomic<uint64_t> g_seenMs{0};       // last draw of the conversation with its options shown
 std::atomic<bool> g_request{false};      // a right click waits for the movie's next draw
 bool g_loggedFail = false;
+std::atomic<unsigned> g_backs{0};
 
 // The conversation movie (game thread, inside its draw): its options are up.
 probeskip::MissCache g_notDialog;  // movies without g_allowExitAfter (game thread)
@@ -75,6 +76,7 @@ void Back(void* root) {
     if (gfx::Invoke(root, "_global.gfx.managers.InputDelegate.instance.handleKeyPress", args, 3)) how = "input delegate";
     else if (BackDirect(root)) how = "handler";
     if (how) {
+        ++g_backs;
         logger::Info("DialogExit: right click: conversation Back ({})", how);
         return;
     }
@@ -105,6 +107,9 @@ void OnMouse(RAWMOUSE& m) {
     g_request = true;
 }
 }  // namespace
+
+bool ConversationUp() { return timing::Ms() - g_seenMs.load(std::memory_order_relaxed) <= kSeenMaxAgeMs; }
+unsigned Backs() { return g_backs.load(); }
 
 void Install() {
     if (!gfx::Install()) {

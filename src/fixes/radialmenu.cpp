@@ -26,17 +26,17 @@
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
+#include "radialmenulogic.h"
 
 namespace fixes::radialmenu {
 namespace {
-constexpr double kRadius = 200;    // mouse counts: the cursor is clamped to this circle
-constexpr double kDeadzone = 35;   // below this the selection doesn't change
+namespace rl = ::radialmenu;  // radialmenulogic.h: cursor, wheel steps, Tab
 constexpr int64_t kMouseHoldMs = 400;  // the mouse "owns" the wheel this long after it last moved
 
 std::atomic<void*> g_root{nullptr};  // the wheel's movie root
 std::atomic<bool> g_initSeen{false};
 bool g_wasOpen = false;                 // game thread
-double g_cx = 0, g_cy = 0;              // virtual cursor, game thread
+rl::Cursor g_cur;                       // virtual cursor, game thread
 long g_lastX = 0, g_lastY = 0;          // mouse totals at the last frame, game thread
 long g_lastWheel = 0;                   // game thread
 std::atomic<int64_t> g_mouseAt{0};      // GetTickCount64 of the last mouse movement while open
@@ -68,33 +68,26 @@ void SendDirection(void* root, double x, double y) {
 
 // Steps the cursor to the next usable item clockwise (dir > 0) or counter-clockwise from the current direction.
 void StepItem(void* root, int dir) {
-    constexpr double kPi = 3.14159265358979;
     double cx, cy;
     if (!gfx::GetNumber(root, "_root.m_PageMC.m_RadialBackground._x", cx) ||
         !gfx::GetNumber(root, "_root.m_PageMC.m_RadialBackground._y", cy))
         return;
-    // Current direction; with no selection yet, start from the top so the first step lands next to it.
-    double cur = std::hypot(g_cx, g_cy) >= kDeadzone ? std::atan2(g_cy, g_cx) : -kPi / 2 - dir * 0.2;
-    double best = 0;
-    double bestDelta = 10;
+    rl::Item items[16];
     char path[64];
     for (int i = 1; i <= 16; ++i) {
-        double active = 0, x, y;
+        rl::Item& it = items[i - 1];
+        double active = 0;
         std::snprintf(path, sizeof path, "_root.m_PageMC.m_Option%d.data.isactive", i);
         if (!gfx::GetNumber(root, path, active) || active == 0) continue;
         std::snprintf(path, sizeof path, "_root.m_PageMC.m_Option%d._x", i);
-        if (!gfx::GetNumber(root, path, x)) continue;
+        if (!gfx::GetNumber(root, path, it.x)) continue;
         std::snprintf(path, sizeof path, "_root.m_PageMC.m_Option%d._y", i);
-        if (!gfx::GetNumber(root, path, y)) continue;
-        double a = std::atan2(y - cy, x - cx);
-        double delta = (a - cur) * dir;  // angle to travel in the step direction (screen y is down: + = clockwise)
-        while (delta <= 0.05) delta += 2 * kPi;  // skip the current item
-        while (delta > 2 * kPi + 0.05) delta -= 2 * kPi;
-        if (delta < bestDelta) bestDelta = delta, best = a;
+        if (!gfx::GetNumber(root, path, it.y)) continue;
+        it.active = true;
     }
-    if (bestDelta > 2 * kPi + 0.05) return;  // no usable items
-    g_cx = std::cos(best) * kRadius;
-    g_cy = std::sin(best) * kRadius;
+    double best = 0;
+    if (!rl::NextItem(rl::StartAngle(g_cur, dir), dir, items, 16, cx, cy, best)) return;  // no usable items
+    g_cur = rl::OnAngle(best);
     g_mouseAt = GetTickCount64();
     SendDirection(root, std::cos(best), std::sin(best));
 }
@@ -107,10 +100,11 @@ void OnTick() {
     g_lastX = tx;
     g_lastY = ty;
     long wheel = input::WheelTotal();
-    long dw = wheel - g_lastWheel;
-    if (dw >= 120 || dw <= -120 || !Open()) g_lastWheel = wheel - (Open() ? dw % 120 : 0);
-
     bool open = Open();
+    long keep = 0;
+    int notches = rl::WheelNotches(wheel - g_lastWheel, open, keep);
+    g_lastWheel = wheel - keep;
+
     if (!open) {
         if (g_wasOpen) g_initSeen = false;  // closed: wait for the next OnInit
         g_wasOpen = false;
@@ -118,35 +112,25 @@ void OnTick() {
     }
     if (!g_wasOpen) {
         g_wasOpen = true;
-        g_cx = g_cy = 0;
+        g_cur = {};
         return;  // ignore movement from before it opened
     }
     void* root = g_root;
     if (!root) return;
-    for (long n = dw / 120; n != 0; n += n > 0 ? -1 : 1) StepItem(root, n > 0 ? -1 : 1);  // scroll down = clockwise
+    for (int n = notches; n != 0; n += n > 0 ? -1 : 1) StepItem(root, n > 0 ? -1 : 1);  // scroll down = clockwise
     if (dx == 0 && dy == 0) return;
     g_mouseAt = GetTickCount64();
-    g_cx += dx;
-    g_cy += dy;
-    double len = std::sqrt(g_cx * g_cx + g_cy * g_cy);
-    if (len > kRadius) {
-        g_cx *= kRadius / len;
-        g_cy *= kRadius / len;
-        len = kRadius;
-    }
-    if (len < kDeadzone) return;
-    SendDirection(root, g_cx / len, g_cy / len);  // unit vector: the movie needs length >= 0.9 to select
+    double ux, uy;
+    if (rl::Move(g_cur, dx, dy, ux, uy)) SendDirection(root, ux, uy);
 }
 
 // Game window thread, every raw keyboard event.
 void OnKey(RAWKEYBOARD& k) {
     if (k.VKey != VK_TAB) return;
     bool up = (k.Flags & RI_KEY_BREAK) != 0;
-    if (!up && Open()) g_tabRemap = true;
-    if (!g_tabRemap) return;
+    if (!rl::TabToEscape(!up, Open(), g_tabRemap)) return;
     k.VKey = VK_ESCAPE;
     k.MakeCode = 0x01;
-    if (up) g_tabRemap = false;
 }
 }  // namespace
 

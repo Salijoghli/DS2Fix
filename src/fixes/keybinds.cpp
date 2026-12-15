@@ -1118,9 +1118,13 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     return true;  // dropped: nothing reset yet (the movie still reloads the list, unchanged)
 }
 
+std::atomic<unsigned> g_saves{0};
 void OnTick() {
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    if (g_saveDue.exchange(false) && SaveBindings()) logger::Info("KeyBinds: key bindings saved (controls.dcon)");
+    if (g_saveDue.exchange(false) && SaveBindings()) {
+        ++g_saves;
+        logger::Info("KeyBinds: key bindings saved (controls.dcon)");
+    }
 }
 
 // ---- Move guides follow the controller bindings (fixes/padbinds.cpp). The Move List's rows (CharacterMenu_MoveList,
@@ -1252,6 +1256,9 @@ int CommandsOn(int device, int key, int context, int* out, int max) {
     }
     return n;
 }
+
+void TestRequestSave() { g_saveDue = true; }
+unsigned Saves() { return g_saves.load(); }
 
 bool TestSetBinding(int command, int context, int device, int key) {
     if (!g_setBinding) return false;
