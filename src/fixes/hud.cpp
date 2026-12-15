@@ -615,7 +615,7 @@ struct Listener {
 using DrawFn = void (*)(void* root);
 using UpdateFn = void (*)(void* hud, void* movie);
 Listener<DrawFn> g_drawListeners[32] = {};      // 9 in use on 2026-11-30 (8 dropped the 9th silently)
-Listener<UpdateFn> g_updateListeners[8] = {};  // 5 in use on 2026-12-02
+Listener<UpdateFn> g_updateListeners[16] = {};  // up to 8 in use on 2026-12-14 (with the update probes)
 
 template <class Fn, size_t N>
 bool AddTo(Listener<Fn> (&list)[N], Fn fn, const std::source_location& at) {

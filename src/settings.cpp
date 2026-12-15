@@ -407,6 +407,13 @@ std::vector<Setting> Build() {
              K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload, fixes::postfx::FlashAvailable, kDesigned});
         auto dotOn = [] { return config::GetBool(L"Vision", L"CenterDot", false); };
         constexpr const char* kDotHint = "Turn on Centre dot to use this";
+        // [Subtitles] in DS2Fix.ini (fixes/subtitles.cpp), shown here: a sixth Subtitles row would not let the native
+        // Mod Settings page's Accessibility tab fit its 3 x 9 slots without scrolling (tests/test_modpage.cpp).
+        add({kVis, L"Subtitles", L"HideShade", "Hide dialogue shade",
+             "Hides the dark gradient the game puts over the bottom of the screen while a subtitle is up (any spoken "
+             "line: conversations, Death's remarks, Dust, scenes). The subtitle text stays; Accessibility > Subtitles > "
+             "Subtitle background keeps it readable over bright scenes.",
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::subtitles::Reload});
         add({kVis, L"Vision", L"CenterDot", "Centre dot",
              "A small dot in the middle of the screen during gameplay, a fixed point for the eyes that helps against "
              "motion sickness. Hidden in menus, cutscenes, dialogue and photo mode.",
@@ -906,6 +913,7 @@ std::vector<Setting> Build() {
         {L"Vision", L"ColorBlind", "Colourblind"},
         {L"Vision", L"ColorBlindStrength", "Filter strength"},
         {L"Narration", L"Voice", "Voice"},
+        {L"Subtitles", L"HideShade", "Hide dialogue shade"},
     };
     for (auto& x : s)
         for (auto& k : kShort)
@@ -951,6 +959,7 @@ std::vector<Setting> Build() {
         {L"Vision", L"ColorBlind", "Shifts colours a colour-blind viewer confuses so they differ again."},
         {L"Vision", L"ColorBlindHud", "The colour-blind filter also covers the HUD, the menus and the title screen."},
         {L"Vision", L"FlashReduction", "Holds back sudden bright flashes (white flashes, lightning, explosions)."},
+        {L"Subtitles", L"HideShade", "No dark gradient over the bottom of the screen while a subtitle is up."},
         {L"Vision", L"CenterDot", "A small dot in the middle of the screen in gameplay, against motion sickness."},
     };
     for (auto& x : s)

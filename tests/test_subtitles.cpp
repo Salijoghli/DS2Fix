@@ -327,3 +327,29 @@ TEST_CASE("subtitles: a viewport reaching below the screen counts only its on-sc
     Rect same = OnScreen(vis, 0, 1000, 2560, 299, 2560, 1440);
     CHECK(same.b == doctest::Approx(vis.b));
 }
+
+TEST_CASE("subtitles: the dark shade's visible flag is cleared while hidden and given back once the setting is off") {
+    // Setting off, never touched: nothing written, whatever the game does with the flag.
+    for (uint32_t f : {0u, 1u, 0x13u, 0x12u}) {
+        ShadeStep s = Shade(f, false, false);
+        CHECK_FALSE(s.write);
+        CHECK_FALSE(s.weHid);
+    }
+    // Setting on: a visible shade is hidden, other flag bits kept.
+    ShadeStep on = Shade(0x13u, true, false);
+    CHECK(on.write);
+    CHECK(on.flags == 0x12u);
+    CHECK(on.weHid);
+    // Already hidden: nothing to write, the "we hid it" mark stays.
+    ShadeStep again = Shade(0x12u, true, true);
+    CHECK_FALSE(again.write);
+    CHECK(again.weHid);
+    // Setting off again: the flag DS2Fix cleared comes back once.
+    ShadeStep off = Shade(0x12u, false, true);
+    CHECK(off.write);
+    CHECK(off.flags == 0x13u);
+    CHECK_FALSE(off.weHid);
+    CHECK_FALSE(Shade(off.flags, false, off.weHid).write);
+    // Hidden by the game itself (never by DS2Fix): left hidden when the setting is off.
+    CHECK_FALSE(Shade(0x12u, false, false).write);
+}

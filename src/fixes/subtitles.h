@@ -2,8 +2,10 @@
 #include <cstdint>
 
 // Accessibility > Subtitles ([Subtitles] in DS2Fix.ini): subtitle size, a background box behind them and the speaker's
-// name in front of a line. The game's subtitles (dialogue, in-game scenes and the video cutscenes) are one Scaleform
-// movie, ui_Subtitles; see fixes/subtitles.cpp and subtitlelogic.h.
+// name in front of a line. Also [Subtitles] HideShade (shown under Accessibility > Vision): hides the game's dark
+// shade over the bottom of the screen while a line is up (the HUD control CutsceneShadow). The game's subtitles
+// (dialogue, in-game scenes and the video cutscenes) are one Scaleform movie, ui_Subtitles; see fixes/subtitles.cpp
+// and subtitlelogic.h.
 namespace fixes::subtitles {
 void Install();
 void Reload();       // re-read the settings (menu)

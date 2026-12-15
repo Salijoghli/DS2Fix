@@ -13,6 +13,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **No dark shade behind subtitles**: the dark gradient the game fades in over the bottom of the screen with every
+  spoken line is gone; the subtitle text stays. On by default; turn it off for the game's look. Mod Settings >
+  Accessibility > Vision > Hide dialogue shade. `[Subtitles] HideShade`
 - **Anisotropic filtering**: floors, roads and walls stay sharp at a shallow angle (Game, 2, 4, 8 or 16; Game by default).
   Shadows, the HUD and the post effects are left alone. Mod Settings > Graphics > Detail. `[Graphics] Anisotropy`
 - **SMAA anti-aliasing**: DS2Fix's own SMAA smooths jagged edges of the 3D picture before the HUD (Off by default).

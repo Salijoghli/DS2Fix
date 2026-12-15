@@ -1353,6 +1353,12 @@ inline constexpr PatchSpec kItemGetName{
     "FF 49 08 75 12 C7 41 08 AD DE AD DE 4C 8B 01 BA 01 00 00 00 41 FF 10 48 8D 97 58 03 00 00 48 83 3A 00",
     0, 0x673EE0, 0};
 inline constexpr int kItemGetNameField = 0x63;  // `lea rdx, [rdi+disp32]` (48 8D 97): disp32 = UserCustomName offset
+// Name constructor (0x1400C183C): (Name* out, const char* text, bool) -> out = the text's 64-bit hash, registered in
+// the name table. UIElement getControlByName (vtable +0x240) compares a control's +0x48 with it. Called, not hooked.
+inline constexpr PatchSpec kNameCtor{
+    "subtitles.nameCtor",
+    "48 8B C4 57 48 83 EC 40 48 C7 40 E8 FE FF FF FF 48 89 58 10 48 89 68 18 48 89 70 20 41 8A E8 48 8B FA 48 8B F1 49 83 C9 FF",
+    0, 0xC183C, 0};
 // Name assign (0x1400C1A4C): (Name* dst, const Name* src); releases dst's old name, takes a reference on src's.
 inline constexpr PatchSpec kNameAssign{
     "rename.nameAssign",
@@ -2302,7 +2308,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
-                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameAssign,
+                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameCtor, kNameAssign,
                                  kFindObjectByName, kScriptExternalA, kScriptCallArgs, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
