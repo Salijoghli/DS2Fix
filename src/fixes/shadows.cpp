@@ -63,6 +63,7 @@
 
 #include "config.h"
 #include "diag/perf.h"
+#include "inlinehook.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -771,16 +772,16 @@ void DoInstall() {
                 g_occBuildHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnOccluderBuilt);
             if (uintptr_t a = memory::Resolve(patches::kOccluderTest)) {
                 g_occVisualRet = a - 0x38;  // 0x1409bae18, right after the visual test's call (the function before it)
-                g_occTestHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&OnOccluderTest));
+                hooks::Inline(g_occTestHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&OnOccluderTest));
             }
             if (uintptr_t a = memory::Resolve(patches::kVisualFrustumTest)) {
                 g_visJobRet1 = a + 0x3E4;  // 0x1409bb05c
                 g_visJobRet2 = a + 0x40A;  // 0x1409bb082
-                g_visTestHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&OnVisualFrustumTest));
+                hooks::Inline(g_visTestHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&OnVisualFrustumTest));
             }
             if (uintptr_t a = memory::Resolve(patches::kZoneObjectFrustumTest)) {
                 g_objCombineRet = a + 0x1542;  // 0x1409bbfea
-                g_objTestHook = safetyhook::create_inline(reinterpret_cast<void*>(a), reinterpret_cast<void*>(&OnZoneObjectFrustumTest));
+                hooks::Inline(g_objTestHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&OnZoneObjectFrustumTest));
             }
             g_meshVt = memory::ModuleBase() + 0x1647C48 - 0x0;  // MeshVisual vtable (0x141647c48), diagnostic only
             if (uintptr_t a = memory::Resolve(patches::kFrameListItem))

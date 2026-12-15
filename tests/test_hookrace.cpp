@@ -10,6 +10,10 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <thread>
 
 #include "inlinehook.h"
@@ -89,4 +93,25 @@ TEST_CASE("inline hook: the old way (assigned after the jump went in) for compar
     // Not asserted (a race): shows how often the window is hit on this PC. Any count above 0 is the crash's cause.
     const long long wrong = Rounds(300, [] { g_hook = safetyhook::create_inline(g_target, &Detour); });
     MESSAGE("old create-then-assign: " << wrong << " calls in 300 rounds got the empty hook's result");
+}
+
+// Every inline hook in the DLL goes in through hooks::Inline: a module that calls safetyhook::create_inline itself
+// brings the race back (shadows.cpp's three visibility diagnostics did, 2026-12-14).
+TEST_CASE("inline hook: no module creates an inline hook outside hooks::Inline") {
+    namespace fs = std::filesystem;
+    const fs::path src = fs::path(DS2FIX_SOURCE_DIR) / "src";
+    int files = 0;
+    for (const auto& e : fs::recursive_directory_iterator(src)) {
+        if (!e.is_regular_file()) continue;
+        const auto ext = e.path().extension().string();
+        if (ext != ".cpp" && ext != ".h") continue;
+        if (e.path().filename() == "inlinehook.h") continue;
+        std::ifstream f(e.path(), std::ios::binary);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        ++files;
+        CAPTURE(e.path().string());
+        CHECK(ss.str().find("safetyhook::create_inline(") == std::string::npos);
+    }
+    CHECK(files > 50);
 }
