@@ -13,9 +13,14 @@
 // - a step in the shaded half only: the mean of the darker half of the tiles steps (kShadeDrop / kShadeRise) while the
 //   whole picture doesn't, the camera barely moving, and most of those tiles changed the same way (the Vulgrim switch
 //   of 2026-12-12: a player's report saw the shaded parts flip between a darker and a brighter look while the sunlit
-//   rock and the sky stayed, under the whole-picture 0.6x / 80 %-of-tiles rule).
-// Flashes (lightning, hits, Reaper form) last only a few frames and don't hold; camera cuts move the camera too far;
-// walking into a cave leaves the radius; the first seconds after a load settle first.
+//   rock and the sky stayed, under the whole-picture 0.6x / 80 %-of-tiles rule); a smaller step there (kShadeDropWide)
+//   counts when nearly all shaded tiles changed together (the Tree switch of the 2026-12-13 shadow hunt: shaded half
+//   x0.77 / x0.81, whole picture x0.85 / x0.90, 0.83-0.94 of the shaded tiles 8 %+ darker).
+// Flashes: a step is logged only when it still holds kFlashSec after it began, and only when its new level also
+// differs from the level kFlashSec before it (the end of a flash goes back to that level). Earth's lightning
+// (Z3_Earth_07, shadow hunt 2026-12-13) flashes x1.8-2.7 for ~0.2-1 s: 7 "brighter" steps in 100 s with the old
+// 8-sample hold, none with this rule. Camera cuts move the camera too far; walking into a cave leaves the radius; the
+// first seconds after a load settle first.
 // Pure logic; unit tested in tests/test_darken.cpp.
 #include <algorithm>
 #include <cmath>
@@ -25,6 +30,10 @@ namespace darkenlogic {
 constexpr double kDropRatio = 0.6, kRiseRatio = 1.6;  // the step, against the frame one or two before
 constexpr double kHoldDrop = 0.75, kHoldRise = 1.33;  // still beyond these (against the level before the step) ...
 constexpr int kHoldSamples = 8;                       // ... for this many samples, the step's own included
+constexpr double kFlashSec = 1.25;                    // ... and still kFlashSec after the step (else a flash); the
+                                                      // new level also beyond them against the level this long before
+constexpr int kRecent = 256;                          // levels kept for that (~4 s at 60 fps; at higher rates the
+                                                      // oldest one kept is used)
 constexpr int kMaxGapFrames = 2;                      // "within one or two frames"
 constexpr double kMinLuma = 6.0;                      // 0..255: both levels above it (black screens, fades)
 constexpr float kMaxMovePerFrame = 60.0f;             // game units per frame (Despair at a gallop: ~15-25 at 60 fps)
@@ -58,6 +67,15 @@ constexpr double kMinShade = 3.0;         // 0..255: both levels above it
 constexpr double kShadeTileStep = 0.8;    // a shaded tile "changed": under this x its old level (brighter: over 1/x)
 constexpr double kShadeTileShare = 0.6;   // that share of the old picture's shaded tiles, at the best-matching shift
 constexpr int kMinShadeTiles = 100;       // of the 288 shaded tiles compared
+// A smaller shaded step when most of them changed together (a lighting switch moves every shaded tile; a turn, a walk
+// or a local flicker moves some). Replayed on the shadow hunt's 42 sweeps (20 samples a second, 32x18 tiles): the Tree
+// switches (x0.77 / x0.81 and back x1.25), the cave_cull wall (x0.72) and the crag's x1.37 had 0.83-0.97 of the shaded
+// tiles 8 %+ changed (one sample apart); the other shade changes over 12 % in one sample (wall edges sliding, the
+// first samples of a sweep) 0.51-0.69. A smaller step with fewer tiles moving together stays unlogged.
+constexpr double kShadeDropWide = 0.85, kShadeRiseWide = 1.0 / 0.85;
+constexpr double kShadeHoldDropWide = 0.9, kShadeHoldRiseWide = 1.0 / 0.9;
+constexpr double kShadeTileStepWide = 0.92;   // a shaded tile "changed": 8 %+
+constexpr double kShadeTileShareWide = 0.75;  // that share of the shaded tiles
 
 struct Sample {
     uint64_t frame = 0;     // Present count when the copy was made
@@ -119,15 +137,16 @@ inline bool Holds(int dir, double before, double now) {
     double r = now / before;
     return dir < 0 ? r < kHoldDrop : r > kHoldRise;
 }
-inline int ShadeStep(double before, double after) {
+// wide = the smaller step (kShadeDropWide), for when nearly all shaded tiles changed together.
+inline int ShadeStep(double before, double after, bool wide = false) {
     if (before < kMinShade || after < kMinShade) return 0;
     double r = after / before;
-    return r < kShadeDrop ? -1 : r > kShadeRise ? 1 : 0;
+    return r < (wide ? kShadeDropWide : kShadeDrop) ? -1 : r > (wide ? kShadeRiseWide : kShadeRise) ? 1 : 0;
 }
-inline bool ShadeHolds(int dir, double before, double now) {
+inline bool ShadeHolds(int dir, double before, double now, bool wide = false) {
     if (before <= 0) return false;
     double r = now / before;
-    return dir < 0 ? r < kShadeHoldDrop : r > kShadeHoldRise;
+    return dir < 0 ? r < (wide ? kShadeHoldDropWide : kShadeHoldDrop) : r > (wide ? kShadeHoldRiseWide : kShadeHoldRise);
 }
 
 // How much of the picture changed the `dir` way from `a` to `b`: `a`'s picture is shifted (searched up to the turn's
@@ -140,11 +159,12 @@ struct TileCheck {
     int dx = 0, dy = 0;
     bool ok = false;   // both had tiles and at least one shift compared enough of them
 };
-// shaded = only a's shaded half (tiles at or under a.shadeCut) is compared, with kShadeTileStep / kMinShadeTiles.
-inline TileCheck CompareTiles(const Sample& a, const Sample& b, int dir, bool shaded = false) {
+// shaded = only a's shaded half (tiles at or under a.shadeCut) is compared, with kShadeTileStep / kMinShadeTiles;
+// step (when not 0) replaces the tile step.
+inline TileCheck CompareTiles(const Sample& a, const Sample& b, int dir, bool shaded = false, double step = 0) {
     TileCheck best;
     if (!a.hasTiles || !b.hasTiles || !dir) return best;
-    const double step = shaded ? kShadeTileStep : kTileStep;
+    if (step <= 0) step = shaded ? kShadeTileStep : kTileStep;
     const int minCompared = shaded ? kMinShadeTiles : kMinTilesCompared;
     int mx = std::min(kMaxShiftX, static_cast<int>(std::ceil(TurnedYaw(a, b) * kTilesPerDeg)) + 1);
     int my = std::min(kMaxShiftY, static_cast<int>(std::ceil(TurnedPitch(a, b) * kTilesPerDeg)) + 1);
@@ -187,6 +207,8 @@ struct Event {
     int heldSamples = 0;
     int kind = kStill;
     TileCheck tiles;       // before -> after
+    double tileStep = kTileStep;  // the tile step the share was counted with
+    bool wide = false;     // kShaded: the smaller step with nearly all shaded tiles (kShadeDropWide)
     double level = 0;      // dark state: the running level it is compared with
 };
 
@@ -197,6 +219,13 @@ struct Detector {
     bool pending = false;
     Event cand;
     Sample last;         // the last sample of the pending step (camera cut check while it holds)
+    double candAt = 0;   // when the pending step began (the flash rule)
+    // The levels of the last kRecent eligible samples (ring, newest at recentHead - 1): the level kFlashSec before.
+    struct Level {
+        double t = 0, luma = 0, shade = 0;
+    };
+    Level recent[kRecent];
+    int recentN = 0, recentHead = 0;
     double lastEventAt = -1e9;
     int events = 0, suppressed = 0;
     // The running level and the dark state.
@@ -207,7 +236,38 @@ struct Detector {
     int darkN = 0;
     Sample darkFrom, levelLast;
 
-    void Reset() { histN = 0, run = 0, pending = false, levelOn = false, dark = false, darkDone = false; }
+    void Reset() {
+        histN = 0, run = 0, pending = false, levelOn = false, dark = false, darkDone = false, recentN = 0;
+    }
+    void Remember(const Sample& s, double nowSec) {
+        recent[recentHead] = Level{nowSec, s.luma, s.shade};
+        recentHead = (recentHead + 1) % kRecent;
+        if (recentN < kRecent) ++recentN;
+    }
+    // The newest kept level at least kFlashSec before `nowSec` (else the oldest kept).
+    const Level& LevelBefore(double nowSec) const {
+        int idx = (recentHead - recentN + kRecent) % kRecent;  // the oldest
+        for (int k = 1; k <= recentN; ++k) {
+            int i = (recentHead - k + kRecent) % kRecent;
+            if (recent[i].t <= nowSec - kFlashSec) return recent[i];
+        }
+        return recent[idx];
+    }
+    // The step's new level also against the level kFlashSec before (not the end of a flash going back to it).
+    bool NewLevel(const Sample& s, int dir, bool shaded, bool wide, double nowSec) const {
+        if (!recentN) return true;
+        const Level& p = LevelBefore(nowSec);
+        return shaded ? ShadeHolds(dir, p.shade, s.shade, wide) : Holds(dir, p.luma, s.luma);
+    }
+    bool CandHolds(const Sample& s) const {
+        return cand.kind == kShaded ? ShadeHolds(cand.dir, cand.before.shade, s.shade, cand.wide)
+                                    : Holds(cand.dir, cand.before.luma, s.luma);
+    }
+    bool Confirm(double nowSec, Event& out) {
+        pending = false;
+        if (cand.dir < 0) darkDone = true;  // a dark state from this step: logged once
+        return Emit(nowSec, cand, out);
+    }
     void Push(const Sample& s) {
         hist[1] = hist[0];
         hist[0] = s;
@@ -259,30 +319,33 @@ struct Detector {
     // One sample, in frame order. True when a step or a dark state was confirmed and is to be logged (`out`).
     bool Add(const Sample& s, double nowSec, Event& out) {
         if (!s.eligible) {
+            // A step that held kHoldSamples and is only waiting out the flash time: logged (a menu, not a flash).
+            bool held = pending && cand.heldSamples >= kHoldSamples;
             Reset();
-            return false;
+            return held && Confirm(nowSec, out);
         }
         ++run;
+        Remember(s, nowSec);
         if (run >= kSettleSamples && Stuck(s, nowSec, out)) {
             Push(s);
             return true;
         }
         if (pending) {
-            bool cut = !CameraTurning(s, last);
-            bool holds = cand.kind == kShaded ? CameraStill(s, last) && ShadeHolds(cand.dir, cand.before.shade, s.shade)
-                                              : Holds(cand.dir, cand.before.luma, s.luma);
+            bool cut = !CameraTurning(s, last) || (cand.kind == kShaded && !CameraStill(s, last));
+            bool holds = CandHolds(s);
             if (!cut && holds) {
                 last = s;
-                if (++cand.heldSamples >= kHoldSamples) {
-                    pending = false;
-                    Push(s);
-                    if (cand.dir < 0) darkDone = true;  // a dark state from this step: logged once
-                    return Emit(nowSec, cand, out);
-                }
+                ++cand.heldSamples;
                 Push(s);
+                if (cand.heldSamples >= kHoldSamples && nowSec - candAt >= kFlashSec) return Confirm(nowSec, out);
                 return false;
             }
-            pending = false;  // a flash, or the camera cut: start over from here
+            // Held long enough before the camera cut: logged (can't wait out the flash time on a new view).
+            if (cut && holds && cand.heldSamples >= kHoldSamples) {
+                Push(s);
+                return Confirm(nowSec, out);
+            }
+            pending = false;  // a flash (it came back), or the camera cut: start over from here
             histN = 0;
             Push(s);
             return false;
@@ -291,37 +354,47 @@ struct Detector {
             Push(s);
             return false;
         }
+        auto start = [&](const Sample& h, int dir, int kind, const TileCheck& tc, double tileStep, bool wide) {
+            pending = true;
+            cand = Event{};
+            cand.before = h, cand.after = s, cand.dir = dir, cand.heldSamples = 1, cand.kind = kind, cand.tiles = tc;
+            cand.tileStep = tileStep, cand.wide = wide;
+            last = s;
+            candAt = nowSec;
+        };
         // The step: against the sample a frame back, else the one two frames back (a step spread over two frames).
         for (int i = 0; i < histN; ++i) {
             const Sample& h = hist[i];
             if (s.frame <= h.frame || s.frame - h.frame > static_cast<uint64_t>(kMaxGapFrames)) continue;
             int dir = Step(h.luma, s.luma);
-            if (!dir) continue;
+            if (!dir || !NewLevel(s, dir, false, false, nowSec)) continue;
             int kind = kStill;
             TileCheck tc = CompareTiles(h, s, dir);
             if (!CameraStill(s, h)) {
                 if (!CameraTurning(s, h) || !tc.ok || tc.share < kTileShare) continue;  // a cut, or the turn explains it
                 kind = kTurning;
             }
-            pending = true;
-            cand = Event{};
-            cand.before = h, cand.after = s, cand.dir = dir, cand.heldSamples = 1, cand.kind = kind, cand.tiles = tc;
-            last = s;
+            start(h, dir, kind, tc, kTileStep, false);
             break;
         }
-        // The shaded half only (the whole picture didn't step): the camera still, most shaded tiles changed.
+        // The shaded half only (the whole picture didn't step): the camera still, most shaded tiles changed; or a
+        // smaller step with nearly all of them.
         for (int i = 0; !pending && i < histN; ++i) {
             const Sample& h = hist[i];
             if (s.frame <= h.frame || s.frame - h.frame > static_cast<uint64_t>(kMaxGapFrames)) continue;
             if (!h.hasTiles || !s.hasTiles || !CameraStill(s, h)) continue;
             int dir = ShadeStep(h.shade, s.shade);
-            if (!dir) continue;
-            TileCheck tc = CompareTiles(h, s, dir, true);
-            if (!tc.ok || tc.share < kShadeTileShare) continue;
-            pending = true;
-            cand = Event{};
-            cand.before = h, cand.after = s, cand.dir = dir, cand.heldSamples = 1, cand.kind = kShaded, cand.tiles = tc;
-            last = s;
+            if (dir && NewLevel(s, dir, true, false, nowSec)) {
+                TileCheck tc = CompareTiles(h, s, dir, true);
+                if (tc.ok && tc.share >= kShadeTileShare) {
+                    start(h, dir, kShaded, tc, kShadeTileStep, false);
+                    break;
+                }
+            }
+            dir = ShadeStep(h.shade, s.shade, true);
+            if (!dir || !NewLevel(s, dir, true, true, nowSec)) continue;
+            TileCheck tc = CompareTiles(h, s, dir, true, kShadeTileStepWide);
+            if (tc.ok && tc.share >= kShadeTileShareWide) start(h, dir, kShaded, tc, kShadeTileStepWide, true);
         }
         Push(s);
         return false;

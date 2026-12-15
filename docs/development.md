@@ -3741,6 +3741,8 @@ ColorFill) is swapped for a full-size stand-in (made on first use, released at R
 scaled there, and pixel shader constants equal to the scaled `ScreenDimensions` are written as the full size
 (`renderscale::PatchScreenDims`, unit tested). The doll is then drawn exactly as at 100 %, at full resolution. Costs the
 VRAM of the stand-ins (about 130 MB at 2560x1440) once the inventory has been opened at a scale below 100 %.
+Checked again 2026-12-15 (DX9, session-2026-12-15-3, doll crop 1240,300-1800,1230 of the Inventory tab against 100 %):
+67 % FSR mean difference 0.10 of 255 (0.01 % of pixels over 24), 50 % Bilinear 0.15 (0.03 %): the same doll.
 
 ## How the game rolls loot (research, 2026-12-10)
 
@@ -4044,13 +4046,18 @@ the Tree of Life meadow, 10 s windows. % = of one core.
   F2, photo mode, the camera editor, the freeze and loads excluded) the picture the view render leaves bound (the back
   buffer, 2560x1440 format 21 here, after DS2Fix's AO / sharpen) is copied with StretchRect into an own render-target
   texture; from then on the view render is not called and the copy is StretchRect'ed into the back buffer instead, so
-  the menu movie draws over the same picture. Any other window (Options, Mod Settings, the Quit / Restart confirmations,
-  loading screen), the switch, a device reset or a new back buffer size: live frames at once, the copy released, a new
-  one after the settle time. Measured (an in-game check `stillab=3`, Tree of Life meadow, pause menu at 30 fps, 10 s
-  windows): render thread 25-27 % -> 0-2.4 %, driver thread 27-29 % -> 3.5-5 %, game thread 9.7 % -> 14 % (more frames
-  of UI work in the same time slot), process 83-93 % -> 57-61 % of a core, GPU (nvml) 38-39 % -> 8-14 % (one window 30
-  %). an in-game check compares the presented frame (menu included) with the still and live: mean difference 0.6-0.8 of
-  255, also after a resolution change while paused (1920x1080 and back: a new copy at each size).
+  the menu movie draws over the same picture. Any other window (Options, Mod Settings, loading screen), the switch, a
+  device reset or a new back buffer size: live frames at once, the copy released, a new one after the settle time. The
+  Quit / Restart confirmations are a popup over the pause menu (the window stays `ui_core/pausemenu`), so the copy stays
+  behind them; the world is frozen there anyway and the screenshots match. Game test 2026-12-15 (DX9,
+  session-2026-12-15-3 / -5): Options / Mod Settings and back, the Quit confirmation backed out, Restart from
+  checkpoint, Quit Game to the title, photo mode from the menu and back, a posted focus loss: right picture every time.
+  Not checked: a real alt-tab and exclusive fullscreen (no background session for either). Measured (an in-game check
+  `stillab=3`, Tree of Life meadow, pause menu at 30 fps, 10 s windows): render thread 25-27 % -> 0-2.4 %, driver thread
+  27-29 % -> 3.5-5 %, game thread 9.7 % -> 14 % (more frames of UI work in the same time slot), process 83-93 % -> 57-61
+  % of a core, GPU (nvml) 38-39 % -> 8-14 % (one window 30 %). an in-game check compares the presented frame (menu
+  included) with the still and live: mean difference 0.6-0.8 of 255, also after a resolution change while paused
+  (1920x1080 and back: a new copy at each size).
 - *Job workers (not changed).* Seven workers (the job system capped at 8 processors, workers.cpp) use 3-8 % each
   in every screen, mostly kernel time, with 3,500-9,000 context switches per second each. Their waits are per frame:
   ~385 semaphore waits per frame at 0x1400c3331 (the barrier in the task group function 0x1400C3204: the last worker in
@@ -4789,7 +4796,34 @@ under 0.7x / over 1/0.7 of the frame one or two before (both over 3), at least 6
 (whole picture 53 -> 42) ...; 100% of 288 shaded tiles darker by 20%+ ...`. Unit tests: the step at 0.6x while strafing
 (whole picture only 0.79x), brighter too; a 3-frame dip, 0.8x, a camera cut and a slow 40-frame fade are not logged; a
 strafe sliding the sunlit edge across the picture and the doorway sweep log nothing. Not yet run in the game (no launch:
-tests were stopped).
+tests were stopped). **Flash rule and the smaller shaded step (2026-12-15, work/darkdet).** The 2026-12-13 shadow hunt
+showed two gaps: the Tree switch (whole x0.85 / x0.90, shaded half x0.77 / x0.81) was under both step thresholds, and
+Earth's lightning (Z3_Earth_07, x1.8-2.7 for ~0.2-1 s) held the 8-sample hold and was logged as "brighter" steps. Replay
+tool: the hunt's 42 camsweep tracks (build/session/shadowhunt-2026-12-13/s*/hunt/*.npz, 32x18 tiles at ~20 samples a
+second, the yaw track) fed one sample per frame through `darkenlogic::Detector` (a scratch program including
+darkenlogic.h; frames numbered consecutively, real times). Old logic: 7 events, all Earth's lightning; Tree nothing.
+Changes: (1) flash rule: a candidate that held kHoldSamples is logged only when it still holds kFlashSec (1.25 s) after
+it began; coming back before that = a flash, dropped. A camera cut or a menu after the 8 samples logs it at once (can't
+wait out the time on a new view). The step's new level must also be beyond the hold ratio against the level kFlashSec
+before it (a ring of the last 256 levels), so the end of a flash (back to the level before it) isn't a step either. (2)
+the smaller shaded step (`Event::wide`): shade under 0.85x / over 1/0.85 in one or two frames, the camera still, at
+least 75 % of the shaded tiles 8 %+ changed the same way at the best shift, held beyond 0.9x / 1.11x. In the replay the
+real switches had 0.83-0.97 of the shaded tiles changed (Tree both ways, cave_cull wall x0.72, the crag's held dark
+state lifting x1.37 with envvolume off), every other one-sample shade change over 12 % 0.51-0.69. New replay: 27 events,
+all of them those switches (Tree x0.77 and x0.81 both ways, cave_cull in every run, shadowdir); Earth, Vulgrim, the
+town, Spire, DLC3, Z4 and the random outdoor spot: none. The unit tests' "x0.8 not logged" case (Vulgrim picture, every
+shaded tile x0.8) is now logged on purpose: the Tree switch was x0.81 and a uniform change of every shaded tile with the
+camera still is a lighting switch; x0.88 stays unlogged, and x0.8 on only half the shaded tiles (a shadow edge) is a
+test of its own. New tests: Tree (x0.77 / x0.81 / back x1.25), 100 s of synthetic lightning (20+ flashes x1.8-2.7, 12-60
+frames, cut or decaying ends: 0 events; fails without the flash rule), a real step right after a flash, walking into
+shade (a column a frame slides in), a held step cut by a menu. The log line now lists the ambient volume boxes of the
+step's own frame (the step is confirmed 1.25 s later) and the tile step used; the smaller step adds "the smaller step:
+most shaded tiles together". Checked (one launch, pre-NG+ save, 60 FPS, camsweep: Earth Z3_Earth_07 waypoint 3 sweeps =
+150 s with lightning, luma 44..146; Tree spot Z2_OS_Tree/-8114,53568,6260 one sweep, doorway switch off as by default):
+Earth no `Darkening:` line; Tree `the picture's shaded half went darker 30.5 -> 22.8 (x0.75) ... whole picture 62.2 ->
+53.4, the smaller step ...; 89% of 282 shaded tiles darker by 8%+` at camera yaw -152, the frame before inside one more
+ambient box (-7557,41930,4474) than the step frame; and back `brighter 26.8 -> 36.4 (x1.36) ... 79%` at yaw -38. Cost
+unchanged: darkening check 0.019 ms CPU per frame (hunt sessions 0.017-0.019).
 
 ### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
 
