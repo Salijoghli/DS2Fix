@@ -22,6 +22,12 @@ Current Now();
 // Skips the current scene at its next update, exactly as the skip key does.
 void RequestSkip();
 
+// The game's own Skippable scenes (story cutscenes, the pre-rendered video scenes) with both options on: a keyboard
+// press the game's prompt check missed shows the prompt; its confirm counts from Enter / Space / a click only. Always
+// on; test only: dev sw=gamekeys=0 switches it off for comparisons. Any thread.
+bool GameKeys();
+void SetGameKeys(bool on);
+
 // Esc / Start pressed in any scene and released after it ended don't reach the game (no pause menu). On by default;
 // F2 Dev > Testing switches it until it is confirmed in game. Any thread.
 bool EndGuard();

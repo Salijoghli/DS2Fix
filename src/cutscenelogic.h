@@ -139,6 +139,22 @@ inline bool VideoKeys(bool enabled, bool showPrompt, bool skippable, bool videoP
     return enabled && showPrompt && skippable && videoPlaying;
 }
 inline bool ShowsPromptIn(int vk, bool video) { return vk != kEsc || video; }
+
+// The game's own Skippable scenes (story cutscenes, the 3 scenes with a pre-rendered video) with both options on: the
+// game's prompt check misses keyboard presses for the show there too (game test 2026-12-14, CS03: Enter, W, Enter
+// showed nothing, a click showed "Skip", Enter then confirmed it), while its confirm takes any key held. So from the
+// keyboard DS2Fix shows the prompt on any fresh key but Esc (after the game's own check had its chance, once the
+// prompt delay has passed), and keeps the keys reaching the game as before. The game's confirm counts from a
+// controller, or when a confirm key (Enter, Space, a left click) was pressed after the prompt came up and moments
+// ago; else (the held key that showed it, a movement key) it is undone and the prompt stays up.
+constexpr double kGameConfirmWindow = 0.6;
+inline bool GameSceneKeyShows(int vk) { return vk != kEsc; }
+inline bool GameSceneConfirmKey(int vk) { return vk == kEnter || vk == kSpace; }
+// confirmAt / shownAt / now in seconds (confirmAt <= 0 = none yet; shownAt <= 0 = not seen shown).
+inline bool GameSceneConfirmCounts(bool padUsedLast, double confirmAt, double shownAt, double now) {
+    if (padUsedLast) return true;
+    return confirmAt > 0 && shownAt > 0 && confirmAt > shownAt && now - confirmAt <= kGameConfirmWindow;
+}
 // The game's confirm sets "confirmed" and clears "shown" in one write (word 0x100 at +0x30), which also stops it
 // drawing the prompt. Undoing it puts the prompt back up (it was up: the game only confirms a shown prompt), with its
 // shown-at time kept, so it stays drawn and the next fresh Enter confirms it (Enter opening the prompt: its own press,

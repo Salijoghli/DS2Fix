@@ -1029,6 +1029,23 @@ never sets the instance's skipped flag. The pre-rendered videos are Skippable sc
 keys by setting the instance's skipped flag before its update (`HandlesGameSkippable`): the game's own skip path, whose
 onSkipped their scripts handle (logged `skipped <scene> ... with the game's own skip (skip prompt hidden)`).
 
+**Keyboard in the game's own Skippable scenes** (the TODO "Story cutscene prompt", game test 2026-12-14, session
+scenechk): with both options on, those scenes keep the game's prompt routine (0x14030AF0C), and its key check misses
+keyboard presses for the show there as in DS2Fix's scenes: CS03 (`scene=Z0_CF_Rm09_Cutscene_3_Cinematic`) Enter, W,
+Enter showed nothing, a left click showed "Skip" and Enter then confirmed it; Nathaniel's spawn scene (Z3_AO_05) W, W
+nothing. Its confirm still takes any key held. Fix (always on; dev `sw=gamekeys=0` turns it off for comparisons):
+while such a scene updates, the raw keyboard filter notes fresh presses (they still reach the game); after the game's
+update, a press (not Esc) with the prompt down and its delay passed shows it (`ShowPrompt`, logged once per scene
+`<scene>: skip prompt shown by DS2Fix ...`). A confirm the game makes counts only from a controller or when Enter, Space
+or a left click was pressed after the prompt came up and within 0.6 s (`cutscenelogic::GameSceneConfirmCounts`); else
+(the held key that showed it, a movement key) it is undone as in DS2Fix's scenes (logged once: `... confirm from a key
+that isn't a confirm undone`). Checked with the fix: Enter showed it (its own held confirm undone), W kept it without
+skipping, Space skipped; Nathaniel: W showed it, W didn't skip, Space did.
+Esc in the three video scenes: CS03 has the video subtitle window (`ui_core/videosubtitles`) up from its first frame,
+and Esc there opens no pause menu (nor skips or shows anything), as during the load's story video: a game limit, not
+changed. A scene object played twice by `scene=` keeps its prompt's confirmed state from a skip by the game's prompt
+(nothing clears it in Skippable scenes), so the replay ends at once: a dev-tool effect only (the story plays each once).
+
 The short scenes are DSCinematic sequences (worlds.bin "cinematic" objects): a director (length, takes the camera,
 the game's own Skippable flag) and tracks of camera states, curves, animations, timed script events (VisScriptTrack),
 sound, VO, fades and so on. Level scripts start them with a CinematicModule and hang their follow-up (control back,

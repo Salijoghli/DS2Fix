@@ -592,3 +592,22 @@ TEST_CASE("EscGuard: a lost release is forgotten, the game's own clear drops the
     h.GameCleared();  // focus lost
     CHECK_FALSE(h.Settle(true));
 }
+
+TEST_CASE("Game's Skippable scenes: keyboard shows the prompt, only a later confirm key counts") {
+    CHECK(GameSceneKeyShows('W'));
+    CHECK(GameSceneKeyShows(kEnter));
+    CHECK_FALSE(GameSceneKeyShows(kEsc));  // Esc never shows or confirms it
+    CHECK(GameSceneConfirmKey(kEnter));
+    CHECK(GameSceneConfirmKey(kSpace));
+    CHECK_FALSE(GameSceneConfirmKey('W'));
+    // W showed it at 10.0 (DS2Fix, shown seen at 10.02); W still held, the game confirms: undone
+    CHECK_FALSE(GameSceneConfirmCounts(false, 0.0, 10.02, 10.05));
+    // Enter pressed (10.0) showed it, still held a frame later: not a confirm (press before it was shown)
+    CHECK_FALSE(GameSceneConfirmCounts(false, 10.0, 10.02, 10.05));
+    // a fresh Enter with the prompt up confirms
+    CHECK(GameSceneConfirmCounts(false, 11.0, 10.02, 11.03));
+    // an old confirm press doesn't count for a later game confirm
+    CHECK_FALSE(GameSceneConfirmCounts(false, 11.0, 10.02, 11.0 + kGameConfirmWindow + 0.1));
+    // a controller: the game's own flow
+    CHECK(GameSceneConfirmCounts(true, 0.0, 0.0, 5.0));
+}

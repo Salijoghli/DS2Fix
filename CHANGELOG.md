@@ -13,6 +13,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### Fixes
+- **Skip prompt in story cutscenes**: in the game's own skippable cutscenes (the story scenes, the portal
+  video scenes) a key press now always brings up the Skip prompt; before, W or Enter often showed nothing and only a
+  click did. Enter, Space or a left click then skips; movement keys never do.
 - **Rarity in item names, shops**: in the merchant and Vulgrim screens a name made too long by **Show item
   rarity** / **Mark too-high levels** is now shown a little smaller (down to 60 %) instead of being cut, as in the
   inventory: in the list rows and in the highlighted item's name.
