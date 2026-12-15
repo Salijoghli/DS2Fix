@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "diag/diag.h"
+#include "diaglogic.h"
 #include "fixes/devtools.h"
 #include "log.h"
 #include "memory.h"
@@ -109,13 +110,30 @@ bool InGameExe(uintptr_t addr) {
     return addr >= base && addr < base + nt->OptionalHeader.SizeOfImage;
 }
 
+// The return address at rsp (where an execute fault's call came from) lies inside DS2Fix's own module.
+bool ReturnInSelf(uintptr_t rsp) {
+    uintptr_t ret = 0;
+    if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(rsp), &ret, sizeof ret, nullptr)) return false;
+    HMODULE self = nullptr, mod = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&ReturnInSelf), &self);
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(ret), &mod);
+    return self && mod == self;
+}
+
 // First-chance: the game might handle some exceptions itself, so log (a few) and continue the search. The game
 // replaces or bypasses our unhandled filter (the real crashes only ever reached this handler), so also dump on
 // the first fatal exception inside the exe; those don't happen in normal play.
 LONG CALLBACK Vectored(EXCEPTION_POINTERS* ep) {
     if (!IsFatalCode(ep->ExceptionRecord->ExceptionCode)) return EXCEPTION_CONTINUE_SEARCH;
     if (g_firstChanceLogged.fetch_add(1) < 5) LogException("Exception (first chance)", ep);
-    if (InGameExe(ep->ContextRecord->Rip)) WriteDump(ep);
+    auto* er = ep->ExceptionRecord;
+    const bool execute = er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2 &&
+                         er->ExceptionInformation[0] == 8;
+    if (diaglogic::FirstChanceDump(InGameExe(ep->ContextRecord->Rip), execute,
+                                   execute && ReturnInSelf(ep->ContextRecord->Rsp)))
+        WriteDump(ep);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 

@@ -32,6 +32,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Freeze when the sound device changes** (#1): the game could freeze for good when Windows' playback device went away
   or changed while the game ran (reported right after turning a controller back on). A lock-up inside the game's old
   XAudio2 sound library is avoided.
+- **No false crash dumps**: a check on the ground under Death no longer touches an object the game has already freed
+  (after a long fall), which wrote a crash dump without a crash and could take the place of a real crash's dump.
 - **Skip prompt in story cutscenes**: in the game's own skippable cutscenes (the story scenes, the portal
   video scenes) a key press now always brings up the Skip prompt; before, W or Enter often showed nothing and only a
   click did. Enter, Space or a left click then skips; movement keys never do.

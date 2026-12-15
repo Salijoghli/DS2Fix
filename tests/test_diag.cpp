@@ -208,3 +208,11 @@ TEST_CASE("diag: a start held in the background is logged once") {
     CHECK_FALSE(StepSlowStart(t, 5, true, true, false));      // the title came: done
     CHECK_FALSE(StepSlowStart(t, 60, false, true, false));
 }
+
+TEST_CASE("Crash log: no first-chance dump for an execute fault DS2Fix called into") {
+    CHECK(FirstChanceDump(true, false, false));   // a fault in game code
+    CHECK(FirstChanceDump(true, false, true));    // a read / write fault in game code DS2Fix called
+    CHECK(FirstChanceDump(true, true, false));    // the game jumping onto data itself
+    CHECK_FALSE(FirstChanceDump(true, true, true));  // DS2Fix calling a stale vtable (caught in its __try)
+    CHECK_FALSE(FirstChanceDump(false, false, false));  // outside the exe: logged only
+}

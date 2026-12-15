@@ -75,6 +75,9 @@ struct Mark {
     float hp = -1.f;
 };
 Mark g_mark;
+// The snapshot only once a dev tpcast ran: it reads every listed target's health at +0x3D0, and not every target the
+// search lists has stats there (a player report, 2026-12-13: caught faults reading 0x2C60 in an arena fight).
+std::atomic<bool> g_testArmed{false};
 
 bool ObjPos(void* obj, float* out) {
     if (!obj) return false;
@@ -156,7 +159,7 @@ void OnTargetsBuilt(SafetyHookContext& ctx) {
         count = *reinterpret_cast<int*>(ctx.rbp + kListCount);
         auto** list = *reinterpret_cast<void***>(ctx.rbp + kListPtr);
         if (count > 0 && count <= 0x400) {
-            TakeSnap(list, count, target, on);  // test only (dev tpland)
+            if (g_testArmed.load(std::memory_order_relaxed)) TakeSnap(list, count, target, on);  // test only (dev tpland)
             if (on) moved = ::tpslash::MoveToFront(list, count, target);
             else {
                 moved = -1;
@@ -194,6 +197,7 @@ void Install() {
 }
 
 std::string TestMark() {
+    g_testArmed.store(true, std::memory_order_relaxed);
     void* t = FocusTarget();
     Mark m;
     m.target = t;

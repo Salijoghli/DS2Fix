@@ -216,3 +216,10 @@ TEST_CASE("Lift: hold takes the offsets from before the lift moved and steps tow
     CHECK(liftlogic::Hold::Step(0.0f, -100.0f, -2.0f, 0.01) == doctest::Approx(-6.0f));
     CHECK(liftlogic::Hold::Step(0.0f, 3.0f, 2.0f, 0.01) == doctest::Approx(3.0f));
 }
+
+TEST_CASE("Lift: a ground object older than 3 frames is stale and not read") {
+    CHECK(liftlogic::GroundFresh(true, 100, 100));
+    CHECK(liftlogic::GroundFresh(true, 103, 100));
+    CHECK_FALSE(liftlogic::GroundFresh(true, 104, 100));
+    CHECK_FALSE(liftlogic::GroundFresh(false, 100, 100));
+}

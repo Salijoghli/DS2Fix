@@ -611,15 +611,24 @@ void __fastcall AimUpdateDetour(uintptr_t state, float* out, float dt, uintptr_t
 // ---- Shake
 std::atomic<bool> g_logShakeBlur{false};
 
+std::atomic<int> g_blurShakeLogs{0};
+
 void OnShakeAdd(safetyhook::Context& ctx) {
     float& blur = *reinterpret_cast<float*>(ctx.rsp + patches::kShakeBlurArg);
     float k = g_shake.load(std::memory_order_relaxed);
+    float gameBlur = blur;
+    bool scripted = k != 1.0f && ScriptedCamera(g_world.load(std::memory_order_relaxed));
+    if (gameBlur > 0.0f && g_blurShakeLogs.fetch_add(1, std::memory_order_relaxed) < 40) {
+        float out = k <= 0.0f ? 0.0f : scripted ? gameBlur : gameBlur * k;
+        logger::Info("Camera: shake with blur (shake {:.0f}%{}, power {:.2f} / {:.2f}): blur {:.2f} -> {:.2f}", k * 100.0f,
+                     scripted ? ", cinematic" : "", ctx.xmm2.f32[0], ctx.xmm3.f32[0], gameBlur, out);
+    }
     if (k <= 0.0f && blur != 0.0f) {  // 0 %: no shake blur anywhere (cutscenes too)
         if (!g_logShakeBlur.exchange(true)) logger::Info("Camera: shake blur removed (shake 0%, game blur {:.2f})", blur);
         blur = 0.0f;
     }
     if (k == 1.0f) return;
-    if (ScriptedCamera(g_world.load(std::memory_order_relaxed))) return;
+    if (scripted) return;
     float h = ctx.xmm2.f32[0], v = ctx.xmm3.f32[0];
     if (!g_logShake.exchange(true))
         logger::Info("Camera: shake x{:.2f} applied (game power {:.2f} / {:.2f} -> {:.2f} / {:.2f}, blur {:.2f} -> {:.2f})",
@@ -1337,7 +1346,7 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
     }
     uint64_t frame = framelimiter::Frame();
     uintptr_t obj = g_groundObj.load(std::memory_order_relaxed);
-    bool fresh = obj && frame - g_groundFrame.load(std::memory_order_relaxed) <= 3;
+    bool fresh = liftlogic::GroundFresh(obj != 0, frame, g_groundFrame.load(std::memory_order_relaxed));
     float z = 0;
     bool have = fresh && ObjectZ(obj, &z);
     double now = CamSeconds();
@@ -1357,8 +1366,8 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
             else if (runFrom == 0) runFrom = now, runZ = lastZ;
             if (runFrom && now - runFrom >= 0.5 && now >= logAt) {
                 logAt = now + 3;
-                char name[96] = "none";
-                if (obj) ObjectClassName(obj, name, sizeof name);
+                char name[96] = "not read";  // a stale object may be freed: no vtable calls on it
+                if (obj && fresh) ObjectClassName(obj, name, sizeof name);
                 logger::Info("Camera: Death moves {} {:.0f} units in {:.1f} s with no lift ride: ground object {} ({}{}), "
                              "object height {}",
                              cz > runZ ? "up" : "down", std::fabs(cz - runZ), now - runFrom, obj ? name : "none",
