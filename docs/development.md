@@ -3554,14 +3554,40 @@ depth buffer is found (DXVK may report a different `CreateTexture` order but not
 / loading-screen 60 FPS hold still behave (they time `Present`, which DXVK may make asynchronous with
 `dxvk.numPresentQueue`-style options; the defaults present synchronously).
 
-**As built**: `[Graphics] Renderer = DirectX9 | Vulkan` (restart). DXVK 3.2's x64 `d3d9.dll` is fetched by CMake (pinned
-release, SHA-256 checked) into `build/DS2Fix/dxvk/` with its licence and DS2Fix's `dxvk.conf`, and the release zip ships
-that folder. With Vulkan `fixes/renderer.cpp` gives d3d9hook a provider: the game's first `Direct3DCreate9` loads
-`DS2Fix\dxvk\d3d9.dll` (full path, outside the loader lock) after setting `DXVK_CONFIG_FILE` / `DXVK_LOG_PATH` (unless
-set), and hooks its `IDirect3D9` (own original `CreateDevice` per vtable). Missing dll, failed load or
-`Direct3DCreate9`: the imported one is used. `CreateDevice` failing on DXVK: the device is made with the system
-`d3d9.dll` instead (the game keeps DXVK's `IDirect3D9` for its other calls, e.g. adapter queries). The log always names
-the `d3d9.dll` behind `Direct3DCreate9` and behind the device.
+**As built**: `[Graphics] Renderer = DirectX9 | Vulkan` (restart). DXVK 3.2's x64 `d3d9.dll` is fetched by CMake (pinned release, SHA-256 checked) into
+`build/DS2Fix/dxvk/` with its licence and DS2Fix's `dxvk.conf`, and the release zip ships that folder. With Vulkan
+`fixes/renderer.cpp` gives d3d9hook a provider: the game's first `Direct3DCreate9` loads `DS2Fix\dxvk\d3d9.dll` (full
+path, outside the loader lock) after setting `DXVK_CONFIG_FILE` / `DXVK_LOG_PATH` (unless set), and hooks its
+`IDirect3D9` (own original `CreateDevice` per vtable). Missing dll, failed load or `Direct3DCreate9`: the imported
+one is used. `CreateDevice` failing on DXVK: the device is made with the system `d3d9.dll` instead (the game keeps
+DXVK's `IDirect3D9` for its other calls, e.g. adapter queries). The log always names the `d3d9.dll` behind
+`Direct3DCreate9` and behind the device.
+
+**No card DXVK can use = a C++ exception, not a null pointer** (issue #2, v0.7.4 / v0.7.5 crashed at the start). DXVK
+3.2's `DxvkInstance::initAdapters` returns false when every card is skipped, the constructor throws `DxvkError` and
+`Direct3DCreate9` lets it out (exception 0x20474343); the same for a missing `vulkan-1.dll`. DXVK needs, among others,
+`VK_KHR_maintenance5` (since 2.7; its release notes name AMD Polaris / Vega on Windows as the cards that lose support)
+and `VK_KHR_maintenance6`; its log has a `Skipping:` line per card. Reproduced with v0.7.5 and `dxvk.deviceFilter` set to
+a name no card has: a crash right at the first `Direct3DCreate9` call, with a dump, before "D3D9:
+device created". `renderer.cpp` (`CallCreate`) takes the exception with `__try` and goes on with the
+system d3d9.dll. Unwinding DXVK's MinGW frames raises more exceptions (0xC00000FF), which are taken too; DXVK must not
+be called again in that process (a second call reads a null pointer). What the reporter's card lacks is not known
+until their DXVK log arrives.
+
+**Start guard** (`src/rendererlogic.h`, `fixes/renderer.cpp`). `DS2Fix_vulkan.txt` next to the exe is written right
+before DXVK is loaded and deleted when the start is over: the title / pause menu is up, or 300 frames over 10 s, or the
+window is being closed / Windows ends the session (window messages). Still there at the next start = that start died:
+DirectX 9, and the file becomes the "Vulkan is off" record. Details:
+- The crash handler marks the record `crashed` (from the first fatal exception on: the game can replace the unhandled
+  filter); a plain leftover counts as `died` (a hang ended in Task Manager too).
+- A start that ended with the Windows sign-in (another sign-in id or boot number, no crash seen) is tried once more; two
+  in a row count. A second game started while the first one still starts leaves the record alone.
+- Off stays off until the player chooses Try Vulkan again (Mod Settings > General, shown only then), changes the
+  Renderer setting, deletes the file, or DXVK's dll (size), a graphics card or a driver version changes.
+- `[Graphics] Renderer` is never written. The toast shows once (`told`), the log's `Renderer:` warning every start.
+- Not told apart: a start ended by force within the first seconds (Task Manager on a healthy start) counts as died.
+
+Game test: `tools/session/vulkanguard.py` (10 short launches).
 
 ### The unused Direct3D 11 renderer
 

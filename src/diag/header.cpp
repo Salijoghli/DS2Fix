@@ -26,6 +26,7 @@
 namespace diag {
 namespace {
 std::vector<std::string> g_header;
+std::string g_gpuKey;
 std::wstring g_gameDir;
 std::wstring g_optionsPath;
 std::mutex g_lateMutex;
@@ -157,6 +158,7 @@ void HardwareLines() {
 
     // GPUs: display adapters, driver version and VRAM from their registry key.
     std::vector<std::wstring> seen;
+    std::vector<std::string> gpus;
     DISPLAY_DEVICEW dd{sizeof dd};
     for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &dd, 0); ++i, dd = {sizeof dd}) {
         std::wstring name = dd.DeviceString;
@@ -175,10 +177,14 @@ void HardwareLines() {
             else if (uint64_t mem32 = RegDword(HKEY_LOCAL_MACHINE, sub.c_str(), L"HardwareInformation.MemorySize"))
                 vram = Mb(mem32);
         }
+        gpus.push_back(Utf8(name) + " " + driver);
         Add(std::format("GPU       {}{}, driver {}{}", Utf8(name),
                         (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) ? " (primary)" : "",
                         driver.empty() ? "unknown" : driver, vram.empty() ? "" : ", VRAM " + vram));
     }
+
+    std::sort(gpus.begin(), gpus.end());
+    for (auto& g : gpus) g_gpuKey += g + ";";
 
     // Monitors: mode, refresh rate, scaling (the process is not DPI aware: the monitor rectangle is in scaled pixels).
     DWORD sysDpi = RegDword(HKEY_CURRENT_USER, L"Control Panel\\Desktop\\WindowMetrics", L"AppliedDPI");
@@ -303,6 +309,7 @@ std::vector<std::string> LateInfo() {
 std::wstring GameDir() { return g_gameDir; }
 std::wstring OptionsFilePath() { return g_optionsPath; }
 std::vector<std::string> HeaderLines() { return g_header; }
+const std::string& GpuKey() { return g_gpuKey; }
 const std::string& DisplayVersion() {
     static const std::string v = versionlogic::Display(DS2FIX_VERSION, DS2FIX_NEWEST_TAG);
     return v;

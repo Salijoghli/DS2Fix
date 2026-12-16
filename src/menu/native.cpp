@@ -97,6 +97,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/loadtimes.h"
+#include "fixes/renderer.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -518,6 +519,7 @@ void EnsureRows(void* root, int want) {
     gfx::GetNumber(root, "_root.m_PageMC.m_List.renderers.length", total);
     logger::Info("Native menu: added {} pause menu row(s), list has {} rows", added, total);
     buildcheck::ToastOnce();  // the title menu was skipped (start in the last save)
+    fixes::renderer::NoteMenuShown();
 }
 
 // Finds the frame clip (at `timelineDepth` of m_PageMC: 3 in genericselection, 2 in genericpopup) and stores a
@@ -1307,6 +1309,7 @@ void OnTitleMenu(void* root, const char* when) {
                  "m_PageMC frame {:.0f}, menu visible {:.0f})",
                  kLabel, row + 1, count, beforeLast ? ", before Exit to Desktop" : "", clips, y, when, frame, shown);
     buildcheck::ToastOnce();  // another game version: say so once (Mod Settings > General has the details)
+    fixes::renderer::NoteMenuShown();
     if (TestMode() == "modsettings" && !g_titleTestDone) {
         g_titleTestDone = true;
         menu::modpage::SetTest(true);
