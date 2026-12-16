@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <psapi.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,15 @@ std::wstring g_dxvkDll;
 unsigned long long g_frames = 300;
 std::atomic<unsigned long long> g_seen{0};
 std::atomic<bool> g_done{false};
+bool g_dieAtCreate = false, g_dieKill = false, g_expectDx9 = false;
+unsigned long long g_dieAtFrame = 0;
+
+void Die(const char* where) {
+    logger::Info("DxvkTest: dying on purpose {} ({})", where, g_dieKill ? "TerminateProcess" : "access violation");
+    logger::Commit();
+    if (g_dieKill) TerminateProcess(GetCurrentProcess(), 1);
+    *reinterpret_cast<volatile int*>(static_cast<uintptr_t>(8)) = 1;
+}
 
 std::string Narrow(const std::wstring& w) {
     if (w.empty()) return {};
@@ -84,7 +94,7 @@ void Report() {
     bool unknown = dev.empty();
     if (unknown) logger::Info("DxvkTest: the device's vtable is in no module (an overlay's copy?), judged by the renderer's status");
     bool onDxvk = unknown ? st.dxvkLoaded && !st.fellBack : _wcsicmp(dev.c_str(), g_dxvkDll.c_str()) == 0;
-    bool wantDxvk = st.askedVulkan && installed;
+    bool wantDxvk = st.askedVulkan && installed && !g_expectDx9;
     bool pass = SUCCEEDED(hr) && (wantDxvk ? onDxvk && !st.fellBack : !onDxvk);
     // DXVK installed and asked for but its device failed: the fallback worked, but the Vulkan path did not.
     logger::Info("DxvkTest: RESULT {} (expected the device from {})", pass ? "PASS" : "FAIL",
@@ -92,8 +102,9 @@ void Report() {
 }
 
 void OnPresent(IDirect3DDevice9*) {
-    if (g_done.load(std::memory_order_relaxed)) return;
-    if (g_seen.fetch_add(1) + 1 < g_frames) return;
+    unsigned long long n = g_seen.fetch_add(1) + 1;
+    if (g_dieAtFrame && n == g_dieAtFrame) Die("at a Present");
+    if (n < g_frames || g_done.load(std::memory_order_relaxed)) return;
     if (g_done.exchange(true)) return;
     Report();
 }
@@ -114,6 +125,13 @@ void InstallEarly(const std::wstring& gameDir) {
         long long n = std::atoll(s + 7);
         if (n >= 1 && n <= 100000) g_frames = static_cast<unsigned long long>(n);
     }
+    if (const char* s = std::strstr(buf, "die=")) {
+        g_dieAtCreate = std::strncmp(s + 4, "create", 6) == 0;
+        if (!g_dieAtCreate) g_dieAtFrame = static_cast<unsigned long long>(std::max(0ll, std::atoll(s + 4)));
+    }
+    g_dieKill = std::strstr(buf, "how=kill") != nullptr;
+    g_expectDx9 = std::strstr(buf, "expect=DirectX9") != nullptr;
+    if (std::strstr(buf, "nogpu=1")) SetEnvironmentVariableW(L"DXVK_FILTER_DEVICE_NAME", L"DS2Fix test: no such card");
     const char* r = std::strstr(buf, "renderer=");
     std::string asked;
     if (r) {
@@ -125,5 +143,9 @@ void InstallEarly(const std::wstring& gameDir) {
     logger::Info("DxvkTest: active, report after {} frames{}", g_frames,
                  asked.empty() ? std::string() : ", renderer " + asked + " for this session");
     d3d9hook::AddListener(&OnPresent, nullptr);
+}
+
+void AtCreate() {
+    if (g_dieAtCreate) Die("before DXVK is loaded");
 }
 }  // namespace dxvktest

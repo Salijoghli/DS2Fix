@@ -9,6 +9,7 @@
 #include "diag/diag.h"
 #include "diaglogic.h"
 #include "fixes/devtools.h"
+#include "fixes/renderer.h"
 #include "log.h"
 #include "memory.h"
 
@@ -76,6 +77,7 @@ void LogException(const char* kind, EXCEPTION_POINTERS* ep) {
 }
 
 void WriteDump(EXCEPTION_POINTERS* ep) {
+    fixes::renderer::NoteCrash();
     if (g_dumped.exchange(true)) return;
     logger::Commit();  // the lines above are on disk before anything else can go wrong
     static wchar_t path[MAX_PATH];
@@ -127,6 +129,7 @@ bool ReturnInSelf(uintptr_t rsp) {
 // the first fatal exception inside the exe; those don't happen in normal play.
 LONG CALLBACK Vectored(EXCEPTION_POINTERS* ep) {
     if (!IsFatalCode(ep->ExceptionRecord->ExceptionCode)) return EXCEPTION_CONTINUE_SEARCH;
+    fixes::renderer::NoteCrash();  // the game may have replaced Unhandled; one that is survived is cleared later
     if (g_firstChanceLogged.fetch_add(1) < 5) LogException("Exception (first chance)", ep);
     auto* er = ep->ExceptionRecord;
     const bool execute = er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2 &&

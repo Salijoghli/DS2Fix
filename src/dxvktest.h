@@ -9,8 +9,15 @@
 // installed, from the system d3d9.dll otherwise (Vulkan asked for without DXVK installed passes when it fell back).
 #include <string>
 
+// More options, for the Vulkan start guard (rendererlogic.h):
+//   nogpu=1            DXVK finds no graphics card it can use (its own device filter), as on a driver that is too old
+//   die=create         the process dies right before DXVK is loaded; die=<n>: at the n-th Present
+//   how=crash|kill     an access violation (default) or TerminateProcess
+//   expect=DirectX9    RESULT PASS needs the system d3d9.dll although Vulkan is asked for
 namespace dxvktest {
 // From DllMain before fixes::renderer::InstallEarly (the session override must be in place before it reads the
 // setting). Zero cost without the flag file.
 void InstallEarly(const std::wstring& gameDir);
+// Called by fixes::renderer right before it loads DXVK.
+void AtCreate();
 }  // namespace dxvktest

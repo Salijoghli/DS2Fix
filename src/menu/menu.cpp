@@ -33,6 +33,7 @@
 #include "d3d9hook.h"
 #include "diag/diag.h"
 #include "fixes/captions.h"
+#include "fixes/renderer.h"
 #include "input.h"
 #include "testinput.h"
 #include "log.h"
@@ -105,6 +106,10 @@ void DrawMenu() {
         ImGui::PopStyleColor();
         ImGui::Separator();
     }
+    if (fixes::renderer::VulkanOff()) {
+        ImGui::TextWrapped("%s", fixes::renderer::VulkanOffText().c_str());
+        ImGui::Separator();
+    }
     if (ImGui::BeginTabBar("groups")) {
         if (ImGui::BeginTabItem("Dev")) {  // dev toolkit (development / testing only)
             devmenu::Draw();
@@ -146,6 +151,9 @@ void SetWindowsCursor(bool menuOpen) { SetCursor(menuOpen ? nullptr : LoadCursor
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     // Broadcast to top-level windows when a device (e.g. a controller) is added or removed.
     if (msg == WM_DEVICECHANGE) input::DevicesChanged();
+    if (msg == WM_CLOSE || (msg == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_CLOSE) || msg == WM_DESTROY ||
+        msg == WM_QUERYENDSESSION || msg == WM_ENDSESSION)
+        fixes::renderer::NoteClosing();
     if (testinput::OnMessage(hwnd, msg, wp, lp)) return 0;  // the session tools' input / screenshot (test session)
     if (g_cursorMsg && msg == g_cursorMsg) {
         SetWindowsCursor(wp != 0 && g_open);

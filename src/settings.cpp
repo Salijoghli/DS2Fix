@@ -314,6 +314,7 @@ std::vector<Setting> Build() {
         r.choiceAvailable = [](const Setting&, const wchar_t* choice) {
             return _wcsicmp(choice, L"Vulkan") != 0 || fixes::renderer::DxvkAvailable();
         };
+        r.apply = fixes::renderer::TryVulkanAgain;  // chosen again after Vulkan was turned off by a failed start
         add(std::move(r));
     }
     add({"Graphics/Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
@@ -447,6 +448,18 @@ std::vector<Setting> Build() {
         x.visible = buildcheck::NoticeActive;
         x.tipText = buildcheck::NoticeText;
         x.tip = "Your game version isn't the one DS2Fix is made for: some features are off.";
+        add(std::move(x));
+    }
+    // ---- Vulkan off after a failed start (renderer.h): only then
+    {
+        Setting x{"General/Vulkan", L"Graphics", L"TryVulkanAgain", "Try Vulkan again",
+                  "The game didn't get going on Vulkan at an earlier start, so it runs on DirectX 9. Choose the row to try "
+                  "Vulkan again the next time the game starts.",
+                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::renderer::TryVulkanAgain};
+        x.visible = fixes::renderer::VulkanOff;
+        x.tipText = fixes::renderer::VulkanOffText;
+        x.pageStatus = fixes::renderer::TryAgainStatus;
+        x.tip = "Vulkan failed at an earlier start, so the game runs on DirectX 9.";
         add(std::move(x));
     }
     add({"General/Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,

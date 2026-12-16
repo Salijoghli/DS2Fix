@@ -3,7 +3,7 @@
 // No-op stand-ins for the fix modules' reload functions, so the settings registry can be unit tested without
 // linking the hook code.
 namespace fixes::fov { void Reload() {} }
-namespace fixes::renderer { bool DxvkAvailable() { return true; } }
+namespace fixes::renderer { bool DxvkAvailable() { return true; } bool VulkanOff() { return false; } std::string VulkanOffText() { return ""; } void TryVulkanAgain() {} const char* TryAgainStatus() { return ""; } }
 namespace fixes::camera { void Reload() {} }
 namespace fixes::blackbars { void Reload() {} }
 namespace fixes::drawdistance { void Reload() {} }

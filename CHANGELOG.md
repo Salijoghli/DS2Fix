@@ -12,6 +12,13 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### Fixes
+- **The game starts again on graphics cards Vulkan doesn't work with** (#2): since v0.7.4 the game crashed right at the
+  start when the bundled Vulkan renderer (DXVK) found no graphics card it can use, for example with older AMD drivers.
+  It now runs on DirectX 9 in that case. If a start on Vulkan crashes or stops for any other reason before the game gets
+  going, the next start uses DirectX 9 too. A message in the menu says so, and Mod Settings > General > Try Vulkan again
+  switches back. Your Renderer setting stays as it is.
+
 ## v0.7.5 (2026-12-15)
 
 ### New
