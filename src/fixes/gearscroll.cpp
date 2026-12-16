@@ -106,7 +106,7 @@
 // after it (or, with the target unknown, neither sound was posted: the audio module's event post hook) the target
 // didn't change, so the notch switches gear instead. With 2+ targets the game
 // switches the target as before. Always on. The controller's gear buttons
-// (D-pad by default) are DS2Fix's own and hidden from the game, so they switch gear in focus anyway (the game's
+// (none by default) are DS2Fix's own and hidden from the game, so they switch gear in focus anyway (the game's
 // target switch on the pad is the right stick).
 //
 // Gear refresh after a story swap (vanilla #48, "Phasewalker unusable at the first portal after Lilith"; quit and
@@ -229,7 +229,7 @@ std::atomic<void*> g_owner{nullptr};
 using GetPlayer_t = void*(__fastcall*)(void*);
 GetPlayer_t g_getPlayer = nullptr;  // the world's player: the owner's lifetime (gearownerlogic.h)
 gearowner::Watch g_ownerWatch;      // game thread
-std::atomic<WORD> g_padNext{XINPUT_GAMEPAD_DPAD_RIGHT}, g_padPrev{XINPUT_GAMEPAD_DPAD_LEFT};
+std::atomic<WORD> g_padNext{0}, g_padPrev{0};  // 0 = none (the default: the D-pad is the potions')
 std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
 WORD g_padLast = 0;              // XInput thread
 long g_lastWheel = 0;            // game thread
@@ -1600,8 +1600,8 @@ int ActiveRadialSlot() {
 }
 
 void Reload() {
-    g_padNext = ReadPadButton(L"ControllerNext", L"DPadRight");
-    g_padPrev = ReadPadButton(L"ControllerPrev", L"DPadLeft");
+    g_padNext = ReadPadButton(L"ControllerNext", L"None");
+    g_padPrev = ReadPadButton(L"ControllerPrev", L"None");
 }
 
 void Install() {

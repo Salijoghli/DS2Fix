@@ -82,18 +82,18 @@ TEST_CASE("padbinds: pressing a taken button asks, then swaps the two actions") 
 
 TEST_CASE("padbinds: Start and Back are refused") {
     Layout l;
-    Gear g;
+    Gear g = kDPadGear;
     CHECK(Check(l, g, Jump, pr::Start) == Press::Menu);
     CHECK(Check(l, g, Jump, pr::Back) == Press::Menu);
     CHECK(Check(l, g, GearRight, pr::Start) == Press::Menu);  // a gear stepping row too
     CHECK_FALSE(Assign(l, g, GearRight, pr::Back));
     CHECK(l.IsDefault());
-    CHECK(g.IsDefault());
+    CHECK(g == kDPadGear);
 }
 
 TEST_CASE("padbinds: the gear stepping rows are the actions under the gear buttons") {
     Layout l;
-    Gear g;
+    Gear g = kDPadGear;
     CHECK(StepOf(l, g, GearRight) == 1);
     CHECK(StepOf(l, g, GearLeft) == -1);
     CHECK(StepOf(l, g, Jump) == 0);
@@ -108,7 +108,7 @@ TEST_CASE("padbinds: the gear stepping rows are the actions under the gear butto
 
 TEST_CASE("padbinds: next gear onto a game action's button swaps it to the old D-pad button") {
     Layout l;
-    Gear g;
+    Gear g = kDPadGear;
     int other = -1;
     CHECK(Check(l, g, GearRight, pr::DDown, &other) == Press::Taken);
     CHECK(other == Secondary);
@@ -136,7 +136,7 @@ TEST_CASE("padbinds: next gear onto a game action's button swaps it to the old D
 
 TEST_CASE("padbinds: a game action onto a gear button takes it; gear stepping goes to its old button") {
     Layout l;
-    Gear g;
+    Gear g = kDPadGear;
     int other = -1;
     CHECK(Check(l, g, Jump, pr::DRight, &other) == Press::Taken);
     CHECK(other == GearRight);
@@ -149,7 +149,7 @@ TEST_CASE("padbinds: a game action onto a gear button takes it; gear stepping go
 
 TEST_CASE("padbinds: gear stepping never goes on a trigger") {
     Layout l;
-    Gear g;
+    Gear g = kDPadGear;
     int other = -1;
     CHECK(Check(l, g, GearRight, pr::LT, &other) == Press::Trigger);
     CHECK(other == LockOn);
@@ -158,7 +158,7 @@ TEST_CASE("padbinds: gear stepping never goes on a trigger") {
     CHECK(Check(l, g, LockOn, pr::DRight) == Press::Trigger);
     CHECK_FALSE(Assign(l, g, UseGear, pr::DLeft));
     CHECK(l.IsDefault());
-    CHECK(g.IsDefault());
+    CHECK(g == kDPadGear);
     // Without gear stepping the same swaps are plain swaps.
     CHECK(Check(l, LockOn, pr::DRight) == Press::Taken);
 }
@@ -166,7 +166,7 @@ TEST_CASE("padbinds: gear stepping never goes on a trigger") {
 TEST_CASE("padbinds: remapping off: the game's buttons with only the gear moves") {
     CHECK(GearOnly(Gear()).IsDefault());
     CHECK(GearOnly(kNoGear).IsDefault());
-    Gear g;
+    Gear g = kDPadGear;
     g.next = pr::DDown;
     Layout l = GearOnly(g);
     CHECK(l.button[GearRight] == pr::DDown);
@@ -193,7 +193,7 @@ TEST_CASE("padbinds: remapping off: the game's buttons with only the gear moves"
 }
 
 TEST_CASE("padbinds: with remapping off only the gear rows change; the stored layout follows") {
-    Gear g;
+    Gear g = kDPadGear;
     Layout stored;
     CHECK(Assign(stored, Jump, pr::X));  // the player's own layout: Jump on X, Attack on A (not applied: off)
     Layout shown = Shown(stored, false, g);
@@ -214,6 +214,71 @@ TEST_CASE("padbinds: with remapping off only the gear rows change; the stored la
     CHECK(stored.button[Jump] == pr::X);  // the player's own moves kept
     CHECK(Valid(stored));
     CHECK(StepOf(stored, ng, GearRight) == 1);  // turning remapping on keeps the same gear row
+}
+
+TEST_CASE("padbinds: gear buttons are off by default: D-pad left / right are the game's potions") {
+    Gear g;
+    CHECK_FALSE(g.On());
+    CHECK(g == kNoGear);
+    Layout l;
+    for (bool on : {false, true}) CHECK(Shown(l, on, g).IsDefault());
+    for (int a = 0; a < kActions; ++a) {
+        CHECK(StepOf(l, g, a) == 0);
+        CHECK_FALSE(Changeable(l, g, false, a));  // remapping off: every row greyed, the gear switch is the way back
+    }
+    CHECK(std::string(kInfo[GearLeft].label) == "Health potion");
+    CHECK(std::string(kInfo[GearRight].label) == "Wrath potion");
+}
+
+TEST_CASE("padbinds: the gear switch: on takes the potions' buttons, off gives them back") {
+    // Remapping off.
+    Layout stored;
+    Gear g = TurnGearOn(stored, false);
+    CHECK(g == kDPadGear);
+    CHECK(g.On());
+    CHECK(stored.IsDefault());
+    // Next gear moved to D-pad down, then off: the game's layout, and the stored one is not left moved.
+    Layout shown = Shown(stored, false, g), l = shown;
+    Gear ng = g;
+    CHECK(Assign(l, ng, GearRight, pr::DDown));
+    FollowInStored(stored, g, shown, GearRight, pr::DDown);
+    CHECK(stored.button[GearRight] == pr::DDown);
+    g = TurnGearOff(stored, ng, false);
+    CHECK(g == kNoGear);
+    CHECK(stored.IsDefault());
+    CHECK(Shown(stored, false, g).IsDefault());
+    // The two gear buttons swapped with each other, then off.
+    Layout swapped;
+    CHECK(Assign(swapped, GearRight, pr::DLeft));
+    TurnGearOff(swapped, Gear{pr::DLeft, pr::DRight}, false);
+    CHECK(swapped.IsDefault());
+    // The player's own moves in the stored layout stay; a potion put elsewhere goes back under the D-pad for gear.
+    Layout own;
+    CHECK(Assign(own, Jump, pr::X));
+    CHECK(Assign(own, GearRight, pr::Y));
+    CHECK(TurnGearOn(own, false) == kDPadGear);
+    CHECK(own.button[Jump] == pr::X);
+    CHECK(own.button[GearRight] == pr::DRight);
+    CHECK(own.button[PowerAttack] == pr::Y);
+    CHECK(Valid(own));
+}
+
+TEST_CASE("padbinds: the gear switch with remapping on uses the buttons the player put the potions on") {
+    Layout l;
+    CHECK(Assign(l, GearRight, pr::LB));  // wrath potion on LB, Wrath on D-pad right
+    Gear g = TurnGearOn(l, true);
+    CHECK(g.next == pr::LB);
+    CHECK(g.prev == pr::DLeft);
+    CHECK(l.button[Wrath] == pr::DRight);
+    CHECK(TurnGearOff(l, g, true) == kNoGear);
+    CHECK(l.button[GearRight] == pr::LB);  // the layout stays as the rows show it
+    // A potion on a trigger: gear stepping can't use one, so it goes to the D-pad.
+    Layout t;
+    CHECK(Assign(t, GearLeft, pr::LT));
+    g = TurnGearOn(t, true);
+    CHECK(g == kDPadGear);
+    CHECK(t.IsDefault());
+    CHECK(Valid(t));
 }
 
 TEST_CASE("padbinds: ini values load case-insensitively; missing keys keep the default; clashes fall back") {

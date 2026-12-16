@@ -1798,6 +1798,7 @@ void OnChange(const char* name, const gfx::Value* value) {
         case Kind::Bool:
             v.f = ((value->type & 0x8F) == 2 ? value->b : value->Num(d) && d != 0) ? 1.f : 0.f;
             Commit(s, v);
+            RefreshPadRows();  // Controller remapping, the gear buttons: the action rows' names and icons
             Sound("UI_options_value_confirm");
             break;
         case Kind::Float:
@@ -1835,6 +1836,9 @@ void OnChange(const char* name, const gfx::Value* value) {
             logger::Info("Mod Settings: '{}' chosen", s.label);
             if (s.apply) s.apply();
             RefreshPadRows();  // Reset controller buttons: the action rows' icons
+            for (auto& t : g_tabs)  // and the gear buttons' switch, which it turns off
+                for (auto& o : t.rows)
+                    if (o.setting >= 0 && SettingOf(o).get) SetBool(o.path + ".toggled", settings::Read(SettingOf(o)).f != 0);
             if (s.pageStatus)
                 if (const char* st = s.pageStatus(); st && *st && std::strlen(st) <= settings::kPageCheckChars)
                     SetText(r, st);
