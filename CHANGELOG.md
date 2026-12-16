@@ -18,13 +18,15 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   It now runs on DirectX 9 in that case. If a start on Vulkan crashes or stops for any other reason before the game gets
   going, the next start uses DirectX 9 too. A message in the menu says so, and Mod Settings > General > Try Vulkan again
   switches back. Your Renderer setting stays as it is.
-### Changed
-- **The controller's D-pad left / right are the potions again**: DS2Fix's next / previous gear buttons sat on them by
+- **The controller's D-pad left / right are the potions again** (#4): DS2Fix's next / previous gear buttons sat on them by
   default, so the health and wrath potion buttons did nothing. The gear buttons are now off by default, and Mod
   Settings > Controller has a switch for them, **DS2Fix gear buttons** (it works with Controller remapping off too): on
   puts them on D-pad right / left, and the two rows below move them to other buttons. If your DS2Fix.ini already names
   buttons it keeps them: switch the row off to get the potions back. The rows of those two buttons are now called
   Health potion and Wrath potion. `[Gear] ControllerNext`, `ControllerPrev`
+- **Character Stats panel on wide screens** (#3): in the character menu, the medallion with the XP, health and wrath bars
+  stuck out of the panel's right edge on 21:9 screens and stood beside the menu on 32:9 (a bug of the game). It now sits
+  on the panel at any screen shape.
 
 ## v0.7.5 (2026-12-15)
 

@@ -230,6 +230,7 @@ add_library(DS2Fix SHARED
     src/bloodlesstest.cpp
     src/balltest.cpp
     src/minimaptest.cpp
+    src/statsbartest.cpp
     src/foundrytest.cpp
     src/leveldefertest.cpp
     src/climbtest.cpp
@@ -416,6 +417,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_bosses.cpp
         tests/test_lift.cpp
         tests/test_splitcam.cpp
+        tests/test_menuhealth.cpp
         tests/test_minimap.cpp
         tests/test_minimapmove.cpp
         tests/test_climb.cpp

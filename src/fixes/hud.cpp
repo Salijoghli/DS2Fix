@@ -131,6 +131,7 @@
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
+#include "menuhealthlogic.h"
 #include "memory.h"
 #include "patches.h"
 #include "perflogic.h"
@@ -774,6 +775,52 @@ void NoteMovie(void* movie, const Viewport* vp) {
     g_seen[slot] = {movie, vp->left, vp->top, vp->width, vp->height, f};
 }
 
+// The character menu's Character and Inventory pages draw a second HudHealth movie over the Character Stats panel; the
+// game places it by fractions of the window, which leaves the panel on screens that aren't 16:9 (menuhealthlogic.h).
+// Its viewport goes where the menu's stage has it. `movie` is none of the HUD's; the URL is read once per menu opening
+// (again after 2 frames without a draw: the address may be another movie's by then). Drawing thread.
+MenuHealthSeen g_menuHealth;
+std::mutex g_menuHealthMutex;
+bool MenuHealthViewport(void* movie, void* root, const Viewport& vp, Viewport& out) {
+    namespace mh = menuhealth;
+    const mh::Box b{vp.left, vp.top, vp.width, vp.height};
+    if (!root || !mh::Candidate(b, vp.bufferWidth, vp.bufferHeight)) return false;
+    static struct {
+        void* movie = nullptr;
+        uint64_t frame = 0;
+        bool health = false;
+    } seen[4];
+    static unsigned next = 0;
+    const uint64_t frame = framelimiter::Frame();
+    auto* s = &seen[0];
+    for (auto& e : seen)
+        if (e.movie == movie) s = &e;
+    if (s->movie != movie || s->frame + 2 < frame) {
+        if (s->movie != movie) s = &seen[next++ % std::size(seen)];
+        std::string url;
+        s->movie = movie;
+        s->health = gfx::GetString(root, "_root._url", url) && url.find("HudHealth") != std::string::npos;
+    }
+    s->frame = frame;
+    if (!s->health) return false;
+    mh::Box n = b;
+    const bool moved = mh::Fix(b, vp.bufferWidth, vp.bufferHeight, n);
+    {
+        std::lock_guard lock(g_menuHealthMutex);
+        g_menuHealth = {movie, frame, b.l, b.t, b.w, b.h, n.l, n.t, n.w, n.h, vp.bufferWidth, vp.bufferHeight};
+    }
+    if (!moved) return false;
+    static int loggedW = 0, loggedH = 0;
+    if (loggedW != vp.bufferWidth || loggedH != vp.bufferHeight) {
+        loggedW = vp.bufferWidth, loggedH = vp.bufferHeight;
+        logger::Info("HUD: character menu health block {},{} {}x{} -> {},{} {}x{} on {}x{} (on its panel)", b.l, b.t, b.w, b.h,
+                     n.l, n.t, n.w, n.h, vp.bufferWidth, vp.bufferHeight);
+    }
+    out = vp;
+    out.left = n.l, out.top = n.t, out.width = n.w, out.height = n.h;
+    return true;
+}
+
 void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
     if (movie && vp) NoteMovie(movie, vp);
     if (movie)
@@ -791,6 +838,11 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
         for (auto& e : g_layout)
             if (e.controlId != 0 && movie == e.movie.load(std::memory_order_relaxed)) part = &e;
         if (!main && !boatman && !part) {
+            Viewport v;
+            if (MenuHealthViewport(movie, *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18), *vp, v)) {
+                g_viewportHook.call<void>(movie, &v);
+                return;
+            }
             g_viewportHook.call<void>(movie, vp);
             return;
         }
@@ -2500,6 +2552,12 @@ bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth
     left = v->left, top = v->top, width = v->width, height = v->height;
     bufferWidth = v->bufferWidth, bufferHeight = v->bufferHeight;
     return true;
+}
+
+bool MenuHealth(MenuHealthSeen& out) {
+    std::lock_guard lock(g_menuHealthMutex);
+    out = g_menuHealth;
+    return out.movie != nullptr;
 }
 
 bool ClipStageBounds(void* movie, const char* clip, double& l, double& t, double& r, double& b) {
