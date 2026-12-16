@@ -4,4 +4,7 @@
 
 namespace fixes::dialogskip {
 void Install();
+// Probes (dialogexittest): an NPC's line is still running with the topic wheel already up over it (the manager's early
+// wheel flag, in a running dialog). The game ignores Back meanwhile. Game thread.
+bool EarlyWheel();
 }  // namespace fixes::dialogskip
