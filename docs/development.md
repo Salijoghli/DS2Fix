@@ -1238,6 +1238,28 @@ handler; the pattern ends on its `cmp [rax+0x38], 0`) and, once the flag has bee
 minute, the clears in between counted). While a dialog runs it is never touched, so the early wheel works as in the
 game. Not checked in game yet (docs/TODO.md, In progress).
 
+## Leaving a conversation while the NPC still speaks (vanilla)
+
+The topic wheel comes up early, over the NPC's last line (the early wheel above: after Thane's greeting on a first talk,
+after a topic's answer). Until that line is over the game ignores every Back: NPCDialogMenu's onExit script in
+scripts.obsp does nothing while its `DisplayingEarlyOptions` is set. The press is lost, not delayed: the conversation
+then stays up until the player presses again. DS2Fix's right click calls the same Back, so it is ignored there too.
+
+Measured with Thane (dialog manager read from memory; conversation over / free camera, from the start of the press,
+which is held 0.08 s, B 0.15 s; the game acts on the release; the E rows with the virtual pad connected):
+
+| Press | NPC's line over | While he still speaks (early wheel) |
+|---|---|---|
+| Right click (DS2Fix) | 0.16 s / 0.04 s (6 of 6) | ignored; still up 16 s later, the next click ended it in 0.16 s |
+| E (keyboard) | 0.16 s / 0.1 s (3 of 3) | not measured (same command as B) |
+| B (virtual pad) | 0.25 s / 0.17 s (6 of 6) | ignored; skips the line; still up 12 s later |
+| Esc | not measured | opens the pause menu, isn't a Back |
+
+The one difference: E / B is also the interact command, which skips the line, so a second press leaves at once; a right
+click doesn't skip it, so a second click works only once the line has run out. The topic choice itself has no timeout.
+The "late ends" DialogExitTest reported (6.5 s and 11.5 s after the click) were its own clean-up: it clicked over
+Thane's line, gave up at its limit and then pressed E, which ended the conversation. It now waits for the line first.
+
 ## How the enemy randomizer works
 
 Every enemy comes from a spawn point (`spawnpoint` objects in `worlds.bin`, with a `ClassToSpawn` such as

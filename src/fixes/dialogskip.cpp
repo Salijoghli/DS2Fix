@@ -87,6 +87,14 @@ void OnTick() {
 }
 }  // namespace
 
+bool EarlyWheel() {
+    if (!g_managerRef) return false;
+    auto* mgr = static_cast<uint8_t*>(*g_managerRef);
+    bool early = false;
+    int frames = 0;
+    return mgr && ManagerReadable(mgr, timing::Seconds()) && ReadManager(mgr, early, frames) && early && frames > 0;
+}
+
 void Install() {
     if (uintptr_t at = memory::Resolve(patches::kDialogManagerRef))
         g_managerRef = reinterpret_cast<void**>(memory::RelTarget(at, 3, 7));
