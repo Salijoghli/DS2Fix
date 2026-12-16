@@ -2387,7 +2387,7 @@ or the player's with remapping on; a potion on a trigger goes back to the D-pad 
 remapping off a potion that had moved with its gear button in the stored layout goes back to the D-pad). Since 14
 actions fill the 14 buttons, each gear button always hides one action: the two potions, wherever the gear rows go. The `[Gear]` keys stay page-less settings (`set=` works).
 
-**Gear and potions together: LB + D-pad** (2026-12-17, `[Gear] ControllerHold`, `gearcombologic.h`, gearscroll `OnPadCombo`).
+**Gear and potions together: LB + D-pad** (2026-12-17, the default, `[Gear] ControllerHold`, `gearcombologic.h`, gearscroll `OnPadCombo`).
 What the game does with these buttons (virtual pad in game, the player's state bytes, health, wrath and potion counts read
 from outside; code where it says so):
 - The Wrath button (LB) is a pure modifier. Tapped or held alone it does nothing: no wrath spent, no menu, no slowdown, and

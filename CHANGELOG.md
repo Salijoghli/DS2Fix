@@ -14,10 +14,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ### New
 - **Gear switching and potions together on the controller**: Mod Settings > Controller > **Gear buttons** has a new choice,
-  **LB + D-pad**: hold LB (the Wrath button) and press D-pad left / right for the previous / next gear; D-pad left / right
+  **LB + D-pad**, and it is the default: hold LB (the Wrath button) and press D-pad left / right for the previous / next gear; D-pad left / right
   alone stay the health and wrath potion, at once as in the game. A press made with LB held never uses a potion, also
   when you let go of LB first. If you moved the Wrath button or the potions to other buttons, the pair follows them.
-  Off stays the default, and gear on the D-pad instead of the potions is still there (**D-pad**). `[Gear] ControllerHold`
+  **Off** turns it off, and gear on the D-pad instead of the potions is still there (**D-pad**). If your DS2Fix.ini already
+  names gear buttons it keeps them: pick LB + D-pad once to get both. `[Gear] ControllerHold`
 
 ## v0.7.6
 
