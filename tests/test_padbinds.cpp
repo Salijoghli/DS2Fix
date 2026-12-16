@@ -386,3 +386,32 @@ TEST_CASE("padbinds: move guides show the icon of the button each action is on")
           "<img src='img://ui_buttons_steam/ui_Button_Shoulder_L1_text'>");
     CHECK(RemapIcons("<img src='img://ui_buttons_x360/ui_Button_LS'>", l) == "<img src='img://ui_buttons_x360/ui_Button_LS'>");
 }
+
+TEST_CASE("padbinds: gear buttons: buttons named in the ini win over the held Wrath button; texts follow the layout") {
+    CHECK(ModeOf(kNoGear, false) == GearMode::Off);
+    CHECK(ModeOf(kNoGear, true) == GearMode::Hold);
+    CHECK(ModeOf(kDPadGear, false) == GearMode::Buttons);
+    CHECK(ModeOf(kDPadGear, true) == GearMode::Buttons);  // an ini that names buttons keeps its behaviour
+    CHECK(ModeOf(Gear{pr::DRight, kNoButton}, true) == GearMode::Buttons);
+
+    Layout l;
+    CHECK(std::string(ModeText(GearMode::Off, l, kNoGear)) == "Off");
+    CHECK(std::string(ModeText(GearMode::Buttons, l, kNoGear)) == "D-pad");
+    CHECK(std::string(ModeText(GearMode::Buttons, l, Gear{pr::DDown, pr::DLeft})) == "Own buttons");
+    CHECK(std::string(ModeText(GearMode::Hold, l, kNoGear)) == "LB + D-pad");
+    CHECK(HoldTip(l, GearLeft) == "D-pad left: health potion. With LB held: previous gear.");
+    CHECK(HoldTip(l, GearRight) == "D-pad right: wrath potion. With LB held: next gear.");
+    CHECK(HoldTip(l, Jump).empty());
+    CHECK(HoldRowText(Jump) == nullptr);
+    REQUIRE(Assign(l, Wrath, pr::LT));  // Wrath moved: the pair follows it
+    CHECK(std::string(ModeText(GearMode::Hold, l, kNoGear)) == "With Wrath");
+    CHECK(HoldTip(l, GearRight) == "D-pad right: wrath potion. With LT held: next gear.");
+    // Triggers work as the held button and as a potion button.
+    uint16_t none = 0;
+    uint8_t lt = 255, rt = 0;
+    CHECK(Down(none, lt, rt, ButtonNow(l, Wrath, true)));
+    CHECK_FALSE(Down(none, lt, rt, ButtonNow(l, Wrath, false)));
+    for (GearMode m : {GearMode::Off, GearMode::Buttons, GearMode::Hold})
+        for (const Gear& g : {kNoGear, Gear{pr::DDown, pr::DLeft}}) CHECK(std::string(ModeText(m, l, g)).size() <= 11);
+    for (int a = 0; a < kActions; ++a) CHECK(HoldTip(l, a).size() <= 100);
+}

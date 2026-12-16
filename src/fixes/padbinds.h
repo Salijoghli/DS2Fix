@@ -18,23 +18,28 @@ bool On();
 // it. False if refused (Start / Back, gear stepping onto a trigger) or the row can't be changed now (Changeable).
 // Game thread.
 bool Assign(int action, int button);
-// DS2Fix's gear buttons (the Controller tab's "DS2Fix gear buttons" row): on while [Gear] ControllerNext or
-// ControllerPrev names a button. SetGear: on = the potions' buttons (D-pad right / left) step through gear, off = None,
-// the buttons are the game's again (padbindslogic.h TurnGearOn / TurnGearOff). Game thread.
-bool GearOn();
-void SetGear(bool on);
+// DS2Fix's gear buttons (the Controller tab's "DS2Fix gear buttons" row): Buttons while [Gear] ControllerNext or
+// ControllerPrev names a button, Hold while [Gear] ControllerHold is on without them, else Off. SetGear: Buttons = the
+// potions' buttons (D-pad right / left) step through gear instead, Hold = they do while the Wrath button (LB) is held
+// and stay the potions alone, Off = the game's (padbindslogic.h TurnGearOn / TurnGearOff). Game thread.
+::padbinds::GearMode GearModeNow();
+void SetGear(::padbinds::GearMode mode);
 // Every action back on its default button ([Controller] action keys removed), gear stepping off. Game thread.
 void Reset();
 // The pr::Button the game's Use gear action (GAMEPLAY_GEAR_DISPLAY) is on right now: the layout's while it is in the
 // game's map (remapping on, outside the menus), else RT. The Soul Splitter pad filter (gearscroll) follows it. Any thread.
 int GearButton();
+// The same for any action: the pr::Button it is on right now. Any thread.
+int ButtonOf(int action);
 // Action a's row can be changed: remapping is on, or the row is DS2Fix's gear stepping (with remapping off too).
 // Any thread.
 bool Changeable(int action);
 // Action a's button is a gear stepping button: next (1) or previous (-1) gear, 0 if not. Any thread.
 int GearStep(int action);
-// Test sessions: the game's controller state has D-pad right's action (GEAR_RIGHT, the wrath potion) down right now.
-bool PotionDown();
+// Test sessions: the game's controller state has the wrath potion's action (GEAR_RIGHT, D-pad right) down right now, or
+// the health potion's (GEAR_LEFT, D-pad left).
+bool PotionDown(bool health = false);
+bool WrathDown();  // test sessions: the same for the Wrath button's action (WRATH_DISPLAY, LB)
 // Test sessions: the XInput button id each action slot of the game's pad map holds now (-1 if the map isn't found).
 int SlotNow(int action);
 }  // namespace fixes::padbinds

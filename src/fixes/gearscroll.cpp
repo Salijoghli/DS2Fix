@@ -155,6 +155,7 @@
 #include "diag/perf.h"
 #include "gearlist.h"
 #include "gearownerlogic.h"
+#include "gearcombologic.h"
 #include "keycombologic.h"
 #include "splitteraimlogic.h"
 #include "splitterclicklogic.h"
@@ -230,6 +231,8 @@ using GetPlayer_t = void*(__fastcall*)(void*);
 GetPlayer_t g_getPlayer = nullptr;  // the world's player: the owner's lifetime (gearownerlogic.h)
 gearowner::Watch g_ownerWatch;      // game thread
 std::atomic<WORD> g_padNext{0}, g_padPrev{0};  // 0 = none (the default: the D-pad is the potions')
+std::atomic<bool> g_padHold{false};  // [Gear] ControllerHold: Wrath (LB) held + a potion button steps gear
+gearcombo::State g_padCombo;         // XInput thread
 std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
 WORD g_padLast = 0;              // XInput thread
 long g_lastWheel = 0;            // game thread
@@ -1234,11 +1237,28 @@ void OnKey(RAWKEYBOARD& k) {
     }
 }
 
+// XInput thread: gear switching by the held Wrath button ([Gear] ControllerHold, the Controller tab's "LB + D-pad"):
+// while it is held the potion buttons step gear and never reach the game, alone they are the game's potions
+// (gearcombologic.h). The buttons are the ones those actions are on now (padbinds::ButtonOf), so a remapped pad keeps
+// the pairing. On the horse, where gear can't be switched, the pair does nothing (no potion either).
+void OnPadCombo(XINPUT_GAMEPAD& pad) {
+    const int hold = padbinds::ButtonOf(::padbinds::Wrath), next = padbinds::ButtonOf(::padbinds::GearRight),
+              prev = padbinds::ButtonOf(::padbinds::GearLeft);
+    auto down = [&](int b) { return ::padbinds::Down(pad.wButtons, pad.bLeftTrigger, pad.bRightTrigger, b); };
+    auto o = gearcombo::Step(g_padCombo, down(hold), down(next), down(prev), PadHold() && InGameplay());
+    if (o.step && g_owner && !g_mounted) g_padSteps += o.step;
+    uint16_t buttons = pad.wButtons;
+    if (o.hideNext) ::padbinds::Clear(buttons, pad.bLeftTrigger, pad.bRightTrigger, next);
+    if (o.hidePrev) ::padbinds::Clear(buttons, pad.bLeftTrigger, pad.bRightTrigger, prev);
+    pad.wButtons = buttons;
+}
+
 // XInput thread: the right trigger, the game's gear button on the pad (its pad map has no other layout). With Soul
 // Splitter selected a press uses it, as a taken middle click does (same conditions, same use path: g_useQueued), and
 // the trigger reads 0 to the game until it is released (splitterclicklogic.h PadStep). Anything else: untouched.
 void OnPadState(DWORD user, XINPUT_GAMEPAD& pad) {
     if (user != 0) return;
+    OnPadCombo(pad);
     // The gear button: the one the game's Use gear action (GEAR_DISPLAY) is on now (RT unless the controller bindings
     // moved it; padbinds::GearButton).
     const int gearButton = padbinds::GearButton();
@@ -1261,6 +1281,8 @@ void OnPadState(DWORD user, XINPUT_GAMEPAD& pad) {
 }  // namespace
 
 unsigned short PadStepButtons() { return static_cast<unsigned short>(g_padNext.load() | g_padPrev.load()); }
+// Buttons named in ControllerNext / ControllerPrev win: an ini that has them keeps its behaviour.
+bool PadHold() { return g_padHold.load(std::memory_order_relaxed) && !PadStepButtons(); }
 unsigned short PadNextButton() { return g_padNext.load(); }
 unsigned short PadPrevButton() { return g_padPrev.load(); }
 unsigned PadSplitterUses() { return g_padUsesTotal.load(std::memory_order_relaxed); }
@@ -1602,6 +1624,7 @@ int ActiveRadialSlot() {
 void Reload() {
     g_padNext = ReadPadButton(L"ControllerNext", L"None");
     g_padPrev = ReadPadButton(L"ControllerPrev", L"None");
+    g_padHold = config::GetBool(kSection, L"ControllerHold", false);
 }
 
 void Install() {

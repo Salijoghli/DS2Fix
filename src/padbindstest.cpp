@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <string>
 
 #include "config.h"
@@ -32,7 +33,7 @@ constexpr double kPress = 0.15;     // a button tap is held this long (the game 
 constexpr double kJumpRise = 40;    // units Death's height must rise for a jump
 constexpr double kJumpWatch = 0.8;  // s after the press
 
-enum class Part { Wake, Lock, Gear, Remap, Restore, Done };
+enum class Part { Wake, Lock, Gear, Hold, Remap, Restore, Done };
 Part g_part = Part::Wake;
 int g_step = 0;
 double g_delay = 3, g_timeout = 900, g_first = -1, g_last = 0, g_stepAt = 0, g_start = -1;
@@ -83,7 +84,7 @@ struct Saved {
     const wchar_t* key;
     std::wstring value;
 };
-Saved g_saved[pb::kActions + 2];
+Saved g_saved[pb::kActions + 3];
 int g_savedN = 0;
 int g_jumpSlot0 = -1;
 void SaveIni() {
@@ -91,6 +92,7 @@ void SaveIni() {
     for (auto& i : pb::kInfo) g_saved[g_savedN++] = {L"Controller", i.key, config::GetString(L"Controller", i.key)};
     g_saved[g_savedN++] = {L"Gear", L"ControllerNext", config::GetString(L"Gear", L"ControllerNext")};
     g_saved[g_savedN++] = {L"Gear", L"ControllerPrev", config::GetString(L"Gear", L"ControllerPrev")};
+    g_saved[g_savedN++] = {L"Gear", L"ControllerHold", config::GetString(L"Gear", L"ControllerHold")};
 }
 void RestoreIni() {
     for (int i = 0; i < g_savedN; ++i) {
@@ -192,7 +194,7 @@ void GearTick(double now) {
     switch (g_step) {
         case 0:
             ++g_partsRun;
-            fixes::padbinds::SetGear(false);
+            fixes::padbinds::SetGear(pb::GearMode::Off);
             g_sig0 = GearSig();
             g_potionSeen = false;
             Tap(pr::DRight, now);
@@ -200,10 +202,10 @@ void GearTick(double now) {
             return;
         case 1:
             if (t < 1.0) return;
-            Check("gear", !fixes::padbinds::GearOn() && g_potionSeen && GearSig() == g_sig0,
+            Check("gear", fixes::padbinds::GearModeNow() == pb::GearMode::Off && g_potionSeen && GearSig() == g_sig0,
                   std::format("gear buttons off: D-pad right reaches the game as its potion button ({}), no gear step",
                               g_potionSeen ? "seen" : "not seen"));
-            fixes::padbinds::SetGear(true);
+            fixes::padbinds::SetGear(pb::GearMode::Buttons);
             Check("gear", fixes::padbinds::GearButtons() == pb::kDPadGear, "gear buttons on: D-pad right / left");
             g_sig0 = GearSig();
             g_potionSeen = false;
@@ -244,12 +246,82 @@ void GearTick(double now) {
             int sig = GearSig();
             Check("gear", sig != g_sig0, std::format("D-pad down steps the gear now (radial slot {} -> {}, Soul Splitter "
                                                      "{} -> {})", g_sig0 / 2, sig / 2, g_sig0 & 1, sig & 1));
-            fixes::padbinds::SetGear(false);
-            Check("gear", !fixes::padbinds::GearOn() && fixes::padbinds::Current().IsDefault(),
+            fixes::padbinds::SetGear(pb::GearMode::Off);
+            Check("gear", fixes::padbinds::GearModeNow() == pb::GearMode::Off && fixes::padbinds::Current().IsDefault(),
                   "gear buttons off again: every action back on the game's button");
-            return Next(Part::Remap, now);
+            return Next(Part::Hold, now);
         }
     }
+}
+
+// ---- hold: gear with the Wrath button (LB) held: each case is a row of pad states; what the game got (the potions' and
+//      the Wrath button's state bytes) and whether the gear changed are compared at its end
+struct HoldPhase {
+    WORD buttons;
+    double s;
+};
+struct HoldCase {
+    const char* name;
+    HoldPhase phase[5];  // until s = 0
+    int step;            // net gear steps
+    bool potion;         // the game must see a potion button
+    bool wrath;          // the game must see the Wrath button
+};
+constexpr WORD kLB = XINPUT_GAMEPAD_LEFT_SHOULDER, kR = XINPUT_GAMEPAD_DPAD_RIGHT, kL = XINPUT_GAMEPAD_DPAD_LEFT;
+constexpr HoldCase kHold[] = {
+    {"LB held, D-pad right", {{kLB, 0.2}, {kLB | kR, 0.15}, {kLB, 0.2}}, 1, false, true},
+    {"LB held, D-pad left", {{kLB, 0.2}, {kLB | kL, 0.15}, {kLB, 0.2}}, -1, false, true},
+    {"D-pad right alone", {{kR, 0.15}}, 0, true, false},
+    {"D-pad left alone", {{kL, 0.15}}, 0, true, false},
+    {"LB let go before D-pad right", {{kLB, 0.2}, {kLB | kR, 0.1}, {kR, 0.3}}, 1, false, true},
+    {"LB and D-pad left pressed together", {{kLB | kL, 0.15}}, -1, false, true},
+    {"D-pad right down before LB", {{kR, 0.1}, {kLB | kR, 0.2}, {kLB, 0.1}}, 0, true, true},
+    {"LB alone", {{kLB, 0.4}}, 0, false, true},
+};
+size_t g_case = 0;
+int g_phase = 0;
+bool g_wrathSeen = false;
+int g_sigStart = 0;
+void HoldTick(double now) {
+    double t = now - g_stepAt;
+    if (g_step == 0) {
+        fixes::padbinds::SetGear(pb::GearMode::Hold);
+        Check("hold", fixes::padbinds::GearModeNow() == pb::GearMode::Hold && !fixes::padbinds::GearButtons().On() &&
+                          fixes::padbinds::Current().IsDefault(), "LB + D-pad chosen: no button moved");
+        g_case = 0, g_phase = -1, g_step = 1, g_stepAt = now;
+        g_sigStart = GearSig();
+        return;
+    }
+    if (g_step == 1) {  // a case starts after a rest
+        if (t < 0.4) return;
+        g_sig0 = GearSig();
+        g_potionSeen = g_wrathSeen = false;
+        g_phase = 0, g_step = 2, g_stepAt = now;
+        PadSet(kHold[g_case].phase[0].buttons);
+        return;
+    }
+    const HoldCase& c = kHold[g_case];
+    if (g_step == 2) {
+        if (t < c.phase[g_phase].s) return;
+        ++g_phase, g_stepAt = now;
+        const bool more = g_phase < 5 && c.phase[g_phase].s > 0;
+        PadSet(more ? c.phase[g_phase].buttons : 0);
+        if (!more) g_step = 3;
+        return;
+    }
+    if (t < 0.6) return;
+    const int sig = GearSig();
+    const bool stepped = sig != g_sig0;
+    Check("hold", stepped == (c.step != 0) && g_potionSeen == c.potion && g_wrathSeen == c.wrath,
+          std::format("{}: gear {} (radial slot {} -> {}, Soul Splitter {} -> {}), potion button {} by the game, Wrath {}",
+                      c.name, stepped ? "stepped" : "stayed", g_sig0 / 2, sig / 2, g_sig0 & 1, sig & 1,
+                      g_potionSeen ? "seen" : "not seen", g_wrathSeen ? "seen" : "not seen"));
+    g_step = 1, g_stepAt = now;
+    if (++g_case < std::size(kHold)) return;
+    // (with Soul Splitter selected the gear under it may be another one than at the start)
+    Check("hold", sig == g_sigStart || (sig & 1 && g_sigStart & 1), "as many steps forward as back: the first gear again");
+    fixes::padbinds::SetGear(pb::GearMode::Off);
+    Next(Part::Remap, now);
 }
 
 // ---- remap: 0 A (baseline jump), 1 watch, 2 remap on + Jump on Y, 3 Y, 4 watch
@@ -313,7 +385,8 @@ void OnTick() {
     double now = timing::Seconds();
     if (g_start < 0) g_start = now;
     g_last = now;
-    if (g_running && fixes::padbinds::PotionDown()) g_potionSeen = true;
+    if (g_running && (fixes::padbinds::PotionDown() || fixes::padbinds::PotionDown(true))) g_potionSeen = true;
+    if (g_running && fixes::padbinds::WrathDown()) g_wrathSeen = true;
     if (g_releaseAt >= 0 && now >= g_releaseAt) {
         PadSet(0);
         g_releaseAt = -1;
@@ -361,6 +434,8 @@ void OnTick() {
             return LockTick(now);
         case Part::Gear:
             return GearTick(now);
+        case Part::Hold:
+            return HoldTick(now);
         case Part::Remap:
             return RemapTick(now);
         case Part::Restore: {
@@ -377,7 +452,7 @@ void OnTick() {
                                               g_jumpSlot0));
             if (!g_partsRun) return Finish("SKIP", g_skips);
             if (g_failed) return Finish("FAIL", g_failures);
-            return Finish("PASS", std::format("{} checks: lock-on toggle, gear buttons off / on / moved, Jump remapped{}", g_ok,
+            return Finish("PASS", std::format("{} checks: lock-on toggle, gear buttons off / on / moved, LB + D-pad, Jump remapped{}", g_ok,
                                               g_skips.empty() ? "" : "; skipped: " + g_skips));
         }
         case Part::Done:

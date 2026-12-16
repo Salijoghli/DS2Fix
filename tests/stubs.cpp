@@ -1,3 +1,4 @@
+#include "padbindslogic.h"
 #include <string>
 
 // No-op stand-ins for the fix modules' reload functions, so the settings registry can be unit tested without
@@ -17,7 +18,7 @@ namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::keycombos { void Reload() {} }
 namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false; } }
 namespace fixes::accessinput { void Reload() {} bool RemapOn() { return false; } }
-namespace fixes::padbinds { void Reset() {} bool Changeable(int) { return false; } bool GearOn() { return false; } void SetGear(bool) {} }
+namespace fixes::padbinds { void Reset() {} bool Changeable(int) { return false; } ::padbinds::GearMode GearModeNow() { return ::padbinds::GearMode::Off; } void SetGear(::padbinds::GearMode) {} ::padbinds::Layout Current() { return {}; } ::padbinds::Gear GearButtons() { return {}; } }
 namespace fixes::gun { void Reload() {} }
 namespace fixes::introvideos { void Reload() {} }
 namespace fixes::savebackup { void Reload() {} bool Enabled() { return true; } }

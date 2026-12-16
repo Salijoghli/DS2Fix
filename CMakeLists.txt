@@ -429,6 +429,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_subtitles.cpp
         tests/test_promptsubs.cpp
         tests/test_accessinput.cpp
+        tests/test_gearcombo.cpp
         tests/test_padbinds.cpp
         tests/test_perf.cpp
         tests/test_stall.cpp

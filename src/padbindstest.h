@@ -16,6 +16,10 @@
 //            SKIP, fewer than two gear). The "DS2Fix: next gear" row put on D-pad down with padbinds::Assign (what the
 //            Controller tab does): gearscroll's next button must be D-pad down, and D-pad down must step the gear;
 //            off again: every action back on the game's button
+//   hold     gear with LB held (padbinds::SetGear Hold, the tab's "LB + D-pad"), both potion buttons: LB held + D-pad
+//            right / left step the gear and the game never sees a potion button; alone they reach the game and step
+//            nothing; LB let go first, LB and D-pad pressed together: a step, no potion; D-pad down before LB: the game's
+//            press, no step; LB alone reaches the game; the first gear again at the end
 //   remap    baseline: A makes Death jump (his height rises 40+ units within 0.8 s; if not: remap SKIP). Remapping on
 //            (in-memory override) and Jump put on Y with padbinds::Assign: the game's pad map must hold Y in the jump
 //            slot (padbinds::SlotNow) and Power attack on A (the swap); Y must make Death jump
