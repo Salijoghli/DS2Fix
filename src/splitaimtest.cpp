@@ -10,6 +10,7 @@
 #include <format>
 #include <string>
 
+#include "config.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
@@ -117,6 +118,9 @@ void PadTick(double now) {
                 return;
             }
             if (dt < 1.0) return;
+            config::SetOverride(L"Gear", L"ControllerNext", L"DPadRight");  // off by default; for this run only
+            config::SetOverride(L"Gear", L"ControllerPrev", L"DPadLeft");
+            gs::Reload();
             g_owner0 = owner;
             logger::Info("SplitAimTest: pad: start, body {}, Soul Splitter selected {}, splits {}", owner,
                          gs::InstantSelected() ? 1 : 0, splits);

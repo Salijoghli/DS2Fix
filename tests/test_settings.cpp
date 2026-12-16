@@ -54,7 +54,7 @@ TEST_CASE("every ini setting is in the menu, and every menu setting is in the in
     REQUIRE(!ini.empty());
     std::set<std::pair<std::wstring, std::wstring>> registry;
     for (auto& s : settings::All())
-        if (s.kind != settings::Kind::Action) registry.insert({s.section, s.key});
+        if (s.kind != settings::Kind::Action && !s.get) registry.insert({s.section, s.key});
 
     for (auto& [section, keys] : ini) {
         for (auto& [key, value] : keys) {
@@ -69,6 +69,11 @@ TEST_CASE("every ini setting is in the menu, and every menu setting is in the in
             CHECK(s.apply != nullptr);
             continue;
         }
+        if (s.get) {  // a switch over other keys (the gear buttons): none of its own
+            CHECK(ini[s.section].count(s.key) == 0);
+            CHECK(s.put != nullptr);
+            continue;
+        }
         CHECK(ini[s.section].count(s.key) == 1);
     }
 }
@@ -76,7 +81,7 @@ TEST_CASE("every ini setting is in the menu, and every menu setting is in the in
 TEST_CASE("menu defaults match the shipped ini") {
     auto ini = ReadIni();
     for (auto& s : settings::All()) {
-        if (s.kind == settings::Kind::Action) continue;
+        if (s.kind == settings::Kind::Action || s.get) continue;
         std::wstring raw = ini[s.section][s.key];
         CAPTURE(N(std::wstring(s.section) + L"." + s.key + L" = " + raw));
         switch (s.kind) {
@@ -226,6 +231,15 @@ TEST_CASE("Controller tab: master switch, reset, stick swap; one ini key per act
     CHECK(remap.enabled());  // remapping is available, the switch can be turned on
     CHECK(Find(L"Controller", L"ResetButtons").kind == settings::Kind::Action);
     CHECK(Find(L"Controller", L"SwapSticks").kind == settings::Kind::Bool);
+    // DS2Fix's gear buttons: off by default, switched here with remapping off too ([Gear] ControllerNext / ControllerPrev).
+    auto& gear = Find(L"Gear", L"ControllerButtons");
+    CHECK(gear.page);
+    CHECK(std::string(gear.group) == "Controller");
+    CHECK(gear.enabled == nullptr);
+    REQUIRE(gear.get);
+    REQUIRE(gear.put);
+    CHECK(settings::Read(gear).f == 0);
+    for (auto* k : {L"ControllerNext", L"ControllerPrev"}) CHECK(settings::Default(Find(L"Gear", k)).text == L"None");
     for (int a = 0; a < padbinds::kActions; ++a) {
         auto& i = padbinds::kInfo[a];
         CAPTURE(settings::Narrow(i.key));
@@ -362,7 +376,7 @@ TEST_CASE("the Mod Settings page leaves out the F2 menu key, the per-slot appear
         bool off = (std::wstring(s.section) == L"Menu" && std::wstring(s.key) == L"Key") ||
                    (std::wstring(s.section) == L"Appearance" && std::wstring(s.key) != L"Catalog" &&
                     std::wstring(s.key) != L"AnyLook" && std::wstring(s.key) != L"HideHeadPiece") ||
-                   std::wstring(s.section) == L"Gear" ||  // set on the Controller tab's "DS2Fix: next gear" rows
+                   (std::wstring(s.section) == L"Gear" && !s.get) ||  // set on the Controller tab's "DS2Fix: next gear" rows
                    (std::wstring(s.section) == L"Graphics" && std::wstring(s.key) == L"Upscaler");  // no free row
         CHECK(s.page == !off);
         page += s.page;

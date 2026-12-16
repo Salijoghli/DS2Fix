@@ -446,7 +446,7 @@ split then needs the camera off the enemy (or another gear under Soul Splitter).
 
 ## Soul Splitter on the controller (fix, 2026-12-11)
 
-Report (0.7, "Soul Splitter: nothing works"). DS2Fix's gear stepping (D-pad left / right on the pad, hidden from the
+Report (0.7, "Soul Splitter: nothing works"). DS2Fix's gear stepping (then D-pad left / right on the pad by default, hidden from the
 game) includes Soul Splitter, which can't be the game's active gear (instant use: the setter uses it on the spot), so
 DS2Fix keeps it as its own selection and only its middle click used it. On the pad the gear button is the right
 trigger (the pad map, input owner +0x60, vtable 0x1414419F8, builds the gear "down" byte, controller state +0x8D, from
@@ -2322,7 +2322,7 @@ names (Use gear's button while applied, else RT; `padbindslogic.h` `ButtonNow`, 
 prompts are text tokens, not checked against this map yet (see TODO).
 
 **The model.** 14 actions on the 14 buttons other than Start / Back, one action per button (`Valid`). DS2Fix's gear
-stepping (`gearscroll`, `[Gear] ControllerNext / ControllerPrev`, D-pad right / left by default) is a `Gear` (two
+stepping (`gearscroll`, `[Gear] ControllerNext / ControllerPrev`, None = off by default) is a `Gear` (two
 `pr::Button`s, `kNoButton` = none): the action sitting on a gear button never reaches the game in gameplay, so its row
 *is* the gear stepping row (`StepOf`: 1 next, -1 previous; "DS2Fix: next gear"). Pressing button b for row a:
 `Same` (no change), `Taken` (another action has it: the screen asks, `Assign` swaps the two), `Menu` (Start / Back,
@@ -2336,9 +2336,17 @@ buttons (`Assign` from the defaults), so the action that had the new gear button
 left and no action is lost under gear stepping; everything else keeps the game's button. padbinds' tick writes the
 pad map whenever that layout isn't the default, remapping on or not. The same move is made in the player's stored
 `[Controller]` layout (`FollowInStored`: the stored action under the old gear button moves to b), so turning remapping
-on later keeps the gear row and hides no other action. Old configs with a gear button no action has (Back, None) get no
-gear row (Reset brings the defaults back). Reset also writes `ControllerNext = DPadRight`, `ControllerPrev = DPadLeft`
-and is no longer greyed with remapping off. The `[Gear]` keys stay page-less settings (`set=` works).
+on later keeps the gear row and hides no other action. A gear button no action has (Back) gets no gear row (the switch
+turns it off). Reset also writes None to both gear keys and is not greyed with remapping off.
+The switch (issue #4, 2026-12-16): D-pad left / right are the game's potions: GEAR_LEFT / GEAR_RIGHT use what ability
+hotkeys 4 / 6 hold (the HUD's two potion slots; the game's radial menu shows D-pad left on the health potion, right on
+the wrath potion; with the virtual pad D-pad right took a wrath potion, 3 -> 2, with the gear buttons on None, and
+nothing with them on; D-pad left with a health potion and health missing wasn't tried). Gear stepping sat on them by default and no row could turn
+it off. Now None is the default and the row **DS2Fix gear buttons** (`[Gear] ControllerButtons`, a Bool without an ini key:
+`Setting::get / put`) calls `padbinds::SetGear`: on = `TurnGearOn` (the buttons the potions are on: D-pad right / left,
+or the player's with remapping on; a potion on a trigger goes back to the D-pad first), off = `TurnGearOff` (None; with
+remapping off a potion that had moved with its gear button in the stored layout goes back to the D-pad). Since 14
+actions fill the 14 buttons, each gear button always hides one action: the two potions, wherever the gear rows go. The `[Gear]` keys stay page-less settings (`set=` works).
 
 **Ini.** `[Controller] Jump = A`, `Attack = X`, ... (one key per action, `pr::kNames` values, registered as page-less
 Choice settings so `set=` works). Missing / unknown values keep the default; a layout with two actions on one button

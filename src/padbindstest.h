@@ -10,9 +10,12 @@
 //   lockon   baseline (toggle off): LT held 1.2 s puts the gameplay camera in its focus (lock-on) state, letting go ends
 //            it within 1 s (if LT gives no focus here at all: lockon SKIP). Toggle on (in-memory override): a tap of LT
 //            must keep the focus camera 1 s after the release; a second tap must end it within 1 s
-//   gear     baseline: D-pad right steps the gear (active radial slot / Soul Splitter selection changes; if not: gear
+//   gear     gear buttons off (padbinds::SetGear, the Controller tab's switch): D-pad right must reach the game as its
+//            potion button (the controller state's GEAR_RIGHT byte; takes a wrath potion if there is one and wrath is
+//            missing) and step no gear; on: gear stepping on D-pad right / left, hidden from the game; D-pad right steps the gear (active radial slot / Soul Splitter selection changes; if not: gear
 //            SKIP, fewer than two gear). The "DS2Fix: next gear" row put on D-pad down with padbinds::Assign (what the
-//            Controller tab does): gearscroll's next button must be D-pad down, and D-pad down must step the gear
+//            Controller tab does): gearscroll's next button must be D-pad down, and D-pad down must step the gear;
+//            off again: every action back on the game's button
 //   remap    baseline: A makes Death jump (his height rises 40+ units within 0.8 s; if not: remap SKIP). Remapping on
 //            (in-memory override) and Jump put on Y with padbinds::Assign: the game's pad map must hold Y in the jump
 //            slot (padbinds::SlotNow) and Power attack on A (the swap); Y must make Death jump

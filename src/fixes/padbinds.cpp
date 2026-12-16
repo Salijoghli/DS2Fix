@@ -10,8 +10,9 @@
 // DS2Fix's own pad readers that stand for a game action follow it through GearButton (the Soul Splitter gear button).
 //
 // Start and Back are never given to an action (the pause menu, the map). DS2Fix's gear stepping (gearscroll,
-// [Gear] ControllerNext / ControllerPrev, D-pad right / left by default) takes its buttons before the game sees them in
-// gameplay: the action that sits on one (Gear right / left by default) is shown as DS2Fix's gear stepping on the
+// [Gear] ControllerNext / ControllerPrev; off by default, switched on and off by the tab's "DS2Fix gear buttons" row:
+// SetGear, on D-pad right / left, the game's potions) takes its buttons before the game sees them in
+// gameplay: the action that sits on one (the potions at first) is shown as DS2Fix's gear stepping on the
 // screen ("DS2Fix: next gear"), and choosing that row moves the gear stepping and its hidden action together
 // (padbindslogic.h Assign: the action on the new button gets the old one). Those two rows can be changed with
 // remapping off too (gear stepping is DS2Fix's own): then the game's map gets the game's buttons with only the gear
@@ -235,7 +236,34 @@ void Reset() {
     Store(pb::Layout());
     for (auto& i : pb::kInfo) config::RemoveKey(kSection, i.key);
     WriteGear(pb::Gear());
-    logger::Info("PadBinds: controller buttons and gear stepping (D-pad right / left) reset to the defaults");
+    logger::Info("PadBinds: controller buttons and gear stepping (off) reset to the defaults");
+}
+
+bool GearOn() { return GearNow().On(); }
+
+void SetGear(bool want) {
+    const pb::Gear g = GearNow();
+    if (want == g.On()) return;
+    pb::Layout stored = Load();
+    const pb::Layout before = stored;
+    const pb::Gear ng = want ? pb::TurnGearOn(stored, On()) : pb::TurnGearOff(stored, g, On());
+    if (!(stored == before)) {
+        Store(stored);
+        Write(stored);
+    }
+    WriteGear(ng);
+    logger::Info("PadBinds: gear buttons {}: next {}, previous {}; layout: {}", want ? "on" : "off",
+                 ng.next >= 0 ? pr::kLabels[ng.next] : "none", ng.prev >= 0 ? pr::kLabels[ng.prev] : "none",
+                 Describe(Current()));
+}
+
+bool PotionDown() {
+    __try {
+        void* p = g_getPlayer ? g_getPlayer(nullptr) : nullptr;
+        return p && *(static_cast<uint8_t*>(p) + 0xAA7) != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 bool Changeable(int action) {

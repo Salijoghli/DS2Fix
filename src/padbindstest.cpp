@@ -179,8 +179,10 @@ void LockTick(double now) {
     }
 }
 
-// ---- gear: 0 D-pad right (baseline), 1 stepped?, 2 assign next gear to D-pad down + press, 3 stepped?
+// ---- gear: 0 gear buttons off + D-pad right (the game's), 1 reached the game? then on + D-pad right, 2 stepped? then next
+//      gear put on D-pad down, 3 press, 4 stepped? then off: the game's buttons back
 int g_sig0 = 0;
+bool g_potionSeen = false;  // the game's D-pad right action (the wrath potion) was down since the last tap
 void GearTick(double now) {
     double t = now - g_stepAt;
     auto step = [&](int s) {
@@ -190,13 +192,28 @@ void GearTick(double now) {
     switch (g_step) {
         case 0:
             ++g_partsRun;
+            fixes::padbinds::SetGear(false);
             g_sig0 = GearSig();
+            g_potionSeen = false;
             Tap(pr::DRight, now);
             step(1);
             return;
-        case 1: {
+        case 1:
+            if (t < 1.0) return;
+            Check("gear", !fixes::padbinds::GearOn() && g_potionSeen && GearSig() == g_sig0,
+                  std::format("gear buttons off: D-pad right reaches the game as its potion button ({}), no gear step",
+                              g_potionSeen ? "seen" : "not seen"));
+            fixes::padbinds::SetGear(true);
+            Check("gear", fixes::padbinds::GearButtons() == pb::kDPadGear, "gear buttons on: D-pad right / left");
+            g_sig0 = GearSig();
+            g_potionSeen = false;
+            Tap(pr::DRight, now);
+            step(2);
+            return;
+        case 2: {
             if (t < 1.0) return;
             int sig = GearSig();
+            Check("gear", !g_potionSeen, "gear buttons on: D-pad right is hidden from the game");
             if (sig == g_sig0) {
                 Skip("gear", std::format("D-pad right stepped no gear (radial slot {}, Soul Splitter {}): fewer than two "
                                          "gear?", gs::ActiveRadialSlot(), gs::InstantSelected() ? 1 : 0));
@@ -214,19 +231,22 @@ void GearTick(double now) {
                               g.next >= 0 ? pr::kLabels[g.next] : "none"));
             if (!ok) return Next(Part::Remap, now);
             g_sig0 = GearSig();
-            step(2);
-            return;
-        }
-        case 2:
-            if (t < 0.3) return;
-            Tap(pr::DDown, now);
             step(3);
             return;
-        case 3: {
+        }
+        case 3:
+            if (t < 0.3) return;
+            Tap(pr::DDown, now);
+            step(4);
+            return;
+        case 4: {
             if (t < 1.0) return;
             int sig = GearSig();
             Check("gear", sig != g_sig0, std::format("D-pad down steps the gear now (radial slot {} -> {}, Soul Splitter "
                                                      "{} -> {})", g_sig0 / 2, sig / 2, g_sig0 & 1, sig & 1));
+            fixes::padbinds::SetGear(false);
+            Check("gear", !fixes::padbinds::GearOn() && fixes::padbinds::Current().IsDefault(),
+                  "gear buttons off again: every action back on the game's button");
             return Next(Part::Remap, now);
         }
     }
@@ -293,6 +313,7 @@ void OnTick() {
     double now = timing::Seconds();
     if (g_start < 0) g_start = now;
     g_last = now;
+    if (g_running && fixes::padbinds::PotionDown()) g_potionSeen = true;
     if (g_releaseAt >= 0 && now >= g_releaseAt) {
         PadSet(0);
         g_releaseAt = -1;
@@ -309,7 +330,7 @@ void OnTick() {
         SaveIni();
         g_jumpSlot0 = fixes::padbinds::SlotNow(pb::Jump);
         logger::Info("PadBindsTest: start (jump slot {:#x}, gear next {}, remapping {})", g_jumpSlot0,
-                     pr::kLabels[std::clamp(fixes::padbinds::GearButtons().next, 0, pr::kCount - 1)],
+                     fixes::padbinds::GearButtons().next >= 0 ? pr::kLabels[fixes::padbinds::GearButtons().next] : "none",
                      fixes::padbinds::On() ? "on" : "off");
         Next(Part::Wake, now);
     }
@@ -325,7 +346,7 @@ void OnTick() {
     switch (g_part) {
         case Part::Wake:
             if (g_step == 0) {
-                PadSet(0, 0, 20000);  // a stick the game sees (the D-pad is DS2Fix's in gameplay)
+                PadSet(0, 0, 20000);  // a stick the game sees (the D-pad can be DS2Fix's in gameplay)
                 g_releaseAt = now + 0.25;
                 g_step = 1;
                 return;
@@ -356,7 +377,7 @@ void OnTick() {
                                               g_jumpSlot0));
             if (!g_partsRun) return Finish("SKIP", g_skips);
             if (g_failed) return Finish("FAIL", g_failures);
-            return Finish("PASS", std::format("{} checks: lock-on toggle, gear button moved, Jump remapped{}", g_ok,
+            return Finish("PASS", std::format("{} checks: lock-on toggle, gear buttons off / on / moved, Jump remapped{}", g_ok,
                                               g_skips.empty() ? "" : "; skipped: " + g_skips));
         }
         case Part::Done:

@@ -165,14 +165,15 @@ std::vector<Setting> Build() {
 
     // ---- Controls
     {
-        // Set on the Controller tab's "DS2Fix: next / prev gear" rows (fixes::padbinds::Assign), so not page rows:
+        // Set on the Controller tab ("DS2Fix gear buttons", then the "DS2Fix: next / prev gear" rows;
+        // fixes::padbinds::SetGear / Assign), so not page rows:
         // DS2Fix.ini and the dev toolkit's set= only.
         const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
         Setting next{"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
                      "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
-                     K::Choice, 0, 0, 0, nullptr, L"DPadRight", pad, false, fixes::gearscroll::Reload};
+                     K::Choice, 0, 0, 0, nullptr, L"None", pad, false, fixes::gearscroll::Reload};
         Setting prev{"Controls/Gear", L"Gear", L"ControllerPrev", "Controller: previous gear",
-                     "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"DPadLeft",
+                     "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"None",
                      pad, false, fixes::gearscroll::Reload};
         next.page = prev.page = false;
         add(next);
@@ -839,9 +840,20 @@ std::vector<Setting> Build() {
             x.tip = "Your own controller buttons: choose an action below, then press a button.";
             add(x);
         }
+        {
+            Setting x{"Controller", L"Gear", L"ControllerButtons", "DS2Fix gear buttons",
+                      "Two controller buttons step through your gear: D-pad right / left when you turn this on, instead of "
+                      "the game's potions. Change them in the rows DS2Fix: next gear / prev gear below. Off = D-pad right / "
+                      "left use the potions, as in the game.",
+                      K::Bool};
+            x.tip = "D-pad right / left step through gear instead of using potions. Change them below.";
+            x.get = fixes::padbinds::GearOn;
+            x.put = fixes::padbinds::SetGear;
+            add(x);
+        }
         constexpr const char* kOff = "Turn on Controller remapping first";
         // One row per action: the button it is on (its ini key). Greyed out while remapping is off, except the rows
-        // whose button DS2Fix's gear stepping takes (D-pad left / right by default; the page names them "DS2Fix: next
+        // whose button DS2Fix's gear stepping takes (while it is on; the page names them "DS2Fix: next
         // gear"): they set [Gear] ControllerNext / ControllerPrev and can be changed with remapping off too.
         std::vector<const wchar_t*> buttons;
         for (int b = 0; b < pr::kCount; ++b)
@@ -871,10 +883,10 @@ std::vector<Setting> Build() {
         }
         {
             Setting x{"Controller/D-pad and sticks", L"Controller", L"ResetButtons", "Reset controller buttons",
-                      "Puts every action back on the game's own controller button, and DS2Fix's gear stepping back on "
-                      "D-pad right / left.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::padbinds::Reset};
+                      "Puts every action back on the game's own controller button, and turns DS2Fix's gear buttons "
+                      "off.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::padbinds::Reset};
             x.shortLabel = "Reset buttons";
-            x.tip = "Every action back on the game's button, gear stepping on D-pad right / left.";
+            x.tip = "Every action back on the game's button, DS2Fix's gear buttons off.";
             x.pageStatus = [] { return "Buttons reset"; };
             add(x);
         }
@@ -1265,7 +1277,7 @@ Value Default(const Setting& s) {
 Value Read(const Setting& s) {
     Value v;
     switch (s.kind) {
-        case Kind::Bool: v.f = config::GetBool(s.section, s.key, s.def != 0) ? 1.f : 0.f; break;
+        case Kind::Bool: v.f = (s.get ? s.get() : config::GetBool(s.section, s.key, s.def != 0)) ? 1.f : 0.f; break;
         case Kind::Float: v.f = config::GetFloat(s.section, s.key, s.def); break;
         case Kind::Int: v.f = static_cast<float>(config::GetInt(s.section, s.key, static_cast<int>(s.def))); break;
         case Kind::Key: {
@@ -1299,7 +1311,10 @@ Value Read(const Setting& s) {
 
 bool Write(const Setting& s, const Value& v) {
     switch (s.kind) {
-        case Kind::Bool: config::SetBool(s.section, s.key, v.f != 0); break;
+        case Kind::Bool:
+            if (s.put) s.put(v.f != 0);
+            else config::SetBool(s.section, s.key, v.f != 0);
+            break;
         case Kind::Float: config::SetFloat(s.section, s.key, v.f); break;
         case Kind::Int: config::SetInt(s.section, s.key, static_cast<int>(std::lround(v.f))); break;
         case Kind::Key:

@@ -18,8 +18,12 @@ bool On();
 // it. False if refused (Start / Back, gear stepping onto a trigger) or the row can't be changed now (Changeable).
 // Game thread.
 bool Assign(int action, int button);
-// Every action back on its default button ([Controller] action keys removed), gear stepping back on D-pad right /
-// left. Game thread.
+// DS2Fix's gear buttons (the Controller tab's "DS2Fix gear buttons" row): on while [Gear] ControllerNext or
+// ControllerPrev names a button. SetGear: on = the potions' buttons (D-pad right / left) step through gear, off = None,
+// the buttons are the game's again (padbindslogic.h TurnGearOn / TurnGearOff). Game thread.
+bool GearOn();
+void SetGear(bool on);
+// Every action back on its default button ([Controller] action keys removed), gear stepping off. Game thread.
 void Reset();
 // The pr::Button the game's Use gear action (GAMEPLAY_GEAR_DISPLAY) is on right now: the layout's while it is in the
 // game's map (remapping on, outside the menus), else RT. The Soul Splitter pad filter (gearscroll) follows it. Any thread.
@@ -29,6 +33,8 @@ int GearButton();
 bool Changeable(int action);
 // Action a's button is a gear stepping button: next (1) or previous (-1) gear, 0 if not. Any thread.
 int GearStep(int action);
+// Test sessions: the game's controller state has D-pad right's action (GEAR_RIGHT, the wrath potion) down right now.
+bool PotionDown();
 // Test sessions: the XInput button id each action slot of the game's pad map holds now (-1 if the map isn't found).
 int SlotNow(int action);
 }  // namespace fixes::padbinds

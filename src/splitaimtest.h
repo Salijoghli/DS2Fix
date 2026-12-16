@@ -12,7 +12,7 @@
 // push ball was held and the move state (to find a carry the checks miss); one while carrying is FAILED. Ball recipe:
 // in the Abyssal Forge, pick up a push ball with Soul Splitter selected, middle click: the ball must be thrown. "timeout=<s>" (default 900); ends early after 3 checks. Ends with
 // "SplitAimTest: RESULT PASS|FAIL|SKIP <summary>" (SKIP: no press while aiming with Soul Splitter selected).
-// "pad=1" (with DS2Fix_padtest at launch; Soul Splitter and a holdable gear owned: devtest gear=soulsplitter,
+// "pad=1" (gear stepping put on D-pad right / left for the run; with DS2Fix_padtest at launch; Soul Splitter and a holdable gear owned: devtest gear=soulsplitter,
 // gear=deathgrip) drives the virtual pad itself: D-pad right to Soul Splitter, RT must split (a new splitApart),
 // hold B (logged only: whether it switched souls), RT must rejoin (no new split, control back on the first body),
 // D-pad to a holdable gear and RT must not split (the gear's move states are logged), back to Soul Splitter and RT

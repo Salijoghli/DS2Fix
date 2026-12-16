@@ -13,6 +13,7 @@
 #include <cstring>
 #include <cwchar>
 #include <string>
+#include <utility>
 
 #include "accessinputlogic.h"
 
@@ -32,6 +33,8 @@ struct ActionInfo {
     int slot;              // offset of the action's button id in the pad input map
     int def;               // the game's default button (pr::Button)
 };
+// GEAR_LEFT / GEAR_RIGHT are the potion buttons: the items on ability hotkeys 4 and 6, the health and wrath potion
+// slots under the health bars (seen in game: D-pad right takes a wrath potion).
 // The game's slots, from the state build: the state byte each slot fills is the one the keyboard map fills for that
 // command (0x14016AFB8), e.g. slot +0x40 -> state +0x82 = GAMEPLAY_JUMP.
 constexpr ActionInfo kInfo[kActions] = {
@@ -44,8 +47,8 @@ constexpr ActionInfo kInfo[kActions] = {
     {L"Wrath", "Wrath", "GAMEPLAY_WRATH_DISPLAY", 0x09, 0x54, pr::LB},
     {L"UseGear", "Use gear", "GAMEPLAY_GEAR_DISPLAY", 0x13, 0x3C, pr::RT},
     {L"GearUp", "Gear up", "GAMEPLAY_GEAR_UP", 0x15, 0x68, pr::DUp},
-    {L"GearLeft", "Gear left", "GAMEPLAY_GEAR_LEFT", 0x14, 0x6C, pr::DLeft},
-    {L"GearRight", "Gear right", "GAMEPLAY_GEAR_RIGHT", 0x16, 0x74, pr::DRight},
+    {L"GearLeft", "Health potion", "GAMEPLAY_GEAR_LEFT", 0x14, 0x6C, pr::DLeft},
+    {L"GearRight", "Wrath potion", "GAMEPLAY_GEAR_RIGHT", 0x16, 0x74, pr::DRight},
     {L"SecondaryWeapon", "Secondary weapon", "GAMEPLAY_SECONDARY_SWITCH", 0x0E, 0x70, pr::DDown},
     {L"Aim", "Aim", "GAMEPLAY_AIMMODE", 0x17, 0x58, pr::RS},
     {L"Dust", "Dust", "GAMEPLAY_WATCHER", 0x0F, 0x5C, pr::LS},
@@ -92,13 +95,16 @@ inline bool Valid(const Layout& l) {
 // (also a hand-edited value no action has, e.g. Back). The action that sits on one of them in the layout never reaches
 // the game in gameplay (gearscroll takes the button first): its row on the Controller tab is DS2Fix's gear stepping
 // ("DS2Fix: next gear"), and moving that row moves both the gear stepping and that hidden action.
+// Off (none) by default: D-pad left / right are the game's potions. TurnGearOn / TurnGearOff: the Controller tab's
+// "DS2Fix gear buttons" row.
 constexpr int kNoButton = -1;
 struct Gear {
-    int next = pr::DRight, prev = pr::DLeft;
+    int next = kNoButton, prev = kNoButton;
     bool operator==(const Gear& o) const { return next == o.next && prev == o.prev; }
-    bool IsDefault() const { return *this == Gear(); }
+    bool On() const { return next != kNoButton || prev != kNoButton; }
 };
-constexpr Gear kNoGear{kNoButton, kNoButton};  // the layout alone (no gear stepping)
+constexpr Gear kNoGear{};                           // no gear stepping (the default): the layout alone
+constexpr Gear kDPadGear{pr::DRight, pr::DLeft};  // switched on: the D-pad, over the two potions
 
 // Gear stepping can sit on button b: an assignable button with an XInput bit (not a trigger, Start or Back).
 constexpr bool GearCan(int b) { return Assignable(b) && pr::kBits[b] != 0; }
@@ -148,7 +154,7 @@ inline bool Assign(Layout& l, int a, int b) {
 }
 
 // With Controller remapping off the game keeps its own buttons, except where DS2Fix's gear stepping was moved: the
-// game's Gear right / Gear left actions (hidden under next / previous gear by default) go with it, and the action that
+// game's potions (Gear right / Gear left, hidden under next / previous gear) go with it, and the action that
 // had the gear button by default takes their place (D-pad right / left), so no game action is lost under gear stepping.
 // A gear button no action has, or none, leaves the game's action where it is.
 inline Layout GearOnly(const Gear& g) {
@@ -174,6 +180,26 @@ inline void FollowInStored(Layout& stored, const Gear& g, const Layout& shown, i
     if (shownAction < 0 || shownAction >= kActions) return;
     Gear tmp = g;
     Assign(stored, tmp, ActionOn(stored, shown.button[shownAction]), b);
+}
+
+// Gear stepping switched on (the Controller tab's row): it takes the two potions' buttons, so every other action keeps
+// its own: D-pad right / left, or wherever the player's layout has them with remapping on (a potion on a trigger goes
+// back to the D-pad first: gear stepping can't use one). With remapping off the stored layout gets the potions on the
+// D-pad, so turning remapping on later finds them, not another action, under the gear buttons.
+inline Gear TurnGearOn(Layout& stored, bool on) {
+    for (auto [a, b] : {std::pair<int, int>{GearRight, pr::DRight}, {GearLeft, pr::DLeft}})
+        if (!on || !GearCan(stored.button[a])) Assign(stored, a, b);
+    return {stored.button[GearRight], stored.button[GearLeft]};
+}
+// Switched off: the buttons are the game's again. With remapping off a potion that moved with its gear button in the
+// stored layout (FollowInStored) goes back to the D-pad; with remapping on the layout stays as the rows show it.
+inline Gear TurnGearOff(Layout& stored, const Gear& g, bool on) {
+    if (!on) {
+        const bool right = stored.button[GearRight] == g.next, left = stored.button[GearLeft] == g.prev;
+        if (right) Assign(stored, GearRight, pr::DRight);
+        if (left) Assign(stored, GearLeft, pr::DLeft);
+    }
+    return kNoGear;
 }
 
 // The button whose name an ini value is (pr::kNames, case-insensitive), -1 if none.

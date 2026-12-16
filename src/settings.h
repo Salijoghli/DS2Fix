@@ -62,6 +62,10 @@ struct Setting {
     int padAction = -1;
     // Optional, Choice only: the text the menus show for a choice (Format), instead of its ini text.
     const char* (*choiceText)(const wchar_t* choice) = nullptr;
+    // Optional, Bool only: a switch over other ini keys (the Controller tab's gear buttons: [Gear] ControllerNext /
+    // ControllerPrev). Read asks `get`, Write calls `put`; the setting has no ini key of its own (`key` only identifies it).
+    bool (*get)() = nullptr;
+    void (*put)(bool on) = nullptr;
     // Optional: a tooltip built at run time (the Game version notice), shown whole instead of `tip` / the help's first
     // sentence when it returns text.
     std::string (*tipText)() = nullptr;
