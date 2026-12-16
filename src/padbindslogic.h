@@ -106,6 +106,13 @@ struct Gear {
 constexpr Gear kNoGear{};                           // no gear stepping (the default): the layout alone
 constexpr Gear kDPadGear{pr::DRight, pr::DLeft};  // switched on: the D-pad, over the two potions
 
+// The Controller tab's "DS2Fix gear buttons": Buttons = next / prev gear on buttons of their own (over the potions), Hold
+// = the Wrath button held + a potion button (gearcombologic.h): nothing is moved or hidden, the rows name both uses.
+// Buttons named in the ini win over Hold. kGearModeNames: the choice's ini-style names (dev set=, the log).
+enum class GearMode : int { Off, Buttons, Hold };
+constexpr const char* kGearModeNames[3] = {"Off", "Buttons", "Hold"};
+constexpr GearMode ModeOf(const Gear& g, bool hold) { return g.On() ? GearMode::Buttons : hold ? GearMode::Hold : GearMode::Off; }
+
 // Gear stepping can sit on button b: an assignable button with an XInput bit (not a trigger, Start or Back).
 constexpr bool GearCan(int b) { return Assignable(b) && pr::kBits[b] != 0; }
 
@@ -200,6 +207,28 @@ inline Gear TurnGearOff(Layout& stored, const Gear& g, bool on) {
         if (left) Assign(stored, GearLeft, pr::DLeft);
     }
     return kNoGear;
+}
+
+// Hold mode: what the three actions' rows say (a potion button alone = the potion, with Wrath held = gear), nullptr for
+// the others. At most modpagelogic.h kPadActionChars letters.
+constexpr const char* HoldRowText(int a) {
+    return a == GearLeft ? "Health, prev gear" : a == GearRight ? "Wrath, next gear" : a == Wrath ? "Wrath, gear hold" : nullptr;
+}
+// The choice's texts: the default buttons by name, else in words (at most 11 letters: the row's width).
+inline const char* ModeText(GearMode m, const Layout& l, const Gear& g) {
+    const bool potions = l.button[GearRight] == pr::DRight && l.button[GearLeft] == pr::DLeft;
+    if (m == GearMode::Buttons) return !g.On() || g == kDPadGear ? "D-pad" : "Own buttons";
+    if (m == GearMode::Hold) return potions && l.button[Wrath] == pr::LB ? "LB + D-pad" : "With Wrath";
+    return "Off";
+}
+// The tooltips of the three rows in hold mode (at most settings::kTipChars).
+inline std::string HoldTip(const Layout& l, int a) {
+    const std::string w = pr::kLabels[l.button[Wrath]];
+    if (a == GearLeft) return std::string(pr::kLabels[l.button[a]]) + ": health potion. With " + w + " held: previous gear.";
+    if (a == GearRight) return std::string(pr::kLabels[l.button[a]]) + ": wrath potion. With " + w + " held: next gear.";
+    if (a == Wrath) return "Abilities as in the game. Held with " + std::string(pr::kLabels[l.button[GearLeft]]) + " / " +
+                           pr::kLabels[l.button[GearRight]] + ": previous / next gear.";
+    return {};
 }
 
 // The button whose name an ini value is (pr::kNames, case-insensitive), -1 if none.

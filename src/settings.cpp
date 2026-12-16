@@ -175,9 +175,14 @@ std::vector<Setting> Build() {
         Setting prev{"Controls/Gear", L"Gear", L"ControllerPrev", "Controller: previous gear",
                      "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"None",
                      pad, false, fixes::gearscroll::Reload};
-        next.page = prev.page = false;
+        Setting hold{"Controls/Gear", L"Gear", L"ControllerHold", "Controller: gear with Wrath held",
+                     "While the Wrath button (LB) is held, the potion buttons (D-pad left / right) pick the previous / next "
+                     "gear; alone they stay the potions. Used while next / previous gear are None.",
+                     K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload};
+        next.page = prev.page = hold.page = false;
         add(next);
         add(prev);
+        add(hold);
 
     }
 
@@ -842,13 +847,29 @@ std::vector<Setting> Build() {
         }
         {
             Setting x{"Controller", L"Gear", L"ControllerButtons", "DS2Fix gear buttons",
-                      "Two controller buttons step through your gear: D-pad right / left when you turn this on, instead of "
-                      "the game's potions. Change them in the rows DS2Fix: next gear / prev gear below. Off = D-pad right / "
-                      "left use the potions, as in the game.",
-                      K::Bool};
-            x.tip = "D-pad right / left step through gear instead of using potions. Change them below.";
-            x.get = fixes::padbinds::GearOn;
-            x.put = fixes::padbinds::SetGear;
+                      "Step through your gear with the controller. LB + D-pad = hold LB (the Wrath button) and press D-pad "
+                      "left / right for the previous / next gear; D-pad left / right alone stay the potions. D-pad = D-pad "
+                      "left / right step through gear instead of using potions; change them in the rows DS2Fix: next gear / "
+                      "prev gear below. Off = the potions only, as in the game.",
+                      K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Hold", L"Buttons"}};
+            // In order of what it costs: nothing, nothing (the held button), the potions' buttons.
+            static constexpr pb::GearMode kOrder[3] = {pb::GearMode::Off, pb::GearMode::Hold, pb::GearMode::Buttons};
+            x.shortLabel = "Gear buttons";
+            x.tipText = [] {
+                const auto m = fixes::padbinds::GearModeNow();
+                return std::string(m == pb::GearMode::Hold ? "Wrath button held + a potion button: switch gear. The potion buttons alone: potions."
+                                   : m == pb::GearMode::Buttons ? "Two buttons step through gear; the potions are only in the radial menu. Change them below."
+                                                                : "Off: D-pad left / right are the potions. LB + D-pad adds gear, D-pad replaces them.");
+            };
+            x.choiceText = [](const wchar_t* c) {
+                const int i = _wcsicmp(c, L"Hold") == 0 ? 1 : _wcsicmp(c, L"Buttons") == 0 ? 2 : 0;
+                return pb::ModeText(kOrder[i], fixes::padbinds::Current(), fixes::padbinds::GearButtons());
+            };
+            x.get = [] {
+                const auto m = fixes::padbinds::GearModeNow();
+                return m == pb::GearMode::Hold ? 1 : m == pb::GearMode::Buttons ? 2 : 0;
+            };
+            x.put = [](int i) { fixes::padbinds::SetGear(kOrder[std::clamp(i, 0, 2)]); };
             add(x);
         }
         constexpr const char* kOff = "Turn on Controller remapping first";
@@ -877,6 +898,13 @@ std::vector<Setting> Build() {
                       K::Choice, 0, 0, 0, nullptr, pr::kNames[i.def], buttons, false, reload};
             x.tip = "Choose, then press a controller button (Back cancels).";
             x.padAction = a;
+            static constexpr auto holdTip = [](int action) {
+                return fixes::padbinds::GearModeNow() == pb::GearMode::Hold ? pb::HoldTip(fixes::padbinds::Current(), action)
+                                                                            : std::string();
+            };
+            if (a == pb::GearLeft) x.tipText = [] { return holdTip(pb::GearLeft); };
+            if (a == pb::GearRight) x.tipText = [] { return holdTip(pb::GearRight); };
+            if (a == pb::Wrath) x.tipText = [] { return holdTip(pb::Wrath); };
             x.enabled = kEnabled[a];
             x.disabledHint = kOff;
             add(x);
@@ -1277,7 +1305,7 @@ Value Default(const Setting& s) {
 Value Read(const Setting& s) {
     Value v;
     switch (s.kind) {
-        case Kind::Bool: v.f = (s.get ? s.get() : config::GetBool(s.section, s.key, s.def != 0)) ? 1.f : 0.f; break;
+        case Kind::Bool: v.f = config::GetBool(s.section, s.key, s.def != 0) ? 1.f : 0.f; break;
         case Kind::Float: v.f = config::GetFloat(s.section, s.key, s.def); break;
         case Kind::Int: v.f = static_cast<float>(config::GetInt(s.section, s.key, static_cast<int>(s.def))); break;
         case Kind::Key: {
@@ -1286,6 +1314,10 @@ Value Read(const Setting& s) {
             break;
         }
         case Kind::Choice:
+            if (s.get) {
+                v.text = s.choices[s.get()];
+                break;
+            }
             if (IsPreset(s)) {  // always the preset the values match (Custom if none), whatever the ini line says
                 v.text = presets::kNames[CurrentPreset()];
                 break;
@@ -1311,14 +1343,14 @@ Value Read(const Setting& s) {
 
 bool Write(const Setting& s, const Value& v) {
     switch (s.kind) {
-        case Kind::Bool:
-            if (s.put) s.put(v.f != 0);
-            else config::SetBool(s.section, s.key, v.f != 0);
-            break;
+        case Kind::Bool: config::SetBool(s.section, s.key, v.f != 0); break;
         case Kind::Float: config::SetFloat(s.section, s.key, v.f); break;
         case Kind::Int: config::SetInt(s.section, s.key, static_cast<int>(std::lround(v.f))); break;
         case Kind::Key:
-        case Kind::Choice: config::SetString(s.section, s.key, v.text); break;
+        case Kind::Choice:
+            if (s.put) s.put(std::max(0, ChoiceIndex(s, v.text)));
+            else config::SetString(s.section, s.key, v.text);
+            break;
         case Kind::Action: break;
     }
     if (int part = HudPart(s); part >= 0)  // the part's own key now holds it: its older keys go

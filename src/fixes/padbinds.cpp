@@ -11,12 +11,15 @@
 //
 // Start and Back are never given to an action (the pause menu, the map). DS2Fix's gear stepping (gearscroll,
 // [Gear] ControllerNext / ControllerPrev; off by default, switched on and off by the tab's "DS2Fix gear buttons" row:
-// SetGear, on D-pad right / left, the game's potions) takes its buttons before the game sees them in
+// SetGear, "D-pad": on D-pad right / left, the game's potions) takes its buttons before the game sees them in
 // gameplay: the action that sits on one (the potions at first) is shown as DS2Fix's gear stepping on the
 // screen ("DS2Fix: next gear"), and choosing that row moves the gear stepping and its hidden action together
 // (padbindslogic.h Assign: the action on the new button gets the old one). Those two rows can be changed with
 // remapping off too (gear stepping is DS2Fix's own): then the game's map gets the game's buttons with only the gear
 // moves (padbindslogic.h GearOnly), so the action that had the new gear button moves to D-pad right / left.
+//
+// The third choice of that row ([Gear] ControllerHold) keeps the potions on their buttons: while the Wrath button (LB)
+// is held they step gear (gearscroll OnPadCombo, gearcombologic.h), by action, so it follows the layout too.
 //
 // Old keys: before this [Controller] had one key per button (A, B, ..., DPadRight) naming what the game gets for it (a
 // raw remap that never left "being designed"). At load, when none of the action keys is in DS2Fix.ini and the old keys
@@ -235,15 +238,23 @@ bool Assign(int action, int button) {
 void Reset() {
     Store(pb::Layout());
     for (auto& i : pb::kInfo) config::RemoveKey(kSection, i.key);
+    config::SetBool(kGearSection, L"ControllerHold", false);
     WriteGear(pb::Gear());
     logger::Info("PadBinds: controller buttons and gear stepping (off) reset to the defaults");
 }
 
-bool GearOn() { return GearNow().On(); }
+pb::GearMode GearModeNow() { return pb::ModeOf(GearNow(), gearscroll::PadHold()); }
 
-void SetGear(bool want) {
+void SetGear(pb::GearMode mode) {
     const pb::Gear g = GearNow();
-    if (want == g.On()) return;
+    if (mode == GearModeNow()) return;
+    const bool want = mode == pb::GearMode::Buttons;
+    config::SetBool(kGearSection, L"ControllerHold", mode == pb::GearMode::Hold);
+    if (want == g.On()) {  // off <-> hold: no button moves
+        gearscroll::Reload();
+        logger::Info("PadBinds: gear buttons {}", pb::kGearModeNames[static_cast<int>(mode)]);
+        return;
+    }
     pb::Layout stored = Load();
     const pb::Layout before = stored;
     const pb::Gear ng = want ? pb::TurnGearOn(stored, On()) : pb::TurnGearOff(stored, g, On());
@@ -252,19 +263,23 @@ void SetGear(bool want) {
         Write(stored);
     }
     WriteGear(ng);
-    logger::Info("PadBinds: gear buttons {}: next {}, previous {}; layout: {}", want ? "on" : "off",
+    logger::Info("PadBinds: gear buttons {}: next {}, previous {}; layout: {}", pb::kGearModeNames[static_cast<int>(mode)],
                  ng.next >= 0 ? pr::kLabels[ng.next] : "none", ng.prev >= 0 ? pr::kLabels[ng.prev] : "none",
                  Describe(Current()));
 }
 
-bool PotionDown() {
+namespace {
+bool StateByte(int offset) {  // a "down" byte of the player's controller state (+0xA00)
     __try {
         void* p = g_getPlayer ? g_getPlayer(nullptr) : nullptr;
-        return p && *(static_cast<uint8_t*>(p) + 0xAA7) != 0;
+        return p && *(static_cast<uint8_t*>(p) + 0xA00 + offset) != 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
+}  // namespace
+bool PotionDown(bool health) { return StateByte(health ? 0xA3 : 0xA7); }
+bool WrathDown() { return StateByte(0x9B); }
 
 bool Changeable(int action) {
     const pb::Gear g = GearNow();
@@ -273,7 +288,8 @@ bool Changeable(int action) {
 
 int GearStep(int action) { return pb::StepOf(Current(), GearNow(), action); }
 
-int GearButton() { return pb::ButtonNow(Current(), pb::UseGear, g_applied.load(std::memory_order_relaxed)); }
+int ButtonOf(int action) { return pb::ButtonNow(Current(), action, g_applied.load(std::memory_order_relaxed)); }
+int GearButton() { return ButtonOf(pb::UseGear); }
 
 int SlotNow(int action) {
     void* map = PadMap();

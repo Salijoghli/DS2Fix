@@ -14,6 +14,9 @@ void SetSplitStill(bool on);
 // The controller buttons DS2Fix's gear stepping takes in gameplay ([Gear] ControllerNext / ControllerPrev, XInput
 // button bits; 0 = none). Any thread.
 unsigned short PadStepButtons();
+// [Gear] ControllerHold in use: the Wrath button held + a potion button steps gear (gearcombologic.h); never while
+// PadStepButtons names a button. Any thread.
+bool PadHold();
 unsigned short PadNextButton();  // the next-gear one of them
 unsigned short PadPrevButton();  // the previous-gear one
 // Controller gear button with Soul Splitter selected: the pad's gear button (the one Use gear is on, fixes::padbinds:

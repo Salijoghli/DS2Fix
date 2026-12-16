@@ -2238,14 +2238,45 @@ action. A gear button no action has (Back) gets no gear row (the switch turns it
 gear keys and is not greyed with remapping off. The switch (issue #4, 2026-12-16): D-pad left / right are the game's
 potions: GEAR_LEFT / GEAR_RIGHT use what ability hotkeys 4 / 6 hold (the HUD's two potion slots; the game's radial menu
 shows D-pad left on the health potion, right on the wrath potion; with the virtual pad D-pad right took a wrath potion,
-3 -> 2, with the gear buttons on None, and nothing with them on; D-pad left with a health potion and health missing
-wasn't tried). Gear stepping sat on them by default and no row could turn it off. Now None is the default and the row
-**DS2Fix gear buttons** (`[Gear] ControllerButtons`, a Bool without an ini key: `Setting::get / put`) calls
-`padbinds::SetGear`: on = `TurnGearOn` (the buttons the potions are on: D-pad right / left, or the player's with
-remapping on; a potion on a trigger goes back to the D-pad first), off = `TurnGearOff` (None; with remapping off a
-potion that had moved with its gear button in the stored layout goes back to the D-pad). Since 14 actions fill the 14
-buttons, each gear button always hides one action: the two potions, wherever the gear rows go. The `[Gear]` keys stay
-page-less settings (`set=` works).
+3 -> 2, with the gear buttons on None, and nothing with them on; D-pad left took a health potion with health missing,
+2026-12-17, gear buttons off and on LB + D-pad). Gear stepping sat on them by default and no row could turn it off. Now
+None is the default and the row **DS2Fix gear buttons** ("Gear buttons"; `[Gear] ControllerButtons`, since 2026-12-17 a
+Choice Off / Hold / Buttons without an ini key: `Setting::get / put`; `GearMode`) calls `padbinds::SetGear`: on =
+`TurnGearOn` (the buttons the potions are on: D-pad right / left, or the player's with remapping on; a potion on a
+trigger goes back to the D-pad first), off = `TurnGearOff` (None; with remapping off a potion that had moved with its
+gear button in the stored layout goes back to the D-pad). Since 14 actions fill the 14 buttons, each gear button always
+hides one action: the two potions, wherever the gear rows go. The `[Gear]` keys stay page-less settings (`set=` works).
+
+**Gear and potions together: LB + D-pad** (2026-12-17, `[Gear] ControllerHold`, `gearcombologic.h`, gearscroll `OnPadCombo`).
+What the game does with these buttons (virtual pad in game, the player's state bytes, health, wrath and potion counts read
+from outside; code where it says so):
+- The Wrath button (LB) is a pure modifier. Tapped or held alone it does nothing: no wrath spent, no menu, no slowdown, and
+  nothing when it is let go. The game's own uses are LB + X / Y / B / A (abilities on hotkeys 0-3), LB + RB (Despair) and
+  LB + RT (Reaper form).
+- The D-pad ignores LB. Code, the pad map's hotkey query `0x140237EB8` (vtable `+0x130`): with WRATH_DISPLAY down and no
+  BLOCK, attack / power attack / context / jump pressed = hotkeys 0-3; then, whatever LB does, GEAR_LEFT / UP / RIGHT pressed
+  = hotkeys 4 / 5 / 6. In game LB + left / right used a health / wrath potion, as without LB. So the pair had no use of
+  its own; it needs only the potion press kept from the game.
+- A held D-pad left / right / up is one press (one potion, one ability). D-pad down (SECONDARY_SWITCH) opens the radial
+  menu, tapped or held, with LB or without; it stays open until B or down again, and the stick + A uses a potion there.
+Other held buttons were not needed: LT locks on, RB evades and RT uses the gear on the press, the stick clicks aim and
+call Dust, Back opens a menu (code and the pad map; not tried one by one).
+
+How it works: a pad state filter reads the buttons Wrath, GEAR_RIGHT and GEAR_LEFT are on now (`padbinds::ButtonOf`, so a
+remapped pad and triggers work). Each potion button's press belongs to one side from its first read to its release: DS2Fix's
+(one gear step, hidden from the game) when Wrath is down in that read or was in the one before, else the game's, at once. So
+letting go of LB first, or both changing within one read, never gives a potion; a D-pad press that came a read or more
+before LB is a potion, since the D-pad alone must act at once. New presses are taken only in gameplay (gearscroll's
+`InGameplay`); a taken one stays hidden if a menu opens meanwhile. On Despair a taken press steps nothing. Buttons named in
+`ControllerNext / ControllerPrev` win over `ControllerHold` (`ModeOf`), so an existing DS2Fix.ini keeps its behaviour.
+Not changed (code only): with Soul Splitter selected RT is DS2Fix's split also while LB is held, so LB + RT doesn't reach
+Reaper form then.
+
+Game test 2026-12-17 (virtual pad, god mode off, health and wrath lowered by writing them): health potion, next gear, wrath
+potion, previous gear, health potion: each used one potion or stepped one gear, never both; LB let go first, both at once, 25
+random combination presses: 25 steps, no potion; remapped (Wrath LT, health potion RT, Lock on LB); Soul Splitter selected,
+split, rejoined; the same five steps in fights with constructs and Samael; LB + Y still casts. LB + Y cast nothing in the
+Samael fight, with the gear buttons off as well.
 
 **Ini.** `[Controller] Jump = A`, `Attack = X`, ... (one key per action, `pr::kNames` values, registered as page-less
 Choice settings so `set=` works). Missing / unknown values keep the default; a layout with two actions on one button

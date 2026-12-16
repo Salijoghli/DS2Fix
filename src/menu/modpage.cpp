@@ -259,6 +259,8 @@ std::string RowText(const Row& r, bool capturing = false) {
     if (s.padAction >= 0 && !capturing) {  // a row on a gear stepping button says so (its icon: the button)
         int step = fixes::padbinds::GearStep(s.padAction);
         if (step) return modpagelogic::kGearStepText[step > 0 ? 1 : 0];
+        const char* both = ::padbinds::HoldRowText(s.padAction);  // gear with the Wrath button held: both uses
+        if (both && fixes::padbinds::GearModeNow() == ::padbinds::GearMode::Hold) return both;
     }
     return settings::PageText(s, settings::Read(s), capturing);
 }
@@ -1680,6 +1682,9 @@ void RefreshPadRows() {
             if (r.setting >= 0 && SettingOf(r).padAction >= 0) {
                 UpdatePadIcons(r);
                 if (!(g_capturePad && &r == &g_tabs[g_captureTab].rows[g_captureRow])) SetText(r, RowText(r));
+            } else if (r.setting >= 0 && SettingOf(r).get) {  // the gear buttons' choice: it names the buttons
+                SetText(r, RowText(r));
+                SetNum(r.path + ".sliderValue", SliderIndex(SettingOf(r), settings::Read(SettingOf(r))));
             }
     RefreshDisabled();
 }
@@ -1798,7 +1803,7 @@ void OnChange(const char* name, const gfx::Value* value) {
         case Kind::Bool:
             v.f = ((value->type & 0x8F) == 2 ? value->b : value->Num(d) && d != 0) ? 1.f : 0.f;
             Commit(s, v);
-            RefreshPadRows();  // Controller remapping, the gear buttons: the action rows' names and icons
+            RefreshPadRows();  // Controller remapping: the action rows' names and icons
             Sound("UI_options_value_confirm");
             break;
         case Kind::Float:
@@ -1827,6 +1832,10 @@ void OnChange(const char* name, const gfx::Value* value) {
             if (settings::Format(s, v) != settings::Format(s, old) || v.text != old.text) Commit(s, v);
             DrawSwatch(r);
             UpdatePadIcons(r);
+            if (s.get) {  // the gear buttons: the action rows' names and icons, and the tooltip (it says what the
+                RefreshPadRows();  // choice does: TipTick shows it again)
+                HideTip();
+            }
             break;
         }
         case Kind::Key:
@@ -1835,10 +1844,7 @@ void OnChange(const char* name, const gfx::Value* value) {
         case Kind::Action:
             logger::Info("Mod Settings: '{}' chosen", s.label);
             if (s.apply) s.apply();
-            RefreshPadRows();  // Reset controller buttons: the action rows' icons
-            for (auto& t : g_tabs)  // and the gear buttons' switch, which it turns off
-                for (auto& o : t.rows)
-                    if (o.setting >= 0 && SettingOf(o).get) SetBool(o.path + ".toggled", settings::Read(SettingOf(o)).f != 0);
+            RefreshPadRows();  // Reset controller buttons: the action rows' icons, the gear buttons' choice (off)
             if (s.pageStatus)
                 if (const char* st = s.pageStatus(); st && *st && std::strlen(st) <= settings::kPageCheckChars)
                     SetText(r, st);
