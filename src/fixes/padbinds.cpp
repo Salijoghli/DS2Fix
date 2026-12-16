@@ -10,7 +10,7 @@
 // DS2Fix's own pad readers that stand for a game action follow it through GearButton (the Soul Splitter gear button).
 //
 // Start and Back are never given to an action (the pause menu, the map). DS2Fix's gear stepping (gearscroll,
-// [Gear] ControllerNext / ControllerPrev; off by default, switched on and off by the tab's "DS2Fix gear buttons" row:
+// [Gear] ControllerNext / ControllerPrev; none by default, chosen with the tab's "Gear buttons" row:
 // SetGear, "D-pad": on D-pad right / left, the game's potions) takes its buttons before the game sees them in
 // gameplay: the action that sits on one (the potions at first) is shown as DS2Fix's gear stepping on the
 // screen ("DS2Fix: next gear"), and choosing that row moves the gear stepping and its hidden action together
@@ -18,7 +18,7 @@
 // remapping off too (gear stepping is DS2Fix's own): then the game's map gets the game's buttons with only the gear
 // moves (padbindslogic.h GearOnly), so the action that had the new gear button moves to D-pad right / left.
 //
-// The third choice of that row ([Gear] ControllerHold) keeps the potions on their buttons: while the Wrath button (LB)
+// The default choice of that row ([Gear] ControllerHold) keeps the potions on their buttons: while the Wrath button (LB)
 // is held they step gear (gearscroll OnPadCombo, gearcombologic.h), by action, so it follows the layout too.
 //
 // Old keys: before this [Controller] had one key per button (A, B, ..., DPadRight) naming what the game gets for it (a
@@ -238,9 +238,9 @@ bool Assign(int action, int button) {
 void Reset() {
     Store(pb::Layout());
     for (auto& i : pb::kInfo) config::RemoveKey(kSection, i.key);
-    config::SetBool(kGearSection, L"ControllerHold", false);
+    config::SetBool(kGearSection, L"ControllerHold", true);
     WriteGear(pb::Gear());
-    logger::Info("PadBinds: controller buttons and gear stepping (off) reset to the defaults");
+    logger::Info("PadBinds: controller buttons and gear stepping (Wrath held) reset to the defaults");
 }
 
 pb::GearMode GearModeNow() { return pb::ModeOf(GearNow(), gearscroll::PadHold()); }

@@ -1844,7 +1844,7 @@ void OnChange(const char* name, const gfx::Value* value) {
         case Kind::Action:
             logger::Info("Mod Settings: '{}' chosen", s.label);
             if (s.apply) s.apply();
-            RefreshPadRows();  // Reset controller buttons: the action rows' icons, the gear buttons' choice (off)
+            RefreshPadRows();  // Reset controller buttons: the action rows' icons, the gear buttons' choice (LB + D-pad)
             if (s.pageStatus)
                 if (const char* st = s.pageStatus(); st && *st && std::strlen(st) <= settings::kPageCheckChars)
                     SetText(r, st);

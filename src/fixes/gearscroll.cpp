@@ -231,7 +231,7 @@ using GetPlayer_t = void*(__fastcall*)(void*);
 GetPlayer_t g_getPlayer = nullptr;  // the world's player: the owner's lifetime (gearownerlogic.h)
 gearowner::Watch g_ownerWatch;      // game thread
 std::atomic<WORD> g_padNext{0}, g_padPrev{0};  // 0 = none (the default: the D-pad is the potions')
-std::atomic<bool> g_padHold{false};  // [Gear] ControllerHold: Wrath (LB) held + a potion button steps gear
+std::atomic<bool> g_padHold{true};  // [Gear] ControllerHold (on by default): Wrath (LB) held + a potion button steps gear
 gearcombo::State g_padCombo;         // XInput thread
 std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
 WORD g_padLast = 0;              // XInput thread
@@ -1624,7 +1624,7 @@ int ActiveRadialSlot() {
 void Reload() {
     g_padNext = ReadPadButton(L"ControllerNext", L"None");
     g_padPrev = ReadPadButton(L"ControllerPrev", L"None");
-    g_padHold = config::GetBool(kSection, L"ControllerHold", false);
+    g_padHold = config::GetBool(kSection, L"ControllerHold", true);
 }
 
 void Install() {

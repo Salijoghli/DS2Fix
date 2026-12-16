@@ -231,7 +231,7 @@ TEST_CASE("Controller tab: master switch, reset, stick swap; one ini key per act
     CHECK(remap.enabled());  // remapping is available, the switch can be turned on
     CHECK(Find(L"Controller", L"ResetButtons").kind == settings::Kind::Action);
     CHECK(Find(L"Controller", L"SwapSticks").kind == settings::Kind::Bool);
-    // DS2Fix's gear buttons: off by default, chosen here with remapping off too ([Gear] ControllerNext / ControllerPrev,
+    // DS2Fix's gear buttons: LB + D-pad by default, chosen here with remapping off too ([Gear] ControllerNext / ControllerPrev,
     // ControllerHold).
     auto& gear = Find(L"Gear", L"ControllerButtons");
     CHECK(gear.page);
@@ -245,7 +245,7 @@ TEST_CASE("Controller tab: master switch, reset, stick swap; one ini key per act
     CHECK(settings::PageText(gear, {0, L"Off"}) == "Gear buttons: Off");
     CHECK(settings::PageText(gear, {0, L"Hold"}) == "Gear buttons: LB + D-pad");
     CHECK(settings::PageText(gear, {0, L"Buttons"}) == "Gear buttons: D-pad");
-    CHECK(settings::Default(Find(L"Gear", L"ControllerHold")).f == 0);
+    CHECK(settings::Default(Find(L"Gear", L"ControllerHold")).f == 1);
     CHECK_FALSE(Find(L"Gear", L"ControllerHold").page);
     for (auto* k : {L"ControllerNext", L"ControllerPrev"}) CHECK(settings::Default(Find(L"Gear", k)).text == L"None");
     for (int a = 0; a < padbinds::kActions; ++a) {

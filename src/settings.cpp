@@ -178,7 +178,7 @@ std::vector<Setting> Build() {
         Setting hold{"Controls/Gear", L"Gear", L"ControllerHold", "Controller: gear with Wrath held",
                      "While the Wrath button (LB) is held, the potion buttons (D-pad left / right) pick the previous / next "
                      "gear; alone they stay the potions. Used while next / previous gear are None.",
-                     K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload};
+                     K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload};
         next.page = prev.page = hold.page = false;
         add(next);
         add(prev);
@@ -851,7 +851,7 @@ std::vector<Setting> Build() {
                       "left / right for the previous / next gear; D-pad left / right alone stay the potions. D-pad = D-pad "
                       "left / right step through gear instead of using potions; change them in the rows DS2Fix: next gear / "
                       "prev gear below. Off = the potions only, as in the game.",
-                      K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Hold", L"Buttons"}};
+                      K::Choice, 0, 0, 0, nullptr, L"Hold", {L"Off", L"Hold", L"Buttons"}};
             // In order of what it costs: nothing, nothing (the held button), the potions' buttons.
             static constexpr pb::GearMode kOrder[3] = {pb::GearMode::Off, pb::GearMode::Hold, pb::GearMode::Buttons};
             x.shortLabel = "Gear buttons";
@@ -911,10 +911,10 @@ std::vector<Setting> Build() {
         }
         {
             Setting x{"Controller/D-pad and sticks", L"Controller", L"ResetButtons", "Reset controller buttons",
-                      "Puts every action back on the game's own controller button, and turns DS2Fix's gear buttons "
-                      "off.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::padbinds::Reset};
+                      "Puts every action back on the game's own controller button, and DS2Fix's gear buttons back on "
+                      "LB + D-pad.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::padbinds::Reset};
             x.shortLabel = "Reset buttons";
-            x.tip = "Every action back on the game's button, DS2Fix's gear buttons off.";
+            x.tip = "Every action back on the game's button, gear on LB + D-pad.";
             x.pageStatus = [] { return "Buttons reset"; };
             add(x);
         }
