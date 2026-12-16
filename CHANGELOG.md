@@ -12,7 +12,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
-## v0.7.6 (2026-12-17)
+## v0.7.6
 
 ### Fixes
 - **The game starts again on graphics cards Vulkan doesn't work with** (#2): since v0.7.4 the game crashed right at the
@@ -31,7 +31,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   stuck out of the panel's right edge on 21:9 screens and stood beside the menu on 32:9 (a bug of the game). It now sits
   on the panel at any screen shape.
 
-## v0.7.5 (2026-12-15)
+## v0.7.5
 
 ### New
 - **Even faster loading screens**: fast travel, area changes and Restart from checkpoint take about a quarter less
@@ -76,7 +76,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   picker a name made too long by **Show item rarity** / **Mark too-high levels** is now shown a little smaller (down
   to 60 %) instead of being cut, as in the inventory: in the list rows and in the highlighted item's name.
 
-## v0.7.4 (2026-12-13)
+## v0.7.4
 
 ### New
 - **Vulkan is the default renderer**: with the frame rate fix below it runs faster than DirectX 9 everywhere I measured, with
@@ -91,7 +91,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Soul Splitter keeps the camera**: a split no longer pulls the camera in closer (it kept jumping from ~160 to 120),
   and a rejoin no longer swings the view behind Death and through him: the camera keeps its distance and view.
 
-## v0.7.3 (2026-12-13)
+## v0.7.3
 
 ### New
 - **Lock-on toggle (pad), aim assist, auto-run key and camera turn keys** (all off by default; Mod Settings > Controls >
@@ -181,7 +181,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   game's LB / RB / LT / RT after a keyboard key was pressed. The letters (and the category bar's left box) now
   follow the prompts the game itself shows; the name editor's button bar does the same.
 
-## v0.7.2 (2026-12-11)
+## v0.7.2
 
 ### New
 - **Shop key icons**: with keyboard prompts, the empty key boxes beside the Buy / Sell tabs and the item category bar
@@ -250,7 +250,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   menu narration, mono audio, flash reduction, the Controls tab's accessibility rows) now say **Coming in a later
   update**.
 
-## v0.7.1 (2026-12-10)
+## v0.7.1
 
 ### New
 - **Shop tabs on the keyboard**: in the merchant screens (merchants, Vulgrim, trainers) **Q / E** switch between Buy
@@ -340,7 +340,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   work went from 40 to about 25 ms in a test, and the split no longer shows as a long frame. Rejoins were already
   instant.
 
-## v0.7.0 (2026-12-08)
+## v0.7.0
 
 ### New
 - **Accessibility tab** in Mod Settings (between General and Cheats, with its own icon).
@@ -427,7 +427,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Problem reports** no longer count the Soul Splitter split's short hitch (the game creating Death's second body)
   as DS2Fix's time.
 
-## v0.6.1 (2026-12-06)
+## v0.6.1
 
 ### New
 - **No black bars** (optional, both off): Controls → Camera → **No black bars when locked on** (`[Camera]
@@ -536,7 +536,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **The Foundry**: Karn is asked again when the third (corrupted) heartstone lies in its room for 30 s without him
   picking it up.
 
-## v0.6.0 (2026-12-02)
+## v0.6.0
 
 ### New features
 - **Photo mode**: a Photo mode row in the pause menu freezes the game, hides the HUD and gives a free camera (mouse /
@@ -610,7 +610,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Problem reports** say where Death is, and **Export problem report** no longer freezes the game.
 - **Diagnostics**: long frames and load times in `DS2Fix.log` say where the time went.
 
-## v0.5.0 (2026-11-30)
+## v0.5.0
 
 ### New features
 
