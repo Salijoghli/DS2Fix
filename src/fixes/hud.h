@@ -30,6 +30,16 @@ struct MovieSeen {
     int l = 0, t = 0, w = 0, h = 0;
 };
 std::vector<MovieSeen> RecentMovies(int frames);
+// For the statsbartest probe: the character menu's copy of the health movie (menuhealthlogic.h) as last drawn: the
+// viewport the game gave it and the one used. False if none was drawn since the start. Game thread.
+struct MenuHealthSeen {
+    void* movie = nullptr;
+    uint64_t frame = 0;
+    int gameL = 0, gameT = 0, gameW = 0, gameH = 0;
+    int l = 0, t = 0, w = 0, h = 0;
+    int bufferW = 0, bufferH = 0;
+};
+bool MenuHealth(MenuHealthSeen& out);
 // fn(hud, movie) runs on the game thread at the end of every HUD update, with the HUD control and the main HUD
 // movie (hudcanvas, a GFx::MovieImpl; nullptr if not found). Both are alive for the duration of the call. Up to 8.
 void AddUpdateListener(void (*fn)(void* hud, void* movie), std::source_location at = std::source_location::current());

@@ -1449,6 +1449,22 @@ same pass and follows. The probe switches it off for comparison. an in-game chec
 each marker's place on screen through a mid hook in the base MapTileIcon HUD draw (`kMinimapIconPos`, installed only for
 the probe).
 
+### The health block on the Character Stats panel (wide screens, issue #3)
+
+The character menu's Character and Inventory pages draw a second copy of the HudHealth movie (medallion, XP / health /
+wrath bars) over the Character Stats panel. The panel is part of the menu's own movie, shown whole and centred; the copy
+is a control with its own viewport, which the game takes as fractions of the window: 1669,388 960x409 at 2560x1440,
+1669,291 960x307 at 2560x1080, 1669,194 960x204 at 2560x720, 1251,324 720x341 at 1920x1200 (= 834.5, 194, 480 x 204.8 of
+a 1280 x 720 screen, each axis scaled on its own). So it leaves the panel on every screen that isn't 16:9: ~220 px to
+the right at 2560x1080 (~300 at 3440x1440), beside the whole menu at 32:9, ~10 px too high at 16:10. The game's own bug:
+these are the viewports as the game hands them over, before DS2Fix changes anything (the HUD layout only moves the HUD's
+copy). `fixes/hud.cpp` `MenuHealthViewport` (in the SetViewport hook) gives a HudHealth movie that isn't the HUD's the
+same stage rectangle mapped as the menu is shown (`src/menuhealthlogic.h`, unit tests in `tests/test_menuhealth.cpp`);
+16:9 keeps the game's numbers. Always on. The shops draw no such block (the Buy / Sell pages of Vulgrim's shop: only the
+merchant and navigation bar movies), nor do the other character menu pages. The HUD layout presets and corners don't
+change it. `res=` at launch doesn't hold a 21:9 size under borderless (the back buffer stays the monitor's), so 21:9 is
+tested by the live change.
+
 Minimap door icons (#21, not fixed): the door icon is the script class `ui_core/maptileicon_door` (members Door,
 Locked, LockedTexture / UnlockedTexture, PlayerHasKey; handlers onDoorLocked / onDoorUnlocked, onKeyForDoorAdded,
 onTileRevealed, refreshKeyIcon). The door's own script (base door, `updateMapTile`) calls
