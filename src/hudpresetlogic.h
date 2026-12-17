@@ -383,6 +383,14 @@ inline double HealthDrift(double originL, double w, double h) {
     const double room = (w - h * 16 / 9) / 2;
     return room < 1 ? 0.0 : std::max(0.0, room - originL + kHealthLeft * h / 720);
 }
+// The same for the gear icon: on a wide screen the game gives its movie a wider box (4:3 at 21:9; the icon, a square stage,
+// is drawn in its middle) further right, while the ammo pips, the overheat meter and the Soul Splitter prompt stay where
+// they are at 16:9. How far (hudcanvas stage units) the icon's square is right of its 16:9 place, from the game's box.
+inline constexpr double kGearLeft = 941.5;
+inline double GearDrift(double boxL, double boxW, double boxH, double w, double h) {
+    if ((w - h * 16 / 9) / 2 < 1) return 0;
+    return std::max(0.0, boxL + std::max(0.0, boxW - boxH) / 2 - kGearLeft);
+}
 inline Rect BesideHealth(const Rect& f, double drift) { return {f.l - drift, f.t, f.r - drift, f.b}; }
 inline Part BesideHealth(Part f, const Part& lead) {
     f.def = BesideHealth(f.def, lead.drift);
