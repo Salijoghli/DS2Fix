@@ -367,7 +367,9 @@ void* App() {
 // The game's square pictures (smallfixlogic.h PictureSize) sized for the new screen height: the device reset that follows
 // makes every render target again from the size its texture object holds (+0x58 / +0x5A, kind +0x50 = 4; 0x1407792E4).
 // App +0x210: the inventory's picture (a target: its textures at +0x10 and +0x18); +0x218 / +0x220: the portal views
-// (size +0x1D0 / +0x1D2, target +0x1C8). Only where all of it still has one known size. Returns how many textures.
+// (size +0x1D0 / +0x1D2, target +0x1C8, the viewport they are drawn with +0x1B8 / +0x1BC, set from the size once by the
+// view's init 0x1409B598C: left at 1024 in a picture of 512, a portal showed the top left quarter of its view).
+// Only where all of it still has one known size. Returns how many textures.
 int ResizePictures(void* app, int size, int& old) {
     __try {
         auto* a = static_cast<uint8_t*>(app);
@@ -385,13 +387,38 @@ int ResizePictures(void* app, int size, int& old) {
                 old = w;
             }
         for (uint8_t* v : views)
-            if (*reinterpret_cast<uint16_t*>(v + 0x1D0) != old || *reinterpret_cast<uint16_t*>(v + 0x1D2) != old) return 0;
+            if (*reinterpret_cast<uint16_t*>(v + 0x1D0) != old || *reinterpret_cast<uint16_t*>(v + 0x1D2) != old ||
+                *reinterpret_cast<int*>(v + 0x1B8) != old || *reinterpret_cast<int*>(v + 0x1BC) != old)
+                return 0;
         if (old == size) return 6;
         for (uint8_t* x : tex) *reinterpret_cast<uint16_t*>(x + 0x58) = *reinterpret_cast<uint16_t*>(x + 0x5A) = static_cast<uint16_t>(size);
-        for (uint8_t* v : views) *reinterpret_cast<uint16_t*>(v + 0x1D0) = *reinterpret_cast<uint16_t*>(v + 0x1D2) = static_cast<uint16_t>(size);
+        for (uint8_t* v : views) {
+            *reinterpret_cast<uint16_t*>(v + 0x1D0) = *reinterpret_cast<uint16_t*>(v + 0x1D2) = static_cast<uint16_t>(size);
+            *reinterpret_cast<int*>(v + 0x1B8) = *reinterpret_cast<int*>(v + 0x1BC) = size;
+        }
         return 6;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
+    }
+}
+
+// The same fields read back: n values into v (12 texture sides, then size and viewport of both views).
+int ReadPictures(void* app, int (&v)[20]) {
+    __try {
+        auto at = [](void* p, size_t o) { return *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(p) + o); };
+        uint8_t* views[2] = {at(app, 0x218), at(app, 0x220)};
+        uint8_t* targets[3] = {at(app, 0x210), at(views[0], 0x1C8), at(views[1], 0x1C8)};
+        int n = 0;
+        for (uint8_t* t : targets)
+            for (size_t o : {size_t{0x10}, size_t{0x18}})
+                for (size_t side : {size_t{0x58}, size_t{0x5A}}) v[n++] = *reinterpret_cast<uint16_t*>(at(t, o) + side);
+        for (uint8_t* w : views) {
+            for (size_t o : {size_t{0x1D0}, size_t{0x1D2}}) v[n++] = *reinterpret_cast<uint16_t*>(w + o);
+            for (size_t o : {size_t{0x1B8}, size_t{0x1BC}}) v[n++] = *reinterpret_cast<int*>(w + o);
+        }
+        return n;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
     }
 }
 
@@ -721,6 +748,16 @@ bool ProbeSetResolution(int w, int h) {
     reinterpret_cast<SetDisplayResolution_t>(g_setResAddr)(nullptr, w, h);  // through the hook, like the movie's call
     g_probeCall = false;
     return true;
+}
+
+bool PicturesFit(int screenH, std::string& text) {
+    void* app = App();
+    int v[20] = {};
+    const int n = app ? ReadPictures(app, v) : 0, want = smallfix::PictureSize(screenH);
+    int wrong = 0;
+    for (int i = 0; i < n; ++i) wrong += v[i] != want;
+    text = std::format("pictures {} (want {}, {} of {} values differ)", n ? v[0] : 0, want, wrong, n);
+    return n == 20 && wrong == 0;
 }
 
 bool LiveTarget(int& w, int& h) {

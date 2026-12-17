@@ -24,6 +24,9 @@ bool StartupInfo(int& gameW, int& gameH, int& wantW, int& wantH, bool& applied);
 // file keeps the size the options object had before the probe's first change). Game thread only; false if the
 // hook is missing or called off the game thread.
 bool ProbeSetResolution(int w, int h);
+// Probe: the sizes the game's own pictures have now (Death in the inventory, the two portal views: every texture, view and
+// drawing area), in `text`; true when all are the size for this screen height (smallfix::PictureSize).
+bool PicturesFit(int screenH, std::string& text);
 struct LiveInfo {
     bool available = false;      // live changes hooked
     int requests = 0;            // setDisplayResolution calls seen (slider steps and the probe)
