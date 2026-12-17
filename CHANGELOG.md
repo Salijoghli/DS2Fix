@@ -12,6 +12,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v0.7.7
+
 ### New
 - **Gear switching and potions together on the controller**: Mod Settings > Controller > **Gear buttons** has a new choice,
   **LB + D-pad**, and it is the default: hold LB (the Wrath button) and press D-pad left / right for the previous / next gear; D-pad left / right
