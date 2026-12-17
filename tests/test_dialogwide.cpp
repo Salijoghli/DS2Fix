@@ -41,6 +41,18 @@ TEST_CASE("list dialog: the 16:9 box at the left edge becomes the whole screen")
     }
 }
 
+TEST_CASE("which of the game's movies are centred on wide screens") {
+    CHECK(KindOf("ui_core/GenericSelection.swf") == Kind::List);
+    CHECK(KindOf("ui_core/genericpopup.swf") == Kind::Popup);
+    CHECK(KindOf("ui_core/InfoDialog.swf") == Kind::Panel);  // the item popup, issue #6
+    CHECK(KindOf("ui_hud/DeathMenu") == Kind::Panel);
+    CHECK(KindOf("ui_merchant/GenericItemPopup.swf") == Kind::Panel);
+    CHECK(KindOf("ui_hud/HudItemPopup.swf") == Kind::Other);  // HUD parts are placed by the HUD layout
+    CHECK(KindOf("ui_core/HudHealth.swf") == Kind::Other);
+    CHECK(KindOf("ui_inventory/CharacterMenu_Inventory.swf") == Kind::Other);
+    CHECK(KindOf("") == Kind::Other);
+}
+
 TEST_CASE("list dialog: any other viewport is left alone") {
     Box out;
     CHECK_FALSE(Fix({0, 0, 3440, 1440}, 3440, 1440, out));    // already the whole screen

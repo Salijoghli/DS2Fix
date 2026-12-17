@@ -1538,6 +1538,12 @@ the movie screen pixels. The shade's sides are drawn in the list inside the shad
 with it) and in the popup on `m_PageMC` (its shade is a static 60 % black), with the clip's edge smoothing off
 (`edgeaaMode` 2): with it on, a lighter 1 px line showed where the pieces meet. Always on.
 
+The item popup (`ui_core/InfoDialog`, issue #6) has the fault one level down: its window has `AnchorRelSize`, the movie's
+control in it a fixed `Size` of 1280 x 720. A scan of scripts.obsp for that Size (bytes 0B 02000000 03 1280.0f 03 720.0f) gave the
+other windows built that way; the full-screen dialogs among them are `dialogwide::Kind::Panel` (viewport and control
+widened, no shade: they have none). Any other movie given the 16:9 box at the left edge is named once in the log
+(`Menus: '...' has a 16:9 area at the left edge`). Game test 2026-12-17: centred at 2560x1080 and 2560x720.
+
 Minimap door icons (#21, not fixed): the door icon is the script class `ui_core/maptileicon_door` (members Door,
 Locked, LockedTexture / UnlockedTexture, PlayerHasKey; handlers onDoorLocked / onDoorUnlocked, onKeyForDoorAdded,
 onTileRevealed, refreshKeyIcon). The door's own script (base door, `updateMapTile`) calls
