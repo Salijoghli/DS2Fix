@@ -240,6 +240,11 @@ void OnTick() {
             return;
         case Step::Resize:
             if (now - g_stepAt < 3 || !play) return;
+            {
+                std::string text;
+                const bool ok = fixes::resolution::PicturesFit(g_sizes[g_at].h, text);
+                Note(ok, std::format("{}x{}: {}", g_sizes[g_at].w, g_sizes[g_at].h, text));
+            }
             return Go(Step::Open, now);
         case Step::Done: return;
     }
