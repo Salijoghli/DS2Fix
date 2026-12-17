@@ -651,27 +651,18 @@ TEST_CASE("Mod Settings: a controller row's icons sit on its label line, inside 
     CHECK(own.r < (18 + 3 * 5) * ClipScale(Kind::Slider));
 }
 
-TEST_CASE("Mod Settings: the version line sits right after the title, on screen") {
-    // The title "Mod Settings" ends near x 306, its text's bottom line near y 117 (1280 x 720 stage, in-game shot).
+TEST_CASE("Mod Settings: the version line sits in the top right corner, on screen, clear of the page") {
     for (bool cropped : {false, true})
         for (auto [w, h] : {std::pair{2560.0, 1440.0}, {1920.0, 1200.0}, {3440.0, 1440.0}, {1024.0, 768.0}}) {
             Rect sv = ScreenVisibleRect(w, h, cropped);
             Rect vis = VisibleStage(true, sv.l, sv.t, sv.w(), sv.h());
-            Rect r = VersionPlace(vis, 306, 117, 200, 22);
+            Rect r = VersionPlace(vis, 320, 30);  // a development build's longer text
             CAPTURE(w);
             CAPTURE(cropped);
             CHECK(Inside(r, vis));
-            CHECK(r.l >= 306);
-            if (!cropped) CHECK(r.b == doctest::Approx(117));
+            CHECK(r.r == doctest::Approx(vis.r - kMargin));
+            CHECK(r.t == doctest::Approx(vis.t + kMargin));
+            CHECK(r.l > 580);      // right of the title's brush stroke (ends near x 580)
+            CHECK(r.b < kListTop);  // above the rows
         }
-    Rect vis{0, 0, 1280, 720};
-    Rect r = VersionPlace(vis, 306, 117, 200, 22);
-    CHECK(r.l == doctest::Approx(306 + kVersionGap));
-    // Title not measured: top right corner, inside the margin.
-    r = VersionPlace(vis, 0, 0, 200, 22);
-    CHECK(r.r == doctest::Approx(1280 - kMargin));
-    CHECK(r.t == doctest::Approx(kMargin));
-    // A title running to the right edge: moved in, still on screen.
-    r = VersionPlace(vis, 1250, 117, 200, 22);
-    CHECK(Inside(r, vis));
 }

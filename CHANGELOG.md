@@ -17,6 +17,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   and restart the game. The Cheats tab is gone and every cheat stays off; your cheat settings are kept for when you set it back
   to 1. The "collect all" buttons go with the tab. `[Cheats] ShowTab`
 
+### Changes
+- **DS2Fix version easier to read**: on the Mod Settings page it is now in the top right corner of the screen, bigger,
+  white and bold, instead of small and grey over the title's brush stroke.
+
 ## v0.7.7
 
 ### New

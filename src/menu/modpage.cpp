@@ -1388,96 +1388,80 @@ void Measure() {
                  g_area.cols, g_area.pitch, g_area.x0, g_area.top, g_area.bottom, g_area.Slots(), ml::kSlot);
 }
 
-// The screen's header text ("Options": a text field inside the unnamed clip at depth 5 of m_PageMC). Measures where
-// its text ends (right end and bottom line, m_PageMC units = stage) for the version line; 0 if not measured.
-double g_titleR = 0, g_titleB = 0;
+// The screen's header text ("Options": a text field inside the unnamed clip at depth 5 of m_PageMC).
 void SetHeader() {
-    g_titleR = g_titleB = 0;
     std::string header = InstanceAt(kPage, 5);
     std::string text = header.empty() ? "" : InstanceAt(header, 2);
     std::string old;
     if (!text.empty() && gfx::GetString(g_root, (text + ".text").c_str(), old)) {
         SetStr(text + ".text", kTitle);
         logger::Info("Mod Settings: header '{}' -> '{}'", old, kTitle);
-        double hx = 0, hy = 0, hs = 100, tx = 0, ty = 0, tw = 0, th = 0, fw = 0;
-        if (Num(header + "._x", hx) && Num(header + "._y", hy) && Num(header + "._xscale", hs) && Num(text + "._x", tx) &&
-            Num(text + "._y", ty) && Num(text + ".textWidth", tw) && Num(text + ".textHeight", th) &&
-            Num(text + "._width", fw) && tw > 0 && th > 0) {
-            double k = hs / 100;
-            std::string align, fv = std::string(kPage) + ".ds2fixTitleFmt";
-            gfx::Value fmt;
-            if (gfx::InvokeResult(g_root, (text + ".getTextFormat").c_str(), nullptr, 0, fmt) && IsObject(fmt) &&
-                gfx::SetValue(g_root, fv.c_str(), fmt))
-                gfx::GetString(g_root, (fv + ".align").c_str(), align);
-            gfx::ReleaseValue(fmt);
-            // Text fields have a 2 px gutter; a centred / right-aligned field's text ends before the field does.
-            double end = align == "center" ? tx + (fw + tw) / 2 : align == "right" ? tx + fw - 2 : tx + 2 + tw;
-            g_titleR = hx + k * end;
-            g_titleB = hy + k * (ty + 2 + th);
-            logger::Info("Mod Settings: header text ends at x {:.1f}, bottom y {:.1f} (field x {:.1f} y {:.1f} w {:.1f}, "
-                         "text {:.1f} x {:.1f}, align '{}', clip {:.1f},{:.1f} scale {:.0f})",
-                         g_titleR, g_titleB, tx, ty, fw, tw, th, align, hx, hy, hs);
-        }
     } else {
         logger::Info("Mod Settings: header text not found, left as is");
     }
 }
 
-// The DS2Fix version, small and grey right after the title ("Mod Settings  DS2Fix 0.7.4"; modpagelogic::VersionPlace),
-// in the tooltip's font ($MenuFontLarge, embedded). Read back from the field and logged (the game test checks it).
+// The DS2Fix version in the top right corner of the screen (modpagelogic::VersionPlace), in the tooltip's font
+// ($MenuFontLarge, embedded). The bold is the text drawn twice, kVersionBold apart (an embedded font without a bold
+// weight would draw nothing with .bold), over a dark copy that keeps it readable on the light parts of the background. Read back from the
+// field and logged (the game test checks it).
 constexpr const char* kVersionClip = "_root.m_PageMC.ds2fixVersion";
 void MakeVersion() {
     gfx::Call(g_root, std::string(kPage) + ".createEmptyMovieClip",
               {gfx::Value::String("ds2fixVersion"), gfx::Value::Number(4990)});
-    std::string t = std::string(kVersionClip) + ".txt", f = std::string(kPage) + ".ds2fixVersionFmt";
     if (!Exists(kVersionClip)) {
         logger::Info("Mod Settings: no version line (clip not made)");
         return;
     }
-    gfx::Call(g_root, std::string(kVersionClip) + ".createTextField",
-              {gfx::Value::String("txt"), gfx::Value::Number(1), gfx::Value::Number(0), gfx::Value::Number(0),
-               gfx::Value::Number(400), gfx::Value::Number(40)});
-    gfx::Value fmt;
-    bool made = gfx::InvokeResult(g_root, (t + ".getTextFormat").c_str(), nullptr, 0, fmt) && IsObject(fmt) &&
-                gfx::SetValue(g_root, f.c_str(), fmt);
-    gfx::ReleaseValue(fmt);
-    if (!made) {
-        logger::Info("Mod Settings: no version line (text field or text format missing)");
-        return;
-    }
-    SetStr(f + ".font", kTipFont);
-    SetNum(f + ".size", ml::kVersionSize);
-    SetNum(f + ".color", ml::kVersionColor);
-    SetStr(f + ".align", "left");
-    SetBool(f + ".bold", false);
-    SetBool(f + ".italic", false);
-    SetBool(t + ".embedFonts", true);
-    SetBool(t + ".html", false);
-    SetBool(t + ".multiline", false);
-    SetBool(t + ".wordWrap", false);
-    SetBool(t + ".selectable", false);
-    if (gfx::GetValue(g_root, f.c_str(), fmt) && IsObject(fmt)) gfx::Invoke(g_root, (t + ".setNewTextFormat").c_str(), &fmt, 1);
-    gfx::ReleaseValue(fmt);
-    std::string want = "DS2Fix " + diag::DisplayVersion();
-    SetStr(t + ".text", want);
-    double tw = 0, th = 0;
-    std::string shown;
-    gfx::GetString(g_root, (t + ".text").c_str(), shown);
-    Num(t + ".textWidth", tw);
-    Num(t + ".textHeight", th);
-    if (shown != want || tw <= 0 || th <= 0) {
-        logger::Info("Mod Settings: version line NOT shown (text '{}', {:.1f} x {:.1f})", shown, tw, th);
+    const std::string f = std::string(kPage) + ".ds2fixVersionFmt", want = "DS2Fix " + diag::DisplayVersion();
+    double w = 0, h = 0;
+    auto line = [&](const char* name, int depth, double off, double color) {
+        std::string t = std::string(kVersionClip) + "." + name;
+        gfx::Call(g_root, std::string(kVersionClip) + ".createTextField",
+                  {gfx::Value::String(name), gfx::Value::Number(depth), gfx::Value::Number(off),
+                   gfx::Value::Number(color == ml::kVersionShadow ? off : 0), gfx::Value::Number(500), gfx::Value::Number(40)});
+        gfx::Value fmt;
+        bool made = gfx::InvokeResult(g_root, (t + ".getTextFormat").c_str(), nullptr, 0, fmt) && IsObject(fmt) &&
+                    gfx::SetValue(g_root, f.c_str(), fmt);
+        gfx::ReleaseValue(fmt);
+        if (!made) return false;
+        SetStr(f + ".font", kTipFont);
+        SetNum(f + ".size", ml::kVersionSize);
+        SetNum(f + ".color", color);
+        SetStr(f + ".align", "left");
+        SetBool(f + ".bold", false);
+        SetBool(f + ".italic", false);
+        SetBool(t + ".embedFonts", true);
+        SetBool(t + ".html", false);
+        SetBool(t + ".multiline", false);
+        SetBool(t + ".wordWrap", false);
+        SetBool(t + ".selectable", false);
+        if (gfx::GetValue(g_root, f.c_str(), fmt) && IsObject(fmt))
+            gfx::Invoke(g_root, (t + ".setNewTextFormat").c_str(), &fmt, 1);
+        gfx::ReleaseValue(fmt);
+        SetStr(t + ".text", want);
+        std::string shown;
+        double tw = 0, th = 0;
+        gfx::GetString(g_root, (t + ".text").c_str(), shown);
+        Num(t + ".textWidth", tw);
+        Num(t + ".textHeight", th);
+        if (shown != want || tw <= 0 || th <= 0) return false;
+        w = std::max(w, off + tw + 4);  // the field's 2 px gutter on each side
+        h = std::max(h, off + th + 4);
+        SetNum(t + "._width", tw + 6);
+        SetNum(t + "._height", th + 4);
+        return true;
+    };
+    if (!line("shadow", 1, ml::kVersionShadowOff, ml::kVersionShadow) || !line("txt", 2, 0, ml::kVersionColor) ||
+        !line("bold", 3, ml::kVersionBold, ml::kVersionColor)) {
+        logger::Info("Mod Settings: version line NOT shown (text field, format or text missing)");
         SetBool(std::string(kVersionClip) + "._visible", false);
         return;
     }
-    double w = tw + 4, h = th + 4;  // the field's 2 px gutter on each side
-    SetNum(t + "._width", w + 2);
-    SetNum(t + "._height", h);
-    ml::Rect r = ml::VersionPlace(g_area.vis, g_titleR, g_titleB, w, h);
+    ml::Rect r = ml::VersionPlace(g_area.vis, w, h);
     SetNum(std::string(kVersionClip) + "._x", r.l);
     SetNum(std::string(kVersionClip) + "._y", r.t);
-    logger::Info("Mod Settings: version line '{}' at {} (text {:.1f} x {:.1f}{})", shown, ml::Str(r), tw, th,
-                 g_titleR > 0 ? ", after the title" : ", top right: title not measured");
+    logger::Info("Mod Settings: version line '{}' at {}, top right", want, ml::Str(r));
 }
 
 bool Build(void* root) {
