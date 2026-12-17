@@ -4847,8 +4847,8 @@ after the travel 4.91 -> 2.92 s, again in place 4.77 -> 2.88 s.
 The LoadTimes line has `| unpacking: <MB> in <s> (zlib-ng | the game's zlib)` and the phases `first read`, `first
 unpack` (the loader's first inflate) and `(start at 240 FPS)`. Both are always on (no switch or dev command any more).
 
-**Streaming every 0.25 ms in the wait** (2026-12-15, `framelimiter::SetWaitPoll`, `loadtimeslogic::WaitPollUs`, F2
-Testing "Loading: streaming every ms", on). Where the rest of a load went after the fast start: a load thread sampler
+**Streaming every 0.25 ms in the wait** (2026-12-15, `framelimiter::SetWaitPoll`, `loadtimeslogic::WaitPollUs`;
+always on, its F2 switch was removed 2026-12-17). Where the rest of a load went after the fast start: a load thread sampler
 (local experiment, every ~1-2 ms the game thread and the threads that read or unpack: stacks walked with
 RtlVirtualUnwind, counted as busy / waiting per exe call chain, before / after the first unpack; plus unpacked MB and
 frames per 100 ms) showed the unpacking loader thread about half the time in zlib-ng and a quarter waiting at
@@ -4864,7 +4864,7 @@ loads got 0.4-0.6 s shorter, which pointed there. Now, while a load runs with th
 loading screen itself stays at 60 FPS. The load line's phases say `streaming every 0.25 ms in the wait`.
 
 Measured in one launch per renderer (pre-NG+ save, 60 FPS cap, same four loads per round, after a warm-up round;
-dev `sw=loadpoll=0|1`, `loadpoll=<us>`), seconds for Z1_OS_06 / Z1_Twn_Rm01 / Z2_LD_Rm12 (another world) / Restart
+with dev switches since removed), seconds for Z1_OS_06 / Z1_Twn_Rm01 / Z2_LD_Rm12 (another world) / Restart
 from checkpoint:
 
 | Variant | DirectX 9 | Vulkan |
