@@ -57,6 +57,12 @@ TEST_CASE("which of the game's movies are centred on wide screens") {
     CHECK(KindOf("ui_chronicle/ChronicleMenu_QuestInventory") == Kind::Other);
     CHECK(KindOf("ui%5Finventory/CharacterMenu%5FInventory") == Kind::Page);
     CHECK(KindOf("") == Kind::Other);
+    CHECK(KindOf("ui%5Fshell/StartMenu%5FGameData") == Kind::Backdrop);
+    CHECK(KindOf("ui_shell/AutosaveNotification") == Kind::Backdrop);
+    CHECK(KindOf("ui_credits/credits") == Kind::Backdrop);
+    CHECK(KindOf("ui%5Fdlc/DLC%5FMainMenu") == Kind::MainMenu);
+    CHECK(KindOf("ui_shell/startmenu") == Kind::Start);
+    CHECK(KindOf("ui_dlc/DLC_StartMenu_GameData") == Kind::Backdrop);
 }
 
 TEST_CASE("a background or wipe fills the wide screen about its middle") {
