@@ -66,7 +66,8 @@
 //               have no such count; turned-in pieces of those are given again.
 //
 // Master switch: [Cheats] Enabled. While off, every toggle reads as off and multipliers as x1 (the saved values stay
-// as they are) and the buttons do nothing.
+// as they are) and the buttons do nothing. [Cheats] ShowTab = 0 (ini only, read at start) keeps it off and takes the
+// Cheats tab out of Mod Settings; the hooks other features use stay installed.
 //
 // The player is the game's getPlayer (what scripts and the HUD use). "Is a player" is the game's own class check
 // (object->getClass()->isA(Player class)); vtable slot checks don't work because Death's class overrides
@@ -100,6 +101,7 @@
 #include "memory.h"
 #include "patches.h"
 #include "scriptvm.h"
+#include "settings.h"
 #include "timing.h"
 
 namespace fixes::cheats {
@@ -1810,7 +1812,7 @@ void Reload() {
          ammo = config::GetBool(kSection, L"UnlimitedAmmo", false),
          heat = config::GetBool(kSection, L"NoOverheat", false);
     float xp = mult(L"XpMultiplier"), gilt = mult(L"GiltMultiplier");
-    bool enabled = config::GetBool(kSection, L"Enabled", false);
+    bool enabled = settings::CheatsShown() && config::GetBool(kSection, L"Enabled", false);
     if (enabled != g_enabled.exchange(enabled)) logger::Write(enabled ? "Cheats: enabled" : "Cheats: disabled");
     if (!enabled) {  // saved values stay in the ini; nothing is active
         god = wrath = potions = oneHit = oneHitBoss = horse = ammo = heat = false;
@@ -1837,6 +1839,7 @@ void Reload() {
 }
 
 void Install() {
+    if (!settings::CheatsShown()) logger::Write("Cheats: tab hidden and every cheat off ([Cheats] ShowTab = 0)");
     Reload();
     auto inl = [](SafetyHookInline& hook, const PatchSpec& spec, void* detour) -> uintptr_t {
         uintptr_t addr = memory::Resolve(spec);

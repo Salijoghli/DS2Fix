@@ -10,6 +10,7 @@
 #include <cmath>
 #include <format>
 #include <string>
+#include <utility>
 #include <string_view>
 #include <vector>
 
@@ -207,11 +208,11 @@ TEST_CASE("Mod Settings: every tab's icon fits in the tab strip, on screen") {
     auto tabs = settings::Groups();
     CHECK(tabs.size() == 7);  // Graphics, Controls, Controller, Interface, General, Accessibility, Cheats
     CHECK(std::string(tabs.back()) == "Cheats");
+    const int all = static_cast<int>(tabs.size());
     for (auto& sc : kScreens)
-        for (bool cropped : {false, true}) {
+        for (auto [cropped, n] : {std::pair{false, all}, {true, all}, {false, all - 1}, {true, all - 1}}) {  // - 1: ShowTab = 0
             Area a = AreaFor(sc, cropped);
             // The box stretched for the tabs (WidenTabStrip; the right arrow button left aside here).
-            const int n = static_cast<int>(tabs.size());
             double f = StripStretch(kStripBoxL, kStripBoxR, IconRight(n - 1) + kStripPad);
             CHECK(f < 1.5);  // not at the cap: the stretch reaches
             double dark = StripDarkRight(kStripBoxL, kStripBoxL + (kStripBoxR - kStripBoxL) * f);
