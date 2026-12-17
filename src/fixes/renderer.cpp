@@ -257,8 +257,8 @@ void InstallEarly(const std::wstring& gameDir) {
         }
         g_off = true;
         if (d.reason == Reason::Failed) WriteFileText(rendererlogic::Write(g_record));
-        logger::Warn("Renderer: running on DirectX 9 instead of Vulkan ({}: {}). DS2Fix.ini is unchanged. To try Vulkan "
-                     "again: Mod Settings > General > Try Vulkan again, or delete {}",
+        logger::Warn("Renderer: running on DirectX 9 instead of Vulkan ({}: {}). To try Vulkan again: Mod Settings > "
+                     "General > Try Vulkan again, or delete {}",
                      d.reason == Reason::Failed ? "the last start" : "since an earlier start", g_status.reason,
                      Narrow(rendererlogic::kFile));
         return;
@@ -284,9 +284,28 @@ void NoteMenuShown() {
     Why why;
     {
         std::lock_guard lock(g_recordMutex);
+        why = g_record.why;
+    }
+    if (rendererlogic::SaveDirectX9(why)) {  // also for a record of an earlier version, whose player was told already
+        config::SetString(L"Graphics", L"Renderer", L"DirectX9");
+        if (_wcsicmp(config::GetString(L"Graphics", L"Renderer").c_str(), L"DirectX9") == 0) {
+            g_off = false;  // a plain DirectX 9 start from now on
+            {
+                std::lock_guard lock(g_recordMutex);
+                DeleteFileW(g_recordPath.c_str());
+            }
+            menu::Notify(rendererlogic::SavedToast(), 20);
+            logger::Info("Renderer: {}: [Graphics] Renderer = DirectX9 saved, the player told (toast)",
+                         rendererlogic::WhyText(why));
+            return;
+        }
+        logger::Warn("Renderer: [Graphics] Renderer = DirectX9 could not be saved; DirectX 9 stays on through {}",
+                     Narrow(rendererlogic::kFile));
+    }
+    {
+        std::lock_guard lock(g_recordMutex);
         if (g_record.told) return;
         g_record.told = true;
-        why = g_record.why;
         WriteFileText(rendererlogic::Write(g_record));
     }
     menu::Notify(rendererlogic::Toast(why), 20);

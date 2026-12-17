@@ -20,6 +20,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Changes
 - **DS2Fix version easier to read**: on the Mod Settings page it is now in the top right corner of the screen, bigger,
   white and bold, instead of small and grey over the title's brush stroke.
+- **DirectX 9 is saved when Vulkan isn't supported** (#2): if your graphics card or its driver can't run Vulkan, DS2Fix now
+  saves DirectX 9 as your renderer once the game is up, and tells you once. You can change it back in Mod Settings > Graphics > Renderer. `[Graphics] Renderer`
 
 ## v0.7.7
 

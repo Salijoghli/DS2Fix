@@ -83,6 +83,14 @@ TEST_CASE("Vulkan guard: the game got going with the menu, or after enough frame
     CHECK(Going(1, 0, true));
 }
 
+TEST_CASE("Vulkan guard: DirectX 9 is saved as the setting only when the card or driver can't do Vulkan") {
+    CHECK(SaveDirectX9(Why::NoGpu));
+    CHECK_FALSE(SaveDirectX9(Why::Crashed));  // Vulkan may still work: "Try Vulkan again" stays
+    CHECK_FALSE(SaveDirectX9(Why::Died));
+    CHECK_FALSE(SaveDirectX9(Why::None));
+    CHECK(std::string(SavedToast()).find("Graphics > Renderer") != std::string::npos);
+}
+
 TEST_CASE("Vulkan guard: the file reads back, and a damaged one means Vulkan") {
     Record r = Starting(0xFFFFFFFFFFFFFFFFull, 1);
     r.why = Why::None;
