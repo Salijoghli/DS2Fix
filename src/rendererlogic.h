@@ -4,7 +4,8 @@
 // A small file next to the exe (kFile) is written right before DXVK is loaded and deleted once the game got going
 // (Going) or is being closed. Still there at the next start = that start died on Vulkan: the game then runs on DirectX 9
 // and the file says so (State::Off) until the player asks for Vulkan again, or DXVK, the graphics card or its driver is
-// another one. [Graphics] Renderer is never written.
+// another one. A card or driver that can't do Vulkan (Why::NoGpu) is final: once the game is up on DirectX 9, that becomes
+// the saved setting (SaveDirectX9) and the file goes. After a crash the setting stays, as Vulkan may still work.
 #include <charconv>
 #include <cstdint>
 #include <string>
@@ -168,6 +169,9 @@ inline Record Parse(std::string_view text) {
     return r;
 }
 
+// Vulkan can't work here: [Graphics] Renderer = DirectX9 is saved.
+inline bool SaveDirectX9(Why w) { return w == Why::NoGpu; }
+
 // ---- texts
 inline const char* WhyText(Why w) {
     switch (w) {
@@ -176,6 +180,10 @@ inline const char* WhyText(Why w) {
         case Why::NoGpu: return "the graphics card or its driver does not support what Vulkan (DXVK) needs";
         default: return "Vulkan did not start";
     }
+}
+inline const char* SavedToast() {
+    return "DS2Fix: this graphics card or its driver doesn't support Vulkan,\nso the renderer is now set to DirectX 9.\n"
+           "You can change it in Mod Settings > Graphics > Renderer.";
 }
 inline std::string Toast(Why w) {
     return std::string(w == Why::NoGpu ? "DS2Fix: Vulkan doesn't work with this graphics card or driver,\n"

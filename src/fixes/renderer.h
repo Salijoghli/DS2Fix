@@ -6,7 +6,8 @@
 // Falls back to DirectX 9 with a log line when the dll is missing, won't load, its Direct3DCreate9 fails, or
 // CreateDevice fails on it (no Vulkan driver, too old a GPU).
 // Vulkan start guard (rendererlogic.h): a start on Vulkan that dies before the game got going makes the next one run on
-// DirectX 9, until the player asks for Vulkan again (or DXVK / the card / the driver changes). The setting stays.
+// DirectX 9, until the player asks for Vulkan again (or DXVK / the card / the driver changes). The setting
+// stays, unless the card or driver can't do Vulkan at all: then DirectX9 is saved as the setting.
 #include <string>
 
 namespace fixes::renderer {

@@ -313,7 +313,7 @@ std::vector<Setting> Build() {
         Setting r{"Graphics/Display", L"Graphics", L"Renderer", "Renderer",
                   "Vulkan (default) or the game's own DirectX9. Vulkan draws the same game through DXVK (Direct3D 9 on "
                   "Vulkan, shipped with DS2Fix in DS2Fix\\dxvk), with steadier frame times. DXVK's own settings go in "
-                  "DS2Fix\\dxvk\\dxvk.conf. If Vulkan can't start, the game runs on DirectX 9 (DS2Fix.log says why). "
+                  "DS2Fix\\dxvk\\dxvk.conf. If the graphics card can't run Vulkan, DS2Fix sets this to DirectX9. "
                   "Takes effect after restarting the game.",
                   K::Choice, 0, 0, 0, nullptr, L"Vulkan", {L"DirectX9", L"Vulkan"}, true};
         // Vulkan is offered only while DS2Fix\dxvk\d3d9.dll is there (a value already set is still shown).
