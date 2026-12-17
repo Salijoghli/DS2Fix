@@ -6,7 +6,7 @@
 // The presets are not fixed numbers: the game places its parts in pixels that depend on the resolution and the
 // aspect ratio, so a preset is a rule applied to where the game itself puts each part right now (the "default rect":
 // the part's visible content as the game draws it, in pixels), on the current screen:
-//   Original  every part where the game puts it (X 0, Y 0, Scale 100).
+//   Original  every part where the game puts it (X 0, Y 0, Scale 100). The minimap: see minimapmovelogic.h.
 //   Compact   80% size, and half as far from the screen edges it sits at.
 //   Centered  parts outside the centred 16:9 area (ultrawide screens) are pulled in, keeping their distance from
 //             the edge, now the edge of that area; same size. On 16:9 and narrower screens nothing moves.
@@ -56,8 +56,8 @@ inline int LineLevel(const wchar_t* line, bool partsDefault) {
     return level;
 }
 
-// The minimap's keys (MinimapX / Y / Scale, minimapmovelogic.h): not one of the preset parts above (every preset puts
-// the minimap where the game does: X 0, Y 0, Scale 100), used only with Custom.
+// The minimap's keys (MinimapX / Y / Scale, minimapmovelogic.h): not one of the preset parts above (every preset leaves
+// them at X 0, Y 0, Scale 100; the screen's corner on wide screens needs no values), used only with Custom.
 inline constexpr const wchar_t* kMinimapKey = L"Minimap";
 
 // A [HUDLayout] key that a preset sets (<Part>X / Y / Scale, the minimap's too).
@@ -396,13 +396,17 @@ inline bool Clear(const Rect& a, const Rect& b, const Rect& ga, const Rect& gb, 
 }
 
 // The HUD's other visible clips, which have no [HUDLayout] values of their own: the combo counter (follows Health),
-// the ammo pips and the Soul Splitter prompt's text (follow Gear), the minimap (never moved). `def` = where the game
-// puts it (pixels), `lead` = the part it follows (it moves and scales with it like a docked part, PlaceDocked), -1 =
-// it stays where the game puts it. The presets keep the parts clear of these too.
+// the ammo pips and the Soul Splitter prompt's text (follow Gear), the minimap. `def` = where the game puts it
+// (pixels), `lead` = the part it follows (it moves and scales with it like a docked part, PlaceDocked), -1 = none: it
+// is drawn at `at` (`placed`; the minimap, minimapmove::DrawnAt) or where the game puts it. The presets keep the parts
+// clear of these too.
 struct Extra {
     bool valid = false;
     Rect def;
     int lead = -1;
+    bool placed = false;
+    Rect at;
+    const Rect& Drawn() const { return placed ? at : def; }
 };
 constexpr int kMaxExtras = 8;
 
@@ -436,7 +440,7 @@ inline void PlaceAll(const Part (&parts)[kParts], const Layout (&l)[kParts], con
         f.def = x.def;
         f.unit = 1;
         ScaleAnchor(f.def, w, h, f.px, f.py);
-        out.r[out.n] = g >= 0 ? PlaceDocked(f, {0, 0, l[g].scale}, parts[g], l[g], w, h) : x.def;
+        out.r[out.n] = g >= 0 ? PlaceDocked(f, {0, 0, l[g].scale}, parts[g], l[g], w, h) : x.Drawn();
         out.def[out.n] = x.def;
         out.scale[out.n] = g >= 0 ? l[g].scale : 100;
         out.group[out.n++] = g;
@@ -531,7 +535,7 @@ inline void ShrinkApart(int level, const Part (&parts)[kParts], const Extra* ext
     }
 }
 
-// A part a preset moved into a clip that never moves (the minimap) further than the game's own layout has it there
+// A part a preset moved into a clip that isn't one of its parts (the minimap) further than the game's own layout has it there
 // (Centered on an ultrawide screen pulled the button prompts left over the minimap: 513x75 px against the game's
 // 485x75): its X / Y are taken back toward the game's place (0) one unit at a time until it is clear (Clear). If no
 // step clears it, the preset's own place stays. Followers move with their leader, the boss bar is KeepClear's.
@@ -617,9 +621,9 @@ inline void ComputeAll(int level, const Part (&parts)[kParts], double w, double 
 // the game), the combo counter above them, the gilt / gem row beside the bars toward the middle, on their bottom line.
 // The button prompts and the boss bar go to the top edge (their place flipped; the boss bar close to the edge, above
 // the gear icon's ammo pips and overheat meter), the gear icon with its ammo pips and Splitter prompt to the top-left
-// corner (mirrored, as with Top right). The minimap can't be moved (its markers are drawn by the engine at the
-// minimap's own place), so with Bottom right the cluster sits at the bottom edge left of it (the medallion next to
-// it, the bars growing toward the middle, their bottom no lower than the minimap's).
+// corner (mirrored, as with Top right). The minimap stays, so with Bottom right the cluster sits at the bottom edge left
+// of where it is drawn (the medallion next to it, the bars growing toward the middle, their bottom no lower than the
+// minimap's).
 // Each part gets a "corner place" (CornerDef: where the game would put it in that corner) and the presets and the
 // [HUDLayout] values work from there exactly as from the game's place; a part placed as a mirror image counts its X
 // toward the middle (CornerMirrorX), as with Top right. Top left / Top right keep the code paths above unchanged.
@@ -759,7 +763,7 @@ inline CornerScene SceneOf(int corner, const Part (&parts)[kParts], const Extra*
     s.havePotions = parts[1].valid;
     s.potions = parts[1].def;
     for (int e = 0; e < nExtras; ++e)
-        if (extras[e].valid && extras[e].lead < 0) s.haveMinimap = true, s.minimap = extras[e].def;
+        if (extras[e].valid && extras[e].lead < 0) s.haveMinimap = true, s.minimap = extras[e].Drawn();
     return s;
 }
 
@@ -826,7 +830,7 @@ inline Rect PlaceCorner(int i, const Part (&parts)[kParts], const Layout (&l)[kP
 // An extra (combo counter, gear followers, minimap) placed with the cluster in s.corner (pixels): following its
 // leader at the leader's scale; the minimap where it is.
 inline Rect PlaceCornerExtra(const Extra& x, const Part (&parts)[kParts], const Layout (&l)[kParts], const CornerScene& s) {
-    if (x.lead < 0 || x.lead >= kParts || !parts[x.lead].valid) return x.def;
+    if (x.lead < 0 || x.lead >= kParts || !parts[x.lead].valid) return x.Drawn();
     int corner = s.corner, g = x.lead;
     Part f;
     f.valid = true;

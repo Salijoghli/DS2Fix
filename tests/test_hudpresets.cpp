@@ -462,6 +462,57 @@ TEST_CASE("a fresh ini comes out as Compact at first start") {
     std::filesystem::remove(path);
 }
 
+namespace fixes::hud { extern float g_stubMinimapCorner; }
+
+TEST_CASE("Custom picked on a wide screen keeps the minimap in the corner; the player's own value and the presets' 0 stay") {
+    auto path = std::filesystem::temp_directory_path() / "ds2fix_hudpreset_minimap_test.ini";
+    const settings::Setting* preset = Find(L"HUDLayout", L"Preset");
+    const settings::Setting* mx = Find(L"HUDLayout", L"MinimapX");
+    const settings::Setting* hx = Find(L"HUDLayout", L"HealthX");
+    REQUIRE(preset != nullptr);
+    REQUIRE(mx != nullptr);
+    REQUIRE(hx != nullptr);
+    auto start = [&](const char* text, float corner) {
+        std::ofstream(path, std::ios::trunc) << text;
+        config::Init(path.wstring());
+        fixes::hud::g_stubMinimapCorner = corner;
+    };
+    settings::Value custom, v;
+    custom.text = L"Custom";
+    // The preset row.
+    start("[HUDLayout]\nPreset = Compact\n", 220);
+    settings::Write(*preset, custom);
+    CHECK(settings::Read(*mx).f == doctest::Approx(220.0f));
+    CHECK(settings::Read(*preset).text == L"Custom");
+    // The player puts it back to 0: stays.
+    v.f = 0;
+    settings::Write(*mx, v);
+    CHECK(settings::Read(*mx).f == 0.0f);
+    // Another part moved.
+    start("[HUDLayout]\nPreset = Compact\n", 220);
+    v.f = 30;
+    settings::Write(*hx, v);
+    CHECK(settings::Read(*mx).f == doctest::Approx(220.0f));
+    CHECK(settings::Read(*preset).text == L"Custom");
+    // The minimap itself moved: that value.
+    start("[HUDLayout]\nPreset = Compact\n", 220);
+    v.f = -300;
+    settings::Write(*mx, v);
+    CHECK(settings::Read(*mx).f == doctest::Approx(-300.0f));
+    // 16:9: nothing written.
+    start("[HUDLayout]\nPreset = Compact\n", 0);
+    settings::Write(*preset, custom);
+    CHECK(settings::Read(*mx).f == 0.0f);
+    // Back to a preset: its values are for Custom only.
+    start("[HUDLayout]\nPreset = Custom\nMinimapX = 220\n", 0);
+    settings::Value o;
+    o.text = L"Original";
+    settings::Write(*preset, o);
+    CHECK(settings::Read(*mx).f == 0.0f);
+    CHECK(settings::Read(*preset).text == L"Original");
+    std::filesystem::remove(path);
+}
+
 TEST_CASE("moving a part by hand turns the HUD preset into Custom (it stays Custom back at the default)") {
     auto path = std::filesystem::temp_directory_path() / "ds2fix_hudpreset_test.ini";
     std::ofstream(path) << "[HUDLayout]\nPreset = Compact\nHealthX = 0\nHealthY = 0\nHealthScale = 100\n";

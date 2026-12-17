@@ -6,6 +6,9 @@
 namespace fixes::hud {
 void Install();
 void Reload();  // re-read settings (menu)
+// The preset just changed to Custom from one that has the minimap in the corner of a wide screen: the MinimapX that keeps
+// it there (else 0). Once per change; the settings write it.
+float TakeMinimapCorner();
 // Camera editor: -1 = the HUD follows [HUD] HideAll and the toggle key again, 1 = hidden, 0 = shown, whatever those
 // say (the toggle key is ignored meanwhile). Applied at the next HUD update. Any thread.
 void SetEditorOverride(int mode);
@@ -73,7 +76,7 @@ struct MeasuredRect {
 // 6 movable parts, then ammo pips, Soul Splitter prompt (its text), and the two pieces of Souls on their own: the gilt
 // counter and the gem / Boatman coin counter (Souls = both; they move and scale as one row), the health medallion as
 // drawn (inside Health; for the screenshot comparison of both sides), the combo counter (follows the health bars) and
-// the minimap (not movable), the health / wrath / XP bars inside the health part (HealthControl_mc.HealthBar_mc +
+// the minimap, the health / wrath / XP bars inside the health part (HealthControl_mc.HealthBar_mc +
 // wrathBar_mc, with d*: the bottom corners dock the potion slots and the gilt row to them) and the gun overheat meter
 // (follows the gear icon).
 constexpr int kMeasuredRects = 15;

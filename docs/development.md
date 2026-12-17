@@ -1471,6 +1471,23 @@ same pass and follows. The probe switches it off for comparison. an in-game chec
 each marker's place on screen through a mid hook in the base MapTileIcon HUD draw (`kMinimapIconPos`, installed only for
 the probe).
 
+### The minimap's place on wide screens
+
+Measured 2026-12-17 (an in-game check at 2560x1440, 3440x1440, 2560x1080, 2560x720, before any DS2Fix move): the game
+places its HUD by two rules. The clips of the hudcanvas movie (minimap, potions, button prompts, boss bar, combo
+counter, ammo pips, overheat meter) stay in the middle 16:9 area. The parts with a movie of their own (health bars, gear
+icon, gilt and coin counters) have boxes scaled with the screen's width (health `-84, 1200 wide` at 2560, `-112, 1612
+wide` at 3440), so they end up between that area and the edge. Right edge of the minimap to the screen's: 111 px at
+2560x1440, 551 at 3440x1440, 403 at 2560x1080, 696 at 2560x720; the gear icon 77 / 207 / 152 / 227.
+
+`minimapmove::CornerShift` (`src/minimapmovelogic.h`, `tests/test_minimapmove.cpp`) is the room beside the stage in stage units;
+with Original, Compact and Large (`InCorner`) `hud.cpp` ApplyMinimap moves the clip by it and hands the same transform to the
+markers (SetMove). 0 at 16:9 and narrower: nothing written there. The presets write no MinimapX for it, so nothing is left
+behind when the screen changes. Going to Custom from such a preset writes MinimapX once (`TakeMinimapCorner`, whole units), so
+the minimap stays where it was like the other parts; a value the player has is kept. For the overlaps the presets check, the
+minimap's and the prompts' places in the game's own layout stay the reference (485x75 px at 1440p), and its place on screen is
+what they are checked against (`hudpresets::Extra::at`); HUD corner Bottom right puts the health bars left of that.
+
 ### Movies drawn lately (`hud::RecentMovies`)
 
 The SetViewport hook keeps every Scaleform movie it saw with its last frame (dev commands `movies` / `movieget` / `movieset`,

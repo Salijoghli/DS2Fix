@@ -24,6 +24,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Pause menu centered on wide screens** (#5): on screens wider than 16:9 the pause menu and the game's other lists sat
   left of the middle, and their dark background stopped partway across the screen (a bug of the game). They are now in
   the middle and the whole screen is darkened, also behind the Yes / No questions.
+- **Minimap in the corner on wide screens**: on screens wider than 16:9 the game leaves the minimap well inside the picture
+  (551 pixels from the right edge at 3440x1440) while the rest of the HUD moves outward. It now sits in the bottom right
+  corner, as far from the edges as on a 16:9 screen, with the HUD layout presets Original, Compact and Large; its markers,
+  Dust and the waypoint go with it. Centered keeps it in the middle area, and your own Custom values stay as they are.
+  16:9, 16:10 and 4:3 screens are unchanged.
 - **Possible crash right after a menu closes**: DS2Fix could look at a menu picture the game had just thrown away. It now
   forgets it the moment the game removes it.
 - **Gilt counter in its place after a resolution change**: with a HUD layout preset, changing the resolution while the

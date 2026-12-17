@@ -191,7 +191,7 @@ std::vector<Setting> Build() {
         std::vector<const wchar_t*> names(std::begin(hudpresets::kNames), std::end(hudpresets::kNames));
         add({"Interface/HUD layout", L"HUDLayout", L"Preset", "HUD layout preset",
              "Sets the place and size of every HUD part below at once, worked out for your resolution and screen "
-             "shape. Original = the game's layout. Compact = smaller and closer to the screen edges. Centered = on "
+             "shape. Original = the game's layout (the minimap in the screen's corner on ultrawide screens too). Compact = smaller and closer to the screen edges. Centered = on "
              "ultrawide screens the parts move in to the middle 16:9 area (nothing changes on 16:9 screens). "
              "Large = bigger, for a TV or readability. Moving or resizing a part yourself shows Custom.",
              K::Choice, 0, 0, 0, nullptr, hudpresets::kNames[hudpresets::kDefault], names, false, ApplyHudPreset});
@@ -1163,7 +1163,7 @@ void ApplyHudPreset() {
                 v.f = values[p][c];
                 Write(*s, v);
             }
-        // Every preset puts the minimap where the game does (it moves only with Custom).
+        // The minimap's values are for Custom (the presets place it without them: minimapmove::InCorner).
         for (const wchar_t* key : {L"MinimapX", L"MinimapY", L"MinimapScale"}) {
             const Setting* s = FindSetting(L"HUDLayout", key);
             if (!s || std::fabs(Read(*s).f - s->def) < 0.001f) continue;
@@ -1181,10 +1181,20 @@ void ApplyHudPreset() {
 // default (the part rows show only in Custom: going to Original would hide them while they are being edited).
 void SyncHudPreset() {
     const wchar_t* name = hudpresets::kNames[hudpresets::kCustom];
-    if (_wcsicmp(config::GetString(L"HUDLayout", L"Preset").c_str(), name) == 0) return;
-    config::SetString(L"HUDLayout", L"Preset", name);
-    fixes::hud::Reload();
-    ++g_generation;
+    if (_wcsicmp(config::GetString(L"HUDLayout", L"Preset").c_str(), name) != 0) {
+        config::SetString(L"HUDLayout", L"Preset", name);
+        fixes::hud::Reload();
+        ++g_generation;
+    }
+    // The other parts keep the preset's values; the minimap's corner on a wide screen has none yet.
+    const float x = fixes::hud::TakeMinimapCorner();
+    const Setting* s = FindSetting(L"HUDLayout", L"MinimapX");
+    if (x == 0 || !s || std::fabs(Read(*s).f - s->def) > 0.001f) return;
+    Value v;
+    v.f = x;
+    g_applyingHudPreset = true;
+    Write(*s, v);
+    g_applyingHudPreset = false;
 }
 }  // namespace
 
