@@ -37,7 +37,9 @@
 // HudStartTest (same flag file, from launch): the first 150 frames after every world entry (Continue, a load, a travel)
 // and every screen size change: each draw of the HUD's movies (fixes::hud::SetDrawTrace) and the hudcanvas clips the
 // layout moves, per frame. A frame drawn on screen (not held off screen, hudstartlogic.h) with a movie or a visible clip
-// elsewhere than at the end of the window (the finished layout) is a frame in a wrong layout. One "HudStartTest:
+// elsewhere than at the end of the window (the finished layout) is a frame in a wrong layout; so is the Soul Splitter
+// prompt on screen while it is to be hidden (hudstart::JudgeClip: its art faded out or the clip parked off screen shows
+// nothing). One "HudStartTest:
 // episode" line each (frames held, first frame shown, frames wrong); "HudStartTest: RESULT PASS|FAIL|SKIP"
 // "startcheck=<s>" seconds after the first world entry (default 420), FAIL if any judged episode had a wrong frame.
 // Judged: world entries, loads / travels (a loading screen since the last episode), resolution changes and windows that

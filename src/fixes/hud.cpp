@@ -1468,7 +1468,7 @@ void ApplySplitterPrompt(void* hud) {
     if (hudhide::HideSplitterPrompt(HideState())) {
         // Invisible and far off screen: whatever shows it (a call, its own timeline) can't bring it back into view.
         SetBool(root, kPromptPath + "._visible", false);
-        SetNumber(root, kPromptPath + "._y", -10000.0);
+        SetNumber(root, kPromptPath + "._y", hudstart::kParkedY);
         g_prompt.forcedHidden = true;
         g_prompt.pinned = true;  // the position is ours: restored or re-pinned below once shown again
         return;
@@ -2749,6 +2749,7 @@ void RequestMeasure() { g_measureNow = true; }
 void SetDrawTrace(void (*fn)(const DrawTrace&)) { g_drawTrace = fn; }
 
 bool HoldWanted() { return g_holdUpdate; }
+bool SplitterPromptHidden() { return hudhide::HideSplitterPrompt(HideState()); }
 
 void SetEditorOverride(int mode) {
     int old = g_editorHide.exchange(mode);

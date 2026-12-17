@@ -104,6 +104,8 @@ constexpr int kTraceMain = 6, kTraceGem = 7;
 void SetDrawTrace(void (*fn)(const DrawTrace&));
 // The last HUD update wants the HUD held off screen (game thread).
 bool HoldWanted();
+// The Soul Splitter prompt is to be hidden now: its setting, the gear icon's or the whole HUD (game thread).
+bool SplitterPromptHidden();
 
 // [HUD] AlwaysShow*: parts the game fades out when nothing happens, kept on screen in gameplay.
 enum AlwaysPart { kAlwaysHealth, kAlwaysPotions, kAlwaysGilt, kAlwaysParts };

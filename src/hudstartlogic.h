@@ -10,6 +10,7 @@
 // Before (v0.7.0): the parts showed in the game's layout (or placed from their whole stage) for about a second, until
 // the next once-a-second measurement.
 
+#include <cmath>
 #include <cstdint>
 
 namespace hudstart {
@@ -101,5 +102,35 @@ struct ViewEcho {
         return true;
     }
 };
+
+// The hudcanvas clips HudStartTest judges, one frame of one clip. What counts is what the screen shows:
+//   - a clip with its art faded out shows nothing wherever it is. The Soul Splitter prompt is always at its place and
+//     `_visible`; its art (internal_mc) is at alpha 0 until the game calls SplitterPrompt_Show;
+//   - the parked place (far off screen: hidden, e.g. the game hides the HUD for a conversation) is not a place of the
+//     layout: the frames before it are compared with the last place the clip had on screen;
+//   - a clip that shows while it is to be hidden is wrong wherever it is.
+constexpr double kParkedY = -10000;  // where fixes/hud.cpp puts the Splitter prompt while it is hidden
+struct ClipFrame {
+    bool have = false;        // its values could be read
+    bool visible = false;     // its _visible
+    bool wantHidden = false;  // a setting or the hide-UI flag hides it
+    double artAlpha = 100;    // _alpha of the art inside
+    double x = 0, y = 0, sx = 0, sy = 0;
+    bool parked() const { return y <= kParkedY + 1; }
+    bool shows() const { return have && visible && artAlpha > 0 && !parked(); }
+    bool samePlace(const ClipFrame& o) const {
+        return std::fabs(x - o.x) <= 0.75 && std::fabs(y - o.y) <= 0.75 && std::fabs(sx - o.sx) <= 0.75 &&
+               std::fabs(sy - o.sy) <= 0.75;
+    }
+};
+// A frame whose place can be the finished layout's.
+inline bool ClipHasPlace(const ClipFrame& c) { return c.have && !c.parked(); }
+enum class ClipVerdict { Fine, Elsewhere, ShownWhileHidden };
+// `finished`: the clip's last frame with a place (null = none).
+inline ClipVerdict JudgeClip(const ClipFrame& c, const ClipFrame* finished) {
+    if (!c.shows()) return ClipVerdict::Fine;
+    if (c.wantHidden) return ClipVerdict::ShownWhileHidden;
+    return finished && !c.samePlace(*finished) ? ClipVerdict::Elsewhere : ClipVerdict::Fine;
+}
 
 }  // namespace hudstart

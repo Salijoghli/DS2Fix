@@ -86,3 +86,33 @@ TEST_CASE("hudstart: our own viewport handed back by the game stands for the gam
     e.Handed(&a, game, game);
     CHECK_FALSE(e.Echo(&a, game, g));
 }
+
+TEST_CASE("hudstart: a hudcanvas clip is judged by what the screen shows") {
+    using V = hs::ClipVerdict;
+    const hs::ClipFrame place{true, true, false, 100, 1062.5, 155.9, 75.2, 75.2};
+    hs::ClipFrame faded = place, parked = place, elsewhere = place;
+    faded.artAlpha = 0;
+    parked.visible = false, parked.wantHidden = true, parked.y = hs::kParkedY;
+    elsewhere.x = 598, elsewhere.y = 112.7;
+    CHECK(hs::JudgeClip(place, &place) == V::Fine);
+    CHECK(hs::JudgeClip(elsewhere, &place) == V::Elsewhere);
+    // The HUD hidden for a conversation a second after a shop closed (2026-12-17): the parked place is never the
+    // finished layout, so the second before it is fine, with the prompt showing or not.
+    CHECK_FALSE(hs::ClipHasPlace(parked));
+    CHECK(hs::ClipHasPlace(faded));
+    CHECK(hs::JudgeClip(parked, &place) == V::Fine);
+    CHECK(hs::JudgeClip(place, nullptr) == V::Fine);
+    // Faded out (the game didn't ask for it): nothing on screen wherever it is.
+    hs::ClipFrame fadedElsewhere = elsewhere;
+    fadedElsewhere.artAlpha = 0;
+    CHECK(hs::JudgeClip(fadedElsewhere, &place) == V::Fine);
+    // Hidden by a setting but on screen: wrong, also at its own place and when it is never parked.
+    hs::ClipFrame leak = place;
+    leak.wantHidden = true;
+    CHECK(hs::JudgeClip(leak, &place) == V::ShownWhileHidden);
+    CHECK(hs::JudgeClip(leak, nullptr) == V::ShownWhileHidden);
+    leak.artAlpha = 25;  // fading in
+    CHECK(hs::JudgeClip(leak, nullptr) == V::ShownWhileHidden);
+    leak.visible = false;
+    CHECK(hs::JudgeClip(leak, nullptr) == V::Fine);
+}

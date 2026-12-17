@@ -19,10 +19,11 @@
 #include "fixes/hud.h"
 #include "gfx.h"
 #include "hudpresetlogic.h"
+#include "hudstartlogic.h"
 #include "log.h"
 #include "minimapmovelogic.h"
-#include "timing.h"
 #include "probedelay.h"
+#include "timing.h"
 
 namespace hudtest {
 namespace {
@@ -530,10 +531,8 @@ struct Mov {
     int l = 0, t = 0, w = 0, h = 0, dl = 0, dt = 0, dw = 0, dh = 0;
     int bw = 0, bh = 0;
 };
-struct ClipRec {
-    bool have = false, visible = false;
-    double x = 0, y = 0, sx = 0, sy = 0;
-};
+constexpr int kSplitterClip = 5;  // in kClips: its art is faded out until the game shows it
+using ClipRec = hudstart::ClipFrame;
 struct FrameRec {
     bool update = false;
     Mov mov[kMovies];
@@ -562,10 +561,6 @@ FrameRec* At(uint64_t frame) {
 bool Near(int a, int b) { return std::abs(a - b) <= 1; }
 bool SameBox(const Mov& a, const Mov& b) { return Near(a.l, b.l) && Near(a.t, b.t) && Near(a.w, b.w) && Near(a.h, b.h); }
 bool SameDef(const Mov& a, const Mov& b) { return Near(a.dl, b.dl) && Near(a.dt, b.dt) && Near(a.dw, b.dw) && Near(a.dh, b.dh); }
-bool SameClip(const ClipRec& a, const ClipRec& b) {
-    return std::fabs(a.x - b.x) <= 0.75 && std::fabs(a.y - b.y) <= 0.75 && std::fabs(a.sx - b.sx) <= 0.75 &&
-           std::fabs(a.sy - b.sy) <= 0.75;
-}
 
 // Judges the recorded episode: every frame drawn on screen (not held) must show each movie / clip where it is at the
 // end of the window (the finished layout). Under g_mutex.
@@ -584,7 +579,7 @@ void Judge() {
         for (int m = 0; m < kMovies; ++m)
             if (!haveM[m] && g_recs[i].mov[m].seen) refM[m] = g_recs[i].mov[m], haveM[m] = true;
         for (int c = 0; c < kClipN; ++c)
-            if (!haveC[c] && g_recs[i].update && g_recs[i].clip[c].have) refC[c] = g_recs[i].clip[c], haveC[c] = true;
+            if (!haveC[c] && g_recs[i].update && hudstart::ClipHasPlace(g_recs[i].clip[c])) refC[c] = g_recs[i].clip[c], haveC[c] = true;
     }
     // Settled: the last 20 recorded frames already show the reference (else the window ended mid-change).
     bool settled = true;
@@ -593,7 +588,7 @@ void Judge() {
         for (int m = 0; m < kMovies; ++m)
             if (r.mov[m].seen && !r.mov[m].held && haveM[m] && !SameBox(r.mov[m], refM[m])) settled = false;
         for (int c = 0; c < kClipN; ++c)
-            if (r.update && r.clip[c].have && haveC[c] && !SameClip(r.clip[c], refC[c])) settled = false;
+            if (r.update && hudstart::ClipHasPlace(r.clip[c]) && haveC[c] && !r.clip[c].samePlace(refC[c])) settled = false;
     }
     int held = 0, wrong = 0, firstShown = -1, settledAt = 0;
     std::string firstWrong;
@@ -627,10 +622,12 @@ void Judge() {
         bool canvasShown = r.mov[fixes::hud::kTraceMain].seen && !r.mov[fixes::hud::kTraceMain].held;
         for (int c = 0; c < kClipN && r.update; ++c) {
             const ClipRec& v = r.clip[c];
-            if (!v.have || !haveC[c] || SameClip(v, refC[c])) continue;
-            differs = true;
-            if (!canvasShown || !v.visible) continue;
+            if (haveC[c] && hudstart::ClipHasPlace(v) && !v.samePlace(refC[c])) differs = true;
+            const hudstart::ClipVerdict verdict = hudstart::JudgeClip(v, haveC[c] ? &refC[c] : nullptr);
+            if (!canvasShown || verdict == hudstart::ClipVerdict::Fine) continue;
             bad = true;
+            if (why.empty() && verdict == hudstart::ClipVerdict::ShownWhileHidden)
+                why = std::format("{} shown at x {:.1f} y {:.1f} although it is to be hidden", kClips[c], v.x, v.y);
             if (why.empty())
                 why = std::format("{} x {:.1f} y {:.1f} scale {:.1f} (finished layout x {:.1f} y {:.1f} scale {:.1f})",
                                   kClips[c], v.x, v.y, v.sx, refC[c].x, refC[c].y, refC[c].sx);
@@ -730,6 +727,10 @@ void OnUpdate(void*, void* movie) {
                      gfx::GetNumber(root, (p + "._xscale").c_str(), k.sx) &&
                      gfx::GetNumber(root, (p + "._yscale").c_str(), k.sy);
             k.visible = !gfx::GetNumber(root, (p + "._visible").c_str(), v) || v != 0;
+            if (c == kSplitterClip) {
+                if (!gfx::GetNumber(root, (p + ".internal_mc._alpha").c_str(), k.artAlpha)) k.artAlpha = 100;
+                k.wantHidden = fixes::hud::SplitterPromptHidden();
+            }
         }
     }
     if (g_firstWorld > 0 && timing::Seconds() - g_firstWorld > g_reportAfter) {
