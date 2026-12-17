@@ -126,6 +126,7 @@ struct Part {
     Rect def;
     double px = 0, py = 0;
     double unit = 1;
+    double drift = 0;  // the health part only: HealthDrift
 };
 
 struct Layout {
@@ -373,13 +374,28 @@ inline Rect PlaceDockedSide(const Part& f, const Layout& fl, const Part& lead, c
     return mirrored ? Mirror(r, w) : r;
 }
 
+// On a screen wider than 16:9 the clips of the health group (potion slots, combo counter) drift away from the health
+// part: they stay in the middle 16:9 area, the health movie's box is placed from the left edge. How far (pixels) beside
+// their 16:9 distance: `originL` = where the health movie's stage starts (pixels; kHealthLeft units at 16:9: its box at
+// -84 of 2560). Docked parts take it back (BesideHealth, Part::drift of the health part).
+inline constexpr double kHealthLeft = -42;
+inline double HealthDrift(double originL, double w, double h) {
+    const double room = (w - h * 16 / 9) / 2;
+    return room < 1 ? 0.0 : std::max(0.0, room - originL + kHealthLeft * h / 720);
+}
+inline Rect BesideHealth(const Rect& f, double drift) { return {f.l - drift, f.t, f.r - drift, f.b}; }
+inline Part BesideHealth(Part f, const Part& lead) {
+    f.def = BesideHealth(f.def, lead.drift);
+    return f;
+}
+
 // A follower's layout in a preset: the leader's scale, no move of its own (PlaceDocked keeps it under the leader).
 inline Layout Follow(const Layout& leadLayout) { return {0, 0, leadLayout.scale}; }
 
 // Where part `i` ends up with layouts `l` (pixels, unmirrored): Place, or PlaceDocked under its leader.
 inline Rect PlaceAny(int i, const Part (&parts)[kParts], const Layout (&l)[kParts], double w, double h) {
     int lead = kLeader[i];
-    if (lead >= 0 && parts[lead].valid) return PlaceDocked(parts[i], l[i], parts[lead], l[lead], w, h);
+    if (lead >= 0 && parts[lead].valid) return PlaceDocked(BesideHealth(parts[i], parts[lead]), l[i], parts[lead], l[lead], w, h);
     return Place(parts[i], l[i], w, h);
 }
 
@@ -437,7 +453,7 @@ inline void PlaceAll(const Part (&parts)[kParts], const Layout (&l)[kParts], con
         if (x.lead >= 0 && g < 0) continue;  // its leader was not measured: where it goes is not known
         Part f;
         f.valid = true;
-        f.def = x.def;
+        f.def = g == 0 ? BesideHealth(x.def, parts[0].drift) : x.def;
         f.unit = 1;
         ScaleAnchor(f.def, w, h, f.px, f.py);
         out.r[out.n] = g >= 0 ? PlaceDocked(f, {0, 0, l[g].scale}, parts[g], l[g], w, h) : x.Drawn();
@@ -817,10 +833,11 @@ inline Rect PlaceCorner(int i, const Part (&parts)[kParts], const Layout (&l)[kP
     int corner = s.corner, lead = kLeader[i];
     if (!CornerBottom(corner)) {
         bool m = i == 2 ? CornerMirrorX(corner, 2) : CornerRight(corner) && MirroredWithHealth(i);
-        if (lead >= 0 && parts[lead].valid) return PlaceDockedSide(parts[i], l[i], parts[lead], l[lead], s.w, s.h, m);
+        if (lead >= 0 && parts[lead].valid) 
+            return PlaceDockedSide(BesideHealth(parts[i], parts[lead]), l[i], parts[lead], l[lead], s.w, s.h, m);
         return PlaceSide(parts[i], l[i], s.w, s.h, m);
     }
-    Part p = CornerPart(s, i, parts[i]);
+    Part p = CornerPart(s, i, lead == 0 && parts[0].valid ? BesideHealth(parts[i], parts[0]) : parts[i]);
     Layout li = CornerValues(corner, i, l[i]);
     if (lead >= 0 && parts[lead].valid)
         return PlaceDocked(p, li, CornerPart(s, lead, parts[lead]), CornerValues(corner, lead, l[lead]), s.w, s.h);
@@ -834,14 +851,15 @@ inline Rect PlaceCornerExtra(const Extra& x, const Part (&parts)[kParts], const 
     int corner = s.corner, g = x.lead;
     Part f;
     f.valid = true;
-    f.def = x.def;
+    const Rect own = g == 0 ? BesideHealth(x.def, parts[0].drift) : x.def;
+    f.def = own;
     f.unit = 1;
     ScaleAnchor(f.def, s.w, s.h, f.px, f.py);
     if (!CornerBottom(corner)) {
         bool m = g == 0 ? CornerRight(corner) : CornerMirrorX(corner, 2);
         return PlaceDockedSide(f, {0, 0, l[g].scale}, parts[g], l[g], s.w, s.h, m);
     }
-    f.def = g == 0 ? CornerCombo(s, x.def) : CornerMirrorX(corner, 2) ? Mirror(x.def, s.w) : x.def;
+    f.def = g == 0 ? CornerCombo(s, own) : CornerMirrorX(corner, 2) ? Mirror(x.def, s.w) : x.def;
     ScaleAnchor(f.def, s.w, s.h, f.px, f.py);
     return PlaceDocked(f, {0, 0, l[g].scale}, CornerPart(s, g, parts[g]), CornerValues(corner, g, l[g]), s.w, s.h);
 }

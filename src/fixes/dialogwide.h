@@ -10,6 +10,10 @@ namespace fixes::dialogwide {
 // thread). `box` is the viewport the game gives it. True when `out` is to be used instead.
 bool OnViewport(void* movie, void* root, const ::dialogwide::Box& box, int bufferW, int bufferH, ::dialogwide::Box& out);
 
+// The game destroys this movie (hud.cpp's destructor hook): the next one at its address is another one (the wipe as a menu
+// closes comes a frame after the menu's movies are gone).
+void Forget(void* movie);
+
 // For the dialogwidetest probe: the dialog last drawn (also on 16:9 screens). Game thread.
 struct Seen {
     void* movie = nullptr;

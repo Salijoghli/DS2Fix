@@ -2,6 +2,8 @@
 // game gave in a test session at each size.
 #include <doctest/doctest.h>
 
+#include <cmath>
+
 #include "dialogwidelogic.h"
 
 using namespace dialogwide;
@@ -49,8 +51,49 @@ TEST_CASE("which of the game's movies are centred on wide screens") {
     CHECK(KindOf("ui_merchant/GenericItemPopup.swf") == Kind::Panel);
     CHECK(KindOf("ui_hud/HudItemPopup.swf") == Kind::Other);  // HUD parts are placed by the HUD layout
     CHECK(KindOf("ui_core/HudHealth.swf") == Kind::Other);
-    CHECK(KindOf("ui_inventory/CharacterMenu_Inventory.swf") == Kind::Other);
+    CHECK(KindOf("ui%5Fcore/Menu%5FBG") == Kind::Cover);
+    CHECK(KindOf("ui%5Fcore/MenuTransitionOut") == Kind::Stretch);
+    CHECK(KindOf("ui%5Finventory/ChronicleMenu%5FQuest") == Kind::Map);
+    CHECK(KindOf("ui_chronicle/ChronicleMenu_QuestInventory") == Kind::Other);
+    CHECK(KindOf("ui%5Finventory/CharacterMenu%5FInventory") == Kind::Page);
     CHECK(KindOf("") == Kind::Other);
+}
+
+TEST_CASE("a background or wipe fills the wide screen about its middle") {
+    for (auto [w, h] : {std::pair{2560, 1080}, {3440, 1440}, {3840, 1600}, {5120, 1440}}) {
+        CAPTURE(w);
+        const double room = SideRoom(w, h);
+        for (bool keep : {true, false}) {
+            const Span s = Fill(w, h, keep);
+            CHECK(s.x == doctest::Approx(-room));
+            CHECK(s.x + kStageW * s.sx / 100 == doctest::Approx(kStageW + room));
+            CHECK(s.y + kStageH / 2 * s.sy / 100 == doctest::Approx(kStageH / 2));
+            CHECK(s.sy == doctest::Approx(keep ? s.sx : 100));
+        }
+    }
+    const Span s = Fill(2560, 1440, true);
+    CHECK(s.x == 0);
+    CHECK(s.sx == 100);
+    CHECK(s.sy == 100);
+}
+
+TEST_CASE("a layer goes on beside its edge without a line") {
+    for (auto [w, h] : {std::pair{2560, 1080}, {3440, 1440}, {3840, 1600}, {5120, 1440}, {2560, 720}})
+        for (auto [edge, rightOf] : {std::pair{-7.0, true}, {1283.0, false}, {0.0, true}, {1280.0, false}}) {
+            CAPTURE(w);
+            CAPTURE(edge);
+            const double a = 0.5, u = h / kStageH, room = SideRoom(w, h), px = (room + edge) * u;
+            const Seam s = SeamAt(edge, rightOf, a, w, h);
+            const double p0 = (room + s.from) * u, p1 = (room + s.to) * u;
+            CHECK(p1 - p0 == doctest::Approx(1));  // one whole pixel
+            CHECK(p0 == doctest::Approx(std::round(p0)));
+            CHECK(px >= p0 - 1e-5);
+            CHECK(px <= p1 + 1e-5);
+            const double covered = rightOf ? p1 - px : px - p0;
+            CHECK((1 - a * covered) * (1 - s.alpha) == doctest::Approx(1 - a));  // as dark as the rest
+            CHECK(s.alpha >= -1e-6);
+            CHECK(s.rest == (rightOf ? s.from : s.to));
+        }
 }
 
 TEST_CASE("list dialog: any other viewport is left alone") {
