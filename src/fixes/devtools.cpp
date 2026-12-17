@@ -45,6 +45,7 @@
 #include "bosslogic.h"
 #include "diag/diag.h"
 #include "devplaces_list.h"
+#include "shoptest.h"
 #include "fixes/appearance.h"
 #include "fixes/camera.h"
 #include "fixes/captions.h"
@@ -1032,6 +1033,11 @@ void Execute(void* movie, const std::string& raw) {
             }
         Guard("script");
         return ScriptCall(movie, parts) ? Note("script " + arg + " called") : Fail("script " + arg + ": no ExternalInterface call seen yet");
+    }
+    if (cmd == "shop") {
+        Guard("shop");
+        std::string why;
+        return shoptest::OpenShop(why) ? Note("shop: " + why + " opened") : Fail("shop: " + why);
     }
     if (cmd == "wait") {
         g_run.phase = Phase::Wait;

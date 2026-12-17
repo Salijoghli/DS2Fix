@@ -49,4 +49,6 @@
 namespace shoptest {
 // After fixes::shop and fixes::gun. Zero cost without the flag file.
 void Install(const std::wstring& gameDir);
+// Dev toolkit's shop=open: Vulgrim's shop as the probe opens it (without the probe). Game thread, in gameplay.
+bool OpenShop(std::string& why);
 }  // namespace shoptest

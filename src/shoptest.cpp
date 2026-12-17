@@ -276,6 +276,17 @@ int CallShowMerchant(void* merchant, void* player) {
         return -1;
     }
 }
+void FindDirect() {
+    scriptvm::Init();
+    if (uintptr_t at = memory::Resolve(patches::kShowMerchantCall))
+        g_showMerchant = reinterpret_cast<ShowMerchant_t>(memory::RelTarget(at, 1, 5));
+    if (uintptr_t at = memory::Resolve(patches::kMerchantList)) {
+        g_globals = reinterpret_cast<Globals_t>(memory::RelTarget(at, 1, 5));
+        g_getList = reinterpret_cast<GetList_t>(memory::RelTarget(at + 13, 1, 5));
+    }
+    if (uintptr_t at = memory::Resolve(patches::kDialogManagerRef))
+        g_managerRef = reinterpret_cast<void**>(memory::RelTarget(at, 3, 7));
+}
 // Every 10 s (at most 3 tries) until the shop is in front (its transition takes ~1 s).
 void TryDirect(double now) {
     if (g_directTries >= 3 || now - g_directAt < 10 || !fixes::gamestate::InGameplay()) return;
@@ -1015,17 +1026,7 @@ void Install(const std::wstring& gameDir) {
     if (uintptr_t ret = memory::Resolve(patches::kSellGoldReturn))
         g_addCurrency = reinterpret_cast<AddCurrency_t>(memory::RelTarget(ret - 5, 1, 5));
     g_addBoatmanFn = memory::Resolve(patches::kAddBoatmanCoins);
-    if (g_direct) {
-        scriptvm::Init();
-        if (uintptr_t at = memory::Resolve(patches::kShowMerchantCall))
-            g_showMerchant = reinterpret_cast<ShowMerchant_t>(memory::RelTarget(at, 1, 5));
-        if (uintptr_t at = memory::Resolve(patches::kMerchantList)) {
-            g_globals = reinterpret_cast<Globals_t>(memory::RelTarget(at, 1, 5));
-            g_getList = reinterpret_cast<GetList_t>(memory::RelTarget(at + 13, 1, 5));
-        }
-        if (uintptr_t at = memory::Resolve(patches::kDialogManagerRef))
-            g_managerRef = reinterpret_cast<void**>(memory::RelTarget(at, 3, 7));
-    }
+    if (g_direct) FindDirect();
     if (gfx::Install()) gfx::AddInvokeFilter(&OnInvoke);
     if (gfx::InstallExternal()) gfx::AddExternalFilter(&OnExternal);
     fixes::framelimiter::AddTickListener(&OnTick);
@@ -1036,5 +1037,22 @@ void Install(const std::wstring& gameDir) {
                  g_prompts ? " (prompts too)" : "", g_names ? "on" : "off",
                  g_direct ? "directly (showMerchant)" : g_go ? "travel to Vulgrim, talk" : "talk to a merchant nearby",
                  g_delay);
+}
+
+bool OpenShop(std::string& why) {
+    if (!g_getPlayer) g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
+    if (!g_showMerchant) FindDirect();
+    void* objs[32];
+    const int n = g_showMerchant && g_managerRef && scriptvm::Ready() ? MerchantObjects(objs, 32) : 0;
+    for (int i = 0; i < n; ++i) {
+        const std::string cls = scriptvm::ClassName(objs[i]);
+        if (!Contains(cls, "vulgrim")) continue;
+        void* player = Player();
+        const int r = player ? CallShowMerchant(objs[i], player) : 1;
+        why = r < 0 ? "exception" : r == 1 ? "no dialog manager or player yet" : cls;
+        return r == 0 || r == 2;
+    }
+    why = "no Vulgrim among the merchants (" + std::to_string(n) + ")";
+    return false;
 }
 }  // namespace shoptest

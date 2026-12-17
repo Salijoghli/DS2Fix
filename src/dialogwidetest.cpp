@@ -11,6 +11,7 @@
 #include <format>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "dialogwidelogic.h"
@@ -20,6 +21,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/resolution.h"
+#include "fixes/shadows.h"
 #include "gfx.h"
 #include "input.h"
 #include "log.h"
@@ -147,6 +149,46 @@ void Look(const char* name, bool popup, Step next, double now) {
     if (now - g_shotAt > 0.8) Go(next, now);
 }
 
+// The potion slots keep the distance from the health bars they have at the start size (the HUD layout preset docks them
+// there; the game leaves them in the middle 16:9 area). In HUD units, as drawn.
+void JudgePotions() {
+    static double want = NAN;
+    fixes::hud::MeasuredRect m[fixes::hud::kMeasuredRects];
+    int w = 0, h = 0;
+    uint64_t f = 0;
+    if (!fixes::hud::Measured(m, w, h, f)) return;
+    if (!std::isnan(want) && !dw::Wide(w, h)) return;  // narrower than 16:9: the game's own distances
+    const fixes::hud::MeasuredRect *health = nullptr, *potions = nullptr;
+    for (const auto& r : m) {
+        if (std::string_view(r.name) == "Health") health = &r;
+        if (std::string_view(r.name) == "Potions") potions = &r;
+    }
+    static double pipsWant = NAN;  // the gun's ammo pips and the gear icon the same way
+    const fixes::hud::MeasuredRect *gear = nullptr, *pips = nullptr;
+    for (const auto& r : m) {
+        if (std::string_view(r.name) == "Gear") gear = &r;
+        if (std::string_view(r.name) == "Ammo pips") pips = &r;
+    }
+    if (gear && pips && gear->valid && pips->valid && h > 0) {
+        // To the icon art's centre as drawn (its content's edge moves with the ink).
+        const double k = gear->dr > gear->dl ? (gear->r - gear->l) / (gear->dr - gear->dl) : 1;
+        // ... and to the pips' middle: they glow, 8 units wider on each side, when they come back.
+        const double d = (gear->l + (gear->artC - gear->dl) * k - (pips->l + pips->r) / 2) * 720 / h;
+        logger::Info("DialogWideTest: {}x{} gear {:.1f}..{:.1f} (game's {:.1f}..{:.1f}, art {:.1f}), ammo {:.1f}..{:.1f} (game's "
+                     "{:.1f}..{:.1f}), frame {}",
+                     w, h, gear->l, gear->r, gear->dl, gear->dr, gear->artC, pips->l, pips->r, pips->dl, pips->dr, f);
+        if (std::isnan(pipsWant)) pipsWant = d;
+        else Note(std::fabs(d - pipsWant) < 3, std::format("ammo {:.0f} from the gear icon (want {:.0f})", d, pipsWant));
+    } else Note(false, "ammo pips not measured");
+    if (!health || !potions || !health->valid || !potions->valid || !(h > 0)) return Note(false, "potion slots not measured");
+    const double gap = (potions->l - health->l) * 720 / h;
+    if (std::isnan(want)) {
+        want = gap;
+        return;
+    }
+    Note(std::fabs(gap - want) < 8, std::format("potions {:.0f} from the bars (want {:.0f})", gap, want));
+}
+
 void FitSizes() {
     HWND wnd = fixes::borderless::Window();
     MONITORINFO mi{sizeof mi};
@@ -180,6 +222,7 @@ void OnTick() {
             if (!fixes::hud::Measured(m, w, h, f)) return;
             g_sizes.insert(g_sizes.begin(), Size{w, h});
             logger::Info("DialogWideTest: start size {}x{}, then {} more", w, h, g_sizes.size() - 1);
+            JudgePotions();
             return Go(Step::Open, now);
         }
         case Step::Open:
@@ -244,6 +287,11 @@ void OnTick() {
                 std::string text;
                 const bool ok = fixes::resolution::PicturesFit(g_sizes[g_at].h, text);
                 Note(ok, std::format("{}x{}: {}", g_sizes[g_at].w, g_sizes[g_at].h, text));
+                static uint32_t before = 0;  // still lights (shadows.cpp): marked again after this size's device reset
+                const auto l = fixes::shadows::GetStillLights();
+                Note(l.hooked && l.redraws > before && !l.pending, std::format("still lights {} ({} resets)", l.lights, l.resets));
+                before = l.redraws;
+                JudgePotions();
             }
             return Go(Step::Open, now);
         case Step::Done: return;
