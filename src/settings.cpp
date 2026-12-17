@@ -660,8 +660,8 @@ std::vector<Setting> Build() {
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
     }
 
-    // ---- Cheats
-    {
+    // ---- Cheats (none with [Cheats] ShowTab = 0: a tab without settings isn't shown)
+    if (CheatsShown()) {
         using namespace fixes::cheats;
         constexpr const char* kOff = "Turn on Enable cheats to use these";
         add({"Cheats", L"Cheats", L"Enabled", "Enable cheats",
@@ -1034,6 +1034,11 @@ std::vector<Setting> Build() {
     return s;
 }
 }  // namespace
+
+bool CheatsShown() {
+    static const bool shown = config::GetBool(L"Cheats", L"ShowTab", true);
+    return shown;
+}
 
 const std::vector<Setting>& All() {
     static const std::vector<Setting> s = Build();

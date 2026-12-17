@@ -75,6 +75,9 @@ struct Setting {
 bool ChoiceOffered(const Setting& s, size_t k, const std::wstring& current);
 
 const std::vector<Setting>& All();
+// [Cheats] ShowTab (DS2Fix.ini only, read once at start). False: All() has no Cheats settings, so Mod Settings has no
+// such tab, and cheats.cpp keeps the master switch off whatever [Cheats] Enabled says.
+bool CheatsShown();
 // Tabs in display order (the part of Setting::group before the '/').
 std::vector<const char*> Groups();
 // Setting::group is "Tab/Section": the tab, and the heading inside the tab (empty without a '/').

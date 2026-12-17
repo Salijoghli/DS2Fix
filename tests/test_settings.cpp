@@ -56,6 +56,7 @@ TEST_CASE("every ini setting is in the menu, and every menu setting is in the in
     for (auto& s : settings::All())
         if (s.kind != settings::Kind::Action && !s.get) registry.insert({s.section, s.key});
 
+    registry.insert({L"Cheats", L"ShowTab"});  // takes the Cheats tab away, so on purpose not in the menus
     for (auto& [section, keys] : ini) {
         for (auto& [key, value] : keys) {
             CAPTURE(N(section + L"." + key));
