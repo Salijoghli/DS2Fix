@@ -357,6 +357,12 @@ struct Box {
     bool valid = false;
 };
 
+// The square in the middle of the gear movie's box: where its 300 x 300 stage is drawn (the box is wider on wide screens).
+Box GearSquare(Box b) {
+    if (b.width > b.height) b.left += (b.width - b.height) / 2, b.width = b.height;
+    return b;
+}
+
 // ---- layout: move / scale elements ([HUDLayout]) ----
 struct LayoutElem {
     const wchar_t* key;   // ini key prefix: <key>X, <key>Y, <key>Scale
@@ -1504,6 +1510,7 @@ void ApplySplitterPrompt(void* hud) {
         icon = g_layout[kGearPart].content;
         haveIcon = g_layout[kGearPart].haveContent;
     }
+    gear = GearSquare(gear), gearDef = GearSquare(gearDef);  // the box kAnchorX / kAnchorY are for
     if (!main.valid || !gear.valid) {  // gear icon not drawn yet (or no viewport hook): leave it where the game has it
         if (g_prompt.pinned) RestorePrompt(root);
         if (!g_prompt.noBoxLogged && !g_setViewport) {
@@ -1614,6 +1621,11 @@ StageRect ToStage(const Box& main, const Box& b) {
     return {(b.left - ox) / s, (b.top - oy) / s, b.width / s, b.height / s};
 }
 
+double GearDriftNow(const Box& main, const Box& def) {  // hudcanvas stage units
+    const StageRect d = ToStage(main, def);
+    return hudpresets::GearDrift(d.x, d.w, d.h, main.bufferWidth, main.bufferHeight);
+}
+
 void RestoreFollower(void* root, Follower& f) {
     std::string p(f.path);
     SetNumber(root, p + "._x", f.baseX);
@@ -1643,6 +1655,9 @@ void ApplyGearFollowers(void* hud) {
         icon = g_layout[kGearPart].content;
         haveIcon = g_layout[kGearPart].haveContent;
     }
+    // Wide screens: the icon's own place, and the game's distance between it and these two at 16:9.
+    const double drift = main.valid && def.valid ? GearDriftNow(main, def) : 0;
+    gear = GearSquare(gear), def = GearSquare(def);
     // HealthSide = Right: the gear icon is at the top-left, the pips and the meter go to its other side.
     bool mirror = g_layout[kGearPart].mirror;
     hudpresets::Rect iconDef, iconNow;  // the icon art in hudcanvas stage units: game's place / drawn
@@ -1654,14 +1669,16 @@ void ApplyGearFollowers(void* hud) {
         else if (!haveIcon) icon = {0, 0, sw, sh};
         iconDef = PxToStage(main, StageToBox(icon, def, sw, sh));
         iconNow = PxToStage(main, StageToBox(icon, gear, sw, sh));
+        iconDef.l -= drift, iconDef.r -= drift;
     }
     // Box not moved or scaled (or not drawn yet): the game's own place.
     bool follow = main.valid && gear.valid && def.valid &&
-                  (gear.left != def.left || gear.top != def.top || gear.width != def.width || gear.height != def.height);
+                  (drift > 0.5 || gear.left != def.left || gear.top != def.top || gear.width != def.width || gear.height != def.height);
     StageRect g{}, d{};
     if (follow) {
         g = ToStage(main, gear);
         d = ToStage(main, def);
+        d.x -= drift;
     }
     for (auto& f : g_followers) {
         if (!root) {
@@ -2139,6 +2156,15 @@ void Measure(void* hud) {
                  base[1] + base[3] / 100 * local.b};
         if (x.index == kMinimapRect && g_minimap.moved && g_minimap.root == hudRoot)
             d = minimapmove::Undo(g_minimap.applied, c);
+        if (base) {  // these belong to the gear icon: where they are beside it at 16:9 (ApplyGearFollowers)
+            Box gd;
+            {
+                std::lock_guard lock(g_boxMutex);
+                gd = g_gearDefaultBox;
+            }
+            const double drift = gd.valid && gd.bufferWidth == main.bufferWidth ? GearDriftNow(main, gd) : 0;
+            d.l += drift, d.r += drift;
+        }
         if (base || x.index == kMinimapRect) {
             hudpresets::Rect dp = StageToBox(d, main, kStageW, kStageH);
             m.dl = dp.l, m.dt = dp.t, m.dr = dp.r, m.db = dp.b;

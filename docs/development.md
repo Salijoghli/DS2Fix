@@ -1568,6 +1568,21 @@ WeaponUpgradeDialog (name hash search; the shard window opened without a movie),
 its result screen (only a sample script has). InfoDialog's Accept takes no click at any size
 (`navbar.cpp` leaves popups alone).
 
+**The gear icon's companions on wide screens** (`hudpresets::GearDrift`, `GearSquare` in hud.cpp): at 2560x1080 the game's box for
+the gear movie is 400 x 300 units at x 1042 (16:9: 300 x 300 at 941.5), with the square stage in its middle, so the icon is 150.5
+units further right; the ammo pips, the overheat meter and the Soul Splitter prompt are hudcanvas clips and stay. Their distance is
+now taken from the 16:9 place, and the prompt's anchor from the square.
+
+**Still lights after a device reset** (`shadows.cpp`, patch `shadows.entries`): the shadow pass (0x1407645E4) keeps an entry per
+shadowed light in a std::map (renderer +0xD60, key = light +0x250): map references, kind +0x30, size +0x34, used +0x36, and +0x38 =
+"drawn" (spot lights 1, point lights a bit per face). A light with nothing moving in range is drawn while that is 0, then kept. A
+reset makes every target again from its size, empty, and leaves +0x38. Two frame captures at the Tree of Death's portal, before and
+after 1440p -> 1080p -> 1440p: of 43 light draws only the two whose map the frame doesn't draw changed, to nothing. The mark is set
+to 0 for every entry before the first shadow pass after a reset (`Shadows: device reset: 2 still light(s) ...`).
+
+**Wide-screen self-check** (test sessions, `SelfCheck` in dialogwide.cpp): one line per movie and showing, `Menus: check '<movie>'
+2560x1080: ok`, from the background's bounds read back from the movie; tools/regress.py counts them for 17 screens.
+
 **Pictures sized once at the start** (`resolution.cpp` ResizePictures, `smallfix::PictureSize`): 0x1401193C0 makes three square
 targets of the largest power of two not above the screen's height: app +0x210 (Death in the inventory), and the views at +0x218
 / +0x220 (the portals; size +0x1D0 / +0x1D2, target +0x1C8). They are drawn with the screen's own depth and light buffers, so

@@ -909,6 +909,13 @@ TEST_CASE("the gear icon's content comes from its art, not from its movie's chan
     CHECK(hp::Near(hp::GearContent({76.8, 4, 300, 280}, false, art), {76.8, 4, 300, 280}, 0.01));
 }
 
+TEST_CASE("wide screens: the gear icon's own place, for the ammo, overheat meter and Soul Splitter prompt beside it") {
+    // The game's box for the gear movie in hudcanvas units, as logged 2026-12-18.
+    CHECK(hp::GearDrift(941.5, 300, 300, 2560, 1440) == 0);                           // 16:9
+    CHECK(hp::GearDrift(1042, 400, 300, 2560, 1080) == doctest::Approx(150.5));       // 21:9: centred in a wider box
+    CHECK(hp::GearDrift(1042, 400, 300, 1920, 1200) == 0);                            // narrower than 16:9: the game's own
+}
+
 TEST_CASE("wide screens: the potion slots keep their 16:9 distance to the health bars") {
     // The health movie's box as logged 2026-12-17 (600 x 256 stage, centred in it); the slots in the middle 16:9 area.
     struct Case {
