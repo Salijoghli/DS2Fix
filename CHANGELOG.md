@@ -23,6 +23,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **DirectX 9 is saved when Vulkan isn't supported** (#2): if your graphics card or its driver can't run Vulkan, DS2Fix now
   saves DirectX 9 as your renderer once the game is up, and tells you once. You can change it back in Mod Settings > Graphics > Renderer. `[Graphics] Renderer`
 
+### Fixes
+- **Item popup centered on wide screens** (#6): the big popup for a new ability or key item sat left of the middle on
+  screens wider than 16:9, the same bug of the game as the pause menu. It and the game's other full-screen popups of
+  that kind are now centered.
+
 ## v0.7.7
 
 ### New

@@ -7,7 +7,28 @@
 // 0,0, so on a wider screen its viewport is a 16:9 box at the left edge: 1920x1080 of 2560x1080, 2560x1440 of 3440x1440.
 // The popup's window has the screen's size (AnchorRelSize), as every other menu's. The list's viewport becomes the
 // whole screen too.
+//
+// The big item popup (InfoDialog: "Reaper Form", issue #6) has the same fault: its window has the screen's size, but the
+// movie's control in it a fixed 1280 x 720. A scan of every window in scripts.obsp for that Size gave the others
+// (Panel below). Anything else that gets the 16:9 box is only logged (fixes/dialogwide.cpp).
+#include <cctype>
+#include <string>
+
 namespace dialogwide {
+enum class Kind { Other, List, Popup, Panel };
+
+// What a movie is, from its file name (_root._url). Panel: only centred, no shade drawn by DS2Fix.
+inline Kind KindOf(std::string url) {
+    for (auto& c : url) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    auto has = [&](const char* s) { return url.find(s) != std::string::npos; };
+    if (has("genericselection")) return Kind::List;
+    if (has("genericpopup")) return Kind::Popup;
+    for (const char* s : {"infodialog", "imagedialog", "sharddialog", "3paneldialog", "weaponupgradedialog", "ingamedialog",
+                          "genericitempopup", "merchantquestreward", "deathmenu"})
+        if (has(s)) return Kind::Panel;
+    return Kind::Other;
+}
+
 constexpr double kStageW = 1280.0, kStageH = 720.0;
 
 struct Box {
@@ -19,7 +40,7 @@ inline bool Wide(int bufferW, int bufferH) {
     return bufferW > 0 && bufferH > 0 && bufferW - bufferH * kStageW / kStageH >= 2.0;
 }
 
-// The list's viewport: true (and the whole screen in `out`) when the game gave the 16:9 box at the left edge.
+// A dialog's viewport: true (and the whole screen in `out`) when the game gave the 16:9 box at the left edge.
 inline bool Fix(const Box& b, int bufferW, int bufferH, Box& out) {
     if (!Wide(bufferW, bufferH) || b.l != 0 || b.t != 0 || b.w <= 0 || b.w >= bufferW) return false;
     const double want = bufferH * kStageW / kStageH;

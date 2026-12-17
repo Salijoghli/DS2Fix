@@ -7,10 +7,11 @@
 //   - that movie and ui_genericpopup (Yes / No): their dark shade is a 1280 x 720 rectangle, so it ended at the stage's
 //     edges. The same black is drawn left and right of it: in the list inside the shade's own clip (m_PageMC depth 1),
 //     where it fades in and out with it; in the popup, whose shade doesn't fade, on m_PageMC itself at the shade's 60 %.
+//   - the item popup and the game's other full-screen panels (Kind::Panel, issue #6): the viewport only; they have no
+//     full-screen shade.
 #include "fixes/dialogwide.h"
 
 #include <windows.h>
-#include <cctype>
 #include <cmath>
 #include <iterator>
 #include <string>
@@ -23,6 +24,7 @@
 namespace fixes::dialogwide {
 namespace {
 using ::dialogwide::Box;
+using ::dialogwide::Kind;
 using ::dialogwide::kStageH;
 using ::dialogwide::kStageW;
 
@@ -35,13 +37,13 @@ constexpr const char* kDone = "_root.ds2fixShadeSides";
 constexpr size_t kParent = 0x18, kPos = 0x114, kSize = 0x11C, kScale = 0x130, kMovie = 0x188;
 constexpr size_t kMovieUserData = 0x13A0;  // MovieImpl: its UIFlashControl (SetUserData, vtable +0x120)
 
-enum class Kind { Other, List, Popup };
 struct Known {
     void* movie = nullptr;
     uint64_t frame = 0;
     Kind kind = Kind::Other;
     Box first;
     int firstW = 0;  // the screen's width then
+    bool logged = false;
 };
 Known g_known[16];
 unsigned g_next = 0;
@@ -50,9 +52,20 @@ Seen g_last;
 Kind KindOf(void* root) {
     std::string url;
     if (!gfx::GetString(root, "_root._url", url)) return Kind::Other;
-    for (auto& c : url) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (url.find("genericselection") != std::string::npos) return Kind::List;
-    return url.find("genericpopup") != std::string::npos ? Kind::Popup : Kind::Other;
+    return ::dialogwide::KindOf(url);
+}
+
+// A movie DS2Fix doesn't know that gets the 16:9 box at the left edge: named once in the log (the next off-centre screen).
+void LogUnknown(void* root, const Box& box, int bufferW, int bufferH) {
+    static std::string seen[12];
+    static size_t n = 0;
+    std::string url;
+    if (n >= std::size(seen) || !gfx::GetString(root, "_root._url", url)) return;
+    for (size_t i = 0; i < n; ++i)
+        if (seen[i] == url) return;
+    seen[n++] = url;
+    logger::Info("Menus: '{}' has a 16:9 area at the left edge ({}x{} of {}x{}), left as it is", url, box.w, box.h, bufferW,
+                 bufferH);
 }
 
 // What the movie is: read once per showing (again after 2 frames without a draw: the address may be another's by then).
@@ -126,18 +139,36 @@ bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int buffer
     // Both dialogs fill the screen's height from its corner; the HUD's small movies are not looked at.
     if (!movie || !root || box.l != 0 || box.t != 0 || box.h < bufferH - 1) return false;
     const uint64_t frame = framelimiter::Frame();
-    const Known& k = Identify(movie, root, box, bufferW, frame);
-    if (k.kind == Kind::Other) return false;
+    Known& k = Identify(movie, root, box, bufferW, frame);
+    if (k.kind == Kind::Other) {
+        if (!k.logged && ::dialogwide::Fix(box, bufferW, bufferH, out)) {
+            k.logged = true;
+            LogUnknown(root, box, bufferW, bufferH);
+        }
+        return false;
+    }
+    if (k.kind == Kind::Panel) {
+        if (!::dialogwide::Fix(box, bufferW, bufferH, out)) return false;
+        const int set = WidenControl(movie, box, bufferW);
+        if (!k.logged) {
+            k.logged = true;
+            std::string url;
+            gfx::GetString(root, "_root._url", url);
+            logger::Info("Menus: '{}' {}x{} -> {}x{} (centred on the wide screen; {})", url, box.w, box.h, out.w, out.h,
+                         set ? std::to_string(set) + " control(s) widened" : "its control was NOT recognised: picture only");
+        }
+        return true;
+    }
     g_last = {movie, frame, k.kind == Kind::Popup, false, k.first, box, box, bufferW, bufferH};
     if (!::dialogwide::Wide(bufferW, bufferH)) return false;
     g_last.shaded = ShadeSides(root, k.kind);
-    if (k.kind != Kind::List || !::dialogwide::Fix(box, bufferW, bufferH, out)) return false;
+    if (!::dialogwide::Fix(box, bufferW, bufferH, out)) return false;
     g_last.used = out;
     const int set = WidenControl(movie, box, bufferW);
     static int loggedW = 0, loggedH = 0;
     if (loggedW != bufferW || loggedH != bufferH) {
         loggedW = bufferW, loggedH = bufferH;
-        logger::Info("Menus: list dialog (pause menu) {},{} {}x{} -> {}x{} (centred on the wide screen; {})", box.l, box.t,
+        logger::Info("Menus: dialog (pause menu, question) {},{} {}x{} -> {}x{} (centred on the wide screen; {})", box.l, box.t,
                      box.w, box.h, out.w, out.h,
                      set ? std::to_string(set) + " control(s) widened" : "its control was NOT recognised: picture only");
     }
