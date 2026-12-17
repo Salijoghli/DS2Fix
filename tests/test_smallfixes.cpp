@@ -169,3 +169,9 @@ TEST_CASE("smallfix: the gilt a store adds for pickups in flight") {
     CHECK(FlyingGilt(cats, vals, 0) == 0);
     CHECK(FlyingGilt(cats + 1, vals + 1, 2) == 0);  // health / wrath only
 }
+
+TEST_CASE("the game's square pictures fit the screen's height") {
+    for (auto [h, want] : {std::pair{2160, 2048}, {1440, 1024}, {1200, 1024}, {1080, 1024}, {1024, 1024}, {900, 512}, {768, 512},
+                           {720, 512}, {600, 512}, {480, 256}})
+        CHECK(smallfix::PictureSize(h) == want);
+}

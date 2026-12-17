@@ -75,6 +75,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "smallfixlogic.h"
 #include "timing.h"
 
 namespace fixes::resolution {
@@ -363,6 +364,37 @@ void* App() {
     }
 }
 
+// The game's square pictures (smallfixlogic.h PictureSize) sized for the new screen height: the device reset that follows
+// makes every render target again from the size its texture object holds (+0x58 / +0x5A, kind +0x50 = 4; 0x1407792E4).
+// App +0x210: the inventory's picture (a target: its textures at +0x10 and +0x18); +0x218 / +0x220: the portal views
+// (size +0x1D0 / +0x1D2, target +0x1C8). Only where all of it still has one known size. Returns how many textures.
+int ResizePictures(void* app, int size, int& old) {
+    __try {
+        auto* a = static_cast<uint8_t*>(app);
+        auto at = [](void* p, size_t o) { return *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(p) + o); };
+        uint8_t* views[2] = {at(a, 0x218), at(a, 0x220)};
+        uint8_t* targets[3] = {at(a, 0x210), views[0] ? at(views[0], 0x1C8) : nullptr, views[1] ? at(views[1], 0x1C8) : nullptr};
+        uint8_t* tex[6];
+        for (int t = 0; t < 3; ++t)
+            for (int i = 0; i < 2; ++i) {
+                if (!targets[t]) return 0;
+                uint8_t* x = tex[t * 2 + i] = at(targets[t], i ? 0x18 : 0x10);
+                if (!x || *reinterpret_cast<int*>(x + 0x50) != 4) return 0;
+                const int w = *reinterpret_cast<uint16_t*>(x + 0x58), h = *reinterpret_cast<uint16_t*>(x + 0x5A);
+                if (w != h || w < 64 || w > 2048 || (w & (w - 1)) || (old && w != old)) return 0;
+                old = w;
+            }
+        for (uint8_t* v : views)
+            if (*reinterpret_cast<uint16_t*>(v + 0x1D0) != old || *reinterpret_cast<uint16_t*>(v + 0x1D2) != old) return 0;
+        if (old == size) return 6;
+        for (uint8_t* x : tex) *reinterpret_cast<uint16_t*>(x + 0x58) = *reinterpret_cast<uint16_t*>(x + 0x5A) = static_cast<uint16_t>(size);
+        for (uint8_t* v : views) *reinterpret_cast<uint16_t*>(v + 0x1D0) = *reinterpret_cast<uint16_t*>(v + 0x1D2) = static_cast<uint16_t>(size);
+        return 6;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 bool CallSetSize(void* app, int w, int h) {
     __try {
         g_displaySetSize(app, static_cast<uint16_t>(w), static_cast<uint16_t>(h), 0, 0);
@@ -530,6 +562,12 @@ void OnTick() {
         return;
     }
     logger::Info("Resolution: applying {}x{} now (was {}x{})", w, h, bw, bh);
+    int old = 0;
+    const int size = smallfix::PictureSize(h), n = ResizePictures(app, size, old);
+    if (n <= 0)
+        logger::Info("Resolution: the inventory's and portals' pictures were not recognised ({}), they keep their size", n);
+    else if (old != size)
+        logger::Info("Resolution: the inventory's Death and the portal views are drawn at {0}x{0} now (was {1}x{1})", size, old);
     g_sentW = w;
     g_sentH = h;
     g_sentAt = now;
