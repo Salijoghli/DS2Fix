@@ -67,6 +67,8 @@ std::vector<Size> g_sizes;     // [0] = start size (filled at the first sample)
 size_t g_sizeIdx = 0;
 int g_phase = 0;               // 0 = game (fix off), 1 = fixed, 2.. = fixed with the minimap moved (g_moves)
 std::vector<hudpresets::Layout> g_moves;  // "moves=x:y:scale,...": [HUDLayout] Minimap* values tried at every size
+std::vector<int> g_presets;               // "presets=1": the presets besides the ini's, one phase each after "fixed"
+int FirstMove() { return 2 + static_cast<int>(g_presets.size()); }  // phase of g_moves[0]
 bool g_haveDefClip = false;    // this size's fixed phase: the clip where the game puts it (stage units)
 hudpresets::Rect g_defClip;
 double g_bclip = 0;            // baseline clip radius (stage units)
@@ -154,6 +156,26 @@ void OnHudUpdate(void*, void* movie) {
     if (!(s.moveK == 1 && s.moveX == 0 && s.moveY == 0)) ++a.movedDraws;
 }
 
+// The preset of a phase before the moves (hudpresets::Level): the ini's (a missing line: the default), or the phase's.
+int PresetOf(int phase) {
+    if (phase >= 2) return g_presets[phase - 2];
+    std::wstring line = config::GetString(L"HUDLayout", L"Preset");
+    int level = hudpresets::Index(line.c_str());
+    return level < 0 ? hudpresets::kDefault : level;
+}
+
+// A preset phase: the line overridden; Original with every part at the game's place (else it counts as Custom).
+void SetPreset(int level) {
+    config::SetOverride(L"HUDLayout", L"Preset", hudpresets::kNames[level]);
+    for (auto* part : hudpresets::kPartKeys)
+        for (const wchar_t* c : {L"X", L"Y", L"Scale"}) {
+            std::wstring key = std::wstring(part) + c;
+            if (level == hudpresets::kOriginal) config::SetOverride(L"HUDLayout", key.c_str(), *c == L'S' ? L"100" : L"0");
+            else config::ClearOverride(L"HUDLayout", key.c_str());
+        }
+    fixes::hud::Reload();
+}
+
 // [HUDLayout] Minimap* for a move phase (Preset Custom: the minimap moves only then); none = the ini again.
 void SetMove(const hudpresets::Layout* l) {
     if (l) {
@@ -162,6 +184,8 @@ void SetMove(const hudpresets::Layout* l) {
         config::SetOverride(L"HUDLayout", L"MinimapY", std::format(L"{}", l->y));
         config::SetOverride(L"HUDLayout", L"MinimapScale", std::format(L"{}", l->scale));
     } else {
+        for (auto* part : hudpresets::kPartKeys)
+            for (const wchar_t* c : {L"X", L"Y", L"Scale"}) config::ClearOverride(L"HUDLayout", (std::wstring(part) + c).c_str());
         for (const wchar_t* k : {L"Preset", L"MinimapX", L"MinimapY", L"MinimapScale"}) config::ClearOverride(L"HUDLayout", k);
     }
     fixes::hud::Reload();
@@ -170,7 +194,12 @@ void SetMove(const hudpresets::Layout* l) {
 std::string PhaseName(int phase) {
     if (phase == 0) return "game";
     if (phase == 1) return "fixed";
-    const hudpresets::Layout& l = g_moves[phase - 2];
+    if (phase < FirstMove()) {
+        std::string n = "preset ";
+        for (const wchar_t* c = hudpresets::kNames[g_presets[phase - 2]]; *c; ++c) n += static_cast<char>(*c);
+        return n;
+    }
+    const hudpresets::Layout& l = g_moves[phase - FirstMove()];
     return std::format("moved {:.0f},{:.0f} {:.0f}%", l.x, l.y, l.scale);
 }
 
@@ -178,8 +207,9 @@ void StartPhase(int phase) {
     bool wasMove = g_phase >= 2;
     g_phase = phase;
     mm::SetMarkerFix(phase != 0);
-    if (phase >= 2) SetMove(&g_moves[phase - 2]);
-    else if (wasMove) SetMove(nullptr);
+    if (wasMove) SetMove(nullptr);
+    if (phase >= FirstMove()) SetMove(&g_moves[phase - FirstMove()]);
+    else if (phase >= 2) SetPreset(g_presets[phase - 2]);
     std::lock_guard lock(g_accMutex);
     g_acc = Acc{};
     g_collect = false;  // collecting starts after a short settle (StepPhase)
@@ -235,10 +265,10 @@ void EndPhase() {
     bool matches = !g_haveBase || (std::fabs(a.nx - g_bx) <= 2 && std::fabs(a.ny - g_by) <= 2 &&
                                    std::fabs(a.nr / std::max(g_br, 1e-6) - 1) <= 0.03);
     std::string verdict;
-    if (g_phase >= 2) {
+    if (g_phase >= FirstMove()) {
         // Moved: the clip where minimapmovelogic puts it (from this size's fixed phase), the markers' ring on it at the
         // baseline's offset and size times the scale, no marker outside, and the marker pass given the same move.
-        const hudpresets::Layout& l = g_moves[g_phase - 2];
+        const hudpresets::Layout& l = g_moves[g_phase - FirstMove()];
         std::string why;
         if (!g_haveDefClip) {
             why = "no default clip measured at this size";
@@ -270,7 +300,7 @@ void EndPhase() {
         if (!why.empty()) g_fail = true;
         verdict = why.empty() ? std::format("on the moved minimap ({} marker draws)", a.markers) : why;
         g_results.push_back(sz + " " + nameS + ": " + verdict);
-    } else if (g_phase == 1) {
+    } else if (g_phase >= 1) {
         bool ok = a.outside == 0 && matches && (g_haveBase || a.ringOut == 0) && ringMarkersOk;
         // 16:9 and narrower: exactly what the game gives at this size when started fresh (after a live resolution
         // change the game itself still has the start size's values; those are the ones that would be wrong).
@@ -280,11 +310,27 @@ void EndPhase() {
                                   a.notFresh, a.samples);
         }
         if (wide) g_wideTested = true;
-        g_haveDefClip = true;
-        g_defClip = {a.cl, a.ct, a.cr, a.cb};
-        if (a.movedDraws) {  // the default values: the game's place, no move
-            ok = false;
-            verdict = std::format("the minimap was moved in {} draws with the default values", a.movedDraws);
+        // The preset's place: the screen's corner on a wide screen (minimapmove::InCorner), else the game's, no move.
+        const int level = PresetOf(g_phase);
+        const double shift = mv::InCorner(level) ? mv::CornerShift(z.w, z.h) : 0;
+        if (g_phase == 1 && level != hudpresets::kCustom) {
+            g_haveDefClip = true;
+            g_defClip = mv::Undo({a.moveK, a.moveX, a.moveY}, {a.cl, a.ct, a.cr, a.cb});
+        }
+        if (level != hudpresets::kCustom && g_haveDefClip) {
+            const bool moveOk = a.moveK == 1 && std::fabs(a.moveX - shift) <= 0.05 && a.moveY == 0 &&
+                                a.movedDraws == (shift != 0 ? a.samples : 0);
+            const bool clipOk = std::fabs(a.cl - g_defClip.l - shift) <= 1 && std::fabs(a.cr - g_defClip.r - shift) <= 1 &&
+                                std::fabs(a.ct - g_defClip.t) <= 1 && std::fabs(a.cb - g_defClip.b) <= 1;
+            const double s = a.scale;
+            logger::Info("MinimapTest: {} {}: preset place: shift {:.1f} stage units (expected {:.1f}) {}, clip {}; its right "
+                         "end {:.0f} px from the screen's right edge, the bottom {:.0f} px from the bottom",
+                         sz, name, a.moveX, shift, moveOk ? "ok" : "MISMATCH", clipOk ? "ok" : "MISMATCH",
+                         z.w - ((z.w - 1280 * s) / 2 + a.cr * s), z.h - ((z.h - 720 * s) / 2 + a.cb * s));
+            if (!moveOk || !clipOk) {
+                ok = false;
+                verdict = std::format("the minimap is not where the preset puts it (shift {:.1f}, expected {:.1f})", a.moveX, shift);
+            }
         }
         if (!ok) {
             g_fail = true;
@@ -296,7 +342,7 @@ void EndPhase() {
                                             "from the start size)"
                                           : "unchanged (the game's own placement)");
         }
-        g_results.push_back(sz + " fixed: " + verdict);
+        g_results.push_back(sz + " " + nameS + ": " + verdict);
     } else {
         g_results.push_back(std::format("{} game: {} of {} marker draws outside{}", sz, a.outside, a.markers,
                                         matches ? "" : ", ring off the minimap"));
@@ -403,11 +449,12 @@ void OnTick() {
             if (!g_shot && g_t >= 1.5) {
                 g_shot = true;
                 logger::Info("MinimapTest: SHOT minimap_{}_{}", SizeName(z.w, z.h),
-                             g_phase == 0 ? std::string("game") : g_phase == 1 ? std::string("fixed") : std::format("move{}", g_phase - 1));
+                             g_phase == 0 ? std::string("game") : g_phase == 1 ? std::string("fixed")
+                             : g_phase < FirstMove() ? PhaseName(g_phase).substr(7) : std::format("move{}", g_phase - FirstMove() + 1));
             }
             if (g_t < 1.0 + g_hold) return;
             EndPhase();
-            if (g_phase < 1 + static_cast<int>(g_moves.size())) {
+            if (g_phase < FirstMove() - 1 + static_cast<int>(g_moves.size())) {
                 StartPhase(g_phase + 1);
                 return;
             }
@@ -508,6 +555,7 @@ void Install(const std::wstring& gameDir) {
             i = j + 1;
         }
     }
+    if (std::strstr(buf, "presets=1")) g_presets = {hudpresets::kOriginal, hudpresets::kCentered, hudpresets::kLarge};
     mm::SetSampling(true);
     fixes::hud::AddUpdateListener(&OnHudUpdate);
     fixes::framelimiter::AddTickListener(&OnTick);

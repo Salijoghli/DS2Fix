@@ -24,8 +24,10 @@
 // Custom and MinimapX / Y / Scale to the values (config overrides, never saved), "SHOT minimap_<W>x<H>_move<n>". A
 // move phase passes when the clip's bounds are where minimapmovelogic puts the fixed phase's clip (within 1 stage
 // unit), the marker pass used the same move in every draw, the markers' ring sits on the clip at the baseline's offset
-// and size times the scale, and no marker lies outside the clip's circle. The fixed phase also checks that the default
-// values never move the minimap. Zero cost without the flag file.
+// and size times the scale, and no marker lies outside the clip's circle. The fixed phase also checks the minimap's place with
+// the ini's preset: in the screen's corner on a wide screen (minimapmove::CornerShift; Centered: the game's place), never
+// moved at 16:9 and narrower. "presets=1": the same for Original, Centered and Large, one phase each after "fixed"
+// (overrides, "SHOT minimap_<W>x<H>_<Preset>"). Zero cost without the flag file.
 #include <string>
 
 namespace minimaptest {

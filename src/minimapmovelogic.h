@@ -1,6 +1,12 @@
 #pragma once
-// Movable minimap ([HUDLayout] MinimapX / MinimapY / MinimapScale; used while the HUD layout preset is Custom, every
-// preset puts the minimap where the game does). Pure maths, unit tested (tests/test_minimapmove.cpp).
+// Where the minimap goes: the screen's corner on screens wider than 16:9 (presets Original, Compact, Large), or the
+// player's own place ([HUDLayout] MinimapX / MinimapY / MinimapScale, preset Custom). Pure maths, unit tested
+// (tests/test_minimapmove.cpp).
+//
+// On a wider screen the game leaves the minimap at the right edge of the middle 16:9 area (the stage below is shown
+// whole and centred): 551 px from the screen's edge at 3440x1440, 111 at 2560x1440, while the health bars and the gear
+// icon move out with the width. CornerShift moves it by the room beside the stage, so it keeps its 16:9 distance to
+// the screen's real edges. Centered keeps it in the middle area; 16:9 and narrower screens have no such room: no move.
 //
 // The minimap picture is the hudcanvas clip _root.hudminimap (1280x720 stage, shown whole and centred: ShowAll); its
 // markers are drawn by the engine in a circle of their own (HudMinimap's MapOffset / MapRadius / RadiusOffset, see
@@ -17,6 +23,7 @@
 #include <cmath>
 
 #include "hudpresetlogic.h"
+#include "minimaplogic.h"
 
 namespace minimapmove {
 constexpr double kStageW = 1280.0, kStageH = 720.0;
@@ -33,7 +40,12 @@ struct Xform {
 
 inline bool IsDefault(const hudpresets::Layout& l) { return l.x == 0 && l.y == 0 && l.scale == 100; }
 
-// The layout in use: the ini values while the preset is Custom, else the game's place (presets don't move it).
+// The presets that put the minimap in the screen's own corner on wide screens (hudpresets::Level).
+inline bool InCorner(int level) {
+    return level == hudpresets::kOriginal || level == hudpresets::kCompact || level == hudpresets::kLarge;
+}
+
+// The layout in use: the ini values while the preset is Custom, else the default (the presets only use InCorner).
 inline hudpresets::Layout InUse(bool custom, const hudpresets::Layout& ini) {
     if (!custom) return {};
     hudpresets::Layout l = ini;
@@ -59,10 +71,22 @@ inline hudpresets::Rect ToPixels(const hudpresets::Rect& r, double w, double h) 
     return {m.ox + m.s * r.l, m.oy + m.s * r.t, m.ox + m.s * r.r, m.oy + m.s * r.b};
 }
 
+// Stage units from the middle 16:9 area's right edge to the screen's (0 at 16:9 and narrower).
+inline double CornerShift(double w, double h) {
+    if (!(w > 0 && h > 0) || !minimaplogic::Wide(w, h)) return 0;
+    ShowAll m = ShowAllOf(w, h);
+    return m.ox / m.s;
+}
+
 // The transform for the minimap whose content where the game puts it is `def` (stage units), with layout `l` on a
-// w x h window. Identity for the default layout or when nothing is known.
-inline Xform Compute(const hudpresets::Rect& def, const hudpresets::Layout& l, double w, double h) {
-    if (IsDefault(l) || !(w > 0 && h > 0) || !(def.w() > 0 && def.h() > 0)) return {};
+// w x h window. The default layout: the screen's corner with `corner` (InCorner), else the game's place (identity).
+inline Xform Compute(const hudpresets::Rect& def, const hudpresets::Layout& l, double w, double h, bool corner = false) {
+    if (IsDefault(l)) {
+        Xform x;
+        if (corner) x.tx = CornerShift(w, h);
+        return x;
+    }
+    if (!(w > 0 && h > 0) || !(def.w() > 0 && def.h() > 0)) return {};
     ShowAll m = ShowAllOf(w, h);
     hudpresets::Part p;
     p.valid = true;
@@ -79,6 +103,20 @@ inline Xform Compute(const hudpresets::Rect& def, const hudpresets::Layout& l, d
 
 // A rect through the transform (k > 0).
 inline hudpresets::Rect Apply(const Xform& x, const hudpresets::Rect& r) { return {x.X(r.l), x.Y(r.t), x.X(r.r), x.Y(r.b)}; }
+
+// A rect back through the transform: where the game has what is drawn at `r`.
+inline hudpresets::Rect Undo(const Xform& x, const hudpresets::Rect& r) {
+    return {(r.l - x.tx) / x.k, (r.t - x.ty) / x.k, (r.r - x.tx) / x.k, (r.b - x.ty) / x.k};
+}
+
+// Where the minimap is drawn on a w x h screen (pixels) with layout `l` / `corner`, from where the game had it
+// (`def`, pixels) on a dw x dh one.
+inline hudpresets::Rect DrawnAt(const hudpresets::Rect& def, double dw, double dh, const hudpresets::Layout& l, bool corner,
+                                double w, double h) {
+    ShowAll m = ShowAllOf(dw, dh);
+    hudpresets::Rect s{(def.l - m.ox) / m.s, (def.t - m.oy) / m.s, (def.r - m.ox) / m.s, (def.b - m.oy) / m.s};
+    return ToPixels(Apply(Compute(s, l, w, h, corner), s), w, h);
+}
 
 // The clip's transform (_x, _y, _xscale, _yscale) through M, from the one the game gave it.
 struct ClipXform {

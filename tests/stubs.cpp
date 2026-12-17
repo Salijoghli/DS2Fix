@@ -9,7 +9,7 @@ namespace fixes::camera { void Reload() {} }
 namespace fixes::blackbars { void Reload() {} }
 namespace fixes::drawdistance { void Reload() {} }
 namespace fixes::enemyinfo { void Reload() {} }
-namespace fixes::hud { void Reload() {} bool PresetLayout(int, float (*)[3]) { return false; } }
+namespace fixes::hud { float g_stubMinimapCorner = 0; float TakeMinimapCorner() { float x = g_stubMinimapCorner; g_stubMinimapCorner = 0; return x; } void Reload() {} bool PresetLayout(int, float (*)[3]) { return false; } }
 namespace fixes::framelimiter { void Reload() {} }
 namespace fixes::audio { void Reload() {} }
 namespace fixes::captions { void Reload() {} }

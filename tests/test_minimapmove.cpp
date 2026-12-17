@@ -167,3 +167,98 @@ TEST_CASE("Movable minimap: its keys count as HUD layout members (moving it show
     CHECK_FALSE(hp::IsMember(L"HUDLayout", L"Minimap"));
     CHECK_FALSE(hp::IsMember(L"HUD", L"MinimapX"));
 }
+
+TEST_CASE("Minimap in the corner: its 16:9 distance to the real right edge on wide screens, every preset but Centered") {
+    CHECK(mv::InCorner(hp::kOriginal));
+    CHECK(mv::InCorner(hp::kCompact));
+    CHECK(mv::InCorner(hp::kLarge));
+    CHECK_FALSE(mv::InCorner(hp::kCentered));
+    CHECK_FALSE(mv::InCorner(hp::kCustom));
+    const hp::Rect def{968, 428, 1224.5, 686};  // measured: 1936,856 - 2449,1372 at 2560x1440
+    for (auto [w, h] : {std::pair{3440., 1440.}, {2560., 1080.}, {3840., 1080.}, {2560., 720.}, {5120., 1440.}}) {
+        CAPTURE(w);
+        CAPTURE(h);
+        const double s = h / 720;
+        mv::Xform x = mv::Compute(def, {}, w, h, true);
+        CHECK(x.k == 1);
+        CHECK(x.ty == 0);
+        hp::Rect px = mv::ToPixels(mv::Apply(x, def), w, h);
+        CHECK(w - px.r == doctest::Approx((1280 - 1224.5) * s));
+        CHECK(h - px.b == doctest::Approx((720 - 686) * s));
+        CHECK(px.w() == doctest::Approx(256.5 * s));
+        CHECK(mv::Compute(def, {}, w, h, false).Identity());  // Centered: the middle 16:9 area, as the game
+        // The markers' ring is on it.
+        ml::Circle pass = Pass(x, w, h), drawn = Drawn(x, w, h);
+        CHECK(pass.x == doctest::Approx(drawn.x).epsilon(1e-5));
+        CHECK(pass.y == doctest::Approx(drawn.y).epsilon(1e-5));
+        CHECK(pass.r == doctest::Approx(drawn.r).epsilon(1e-5));
+        // The player's own values count from the game's place, with or without the corner.
+        mv::Xform own = mv::Compute(def, {-300, -100, 150}, w, h), own2 = mv::Compute(def, {-300, -100, 150}, w, h, true);
+        CHECK(own.tx == own2.tx);
+        CHECK(own.k == own2.k);
+        // Custom taken over from the corner (whole units): the same place within one unit.
+        mv::Xform kept = mv::Compute(def, {std::round(mv::CornerShift(w, h)), 0, 100}, w, h);
+        CHECK(std::fabs(kept.tx - x.tx) <= 0.5);
+    }
+}
+
+TEST_CASE("Minimap in the corner: nothing moves at 16:9 and on narrower screens, also after a wide one") {
+    for (auto [w, h] : {std::pair{2560., 1440.}, {1920., 1080.}, {1366., 768.}, {1920., 1200.}, {1024., 768.}, {1280., 1024.}}) {
+        CAPTURE(w);
+        CAPTURE(h);
+        CHECK(mv::CornerShift(w, h) == 0);
+        mv::Xform x = mv::Compute(kDef, {}, w, h, true);
+        CHECK(x.k == 1);
+        CHECK(x.tx == 0);
+        CHECK(x.ty == 0);
+    }
+    CHECK(mv::CornerShift(0, 0) == 0);
+    // A place measured on one screen, drawn on another; and a drawn rect taken back to the game's place.
+    const hp::Rect at1440{1936, 856, 2449, 1372};
+    hp::Rect wide = mv::DrawnAt(at1440, 2560, 1440, {}, true, 3440, 1440);
+    CHECK(wide.r == doctest::Approx(3440 - 111));
+    CHECK(wide.t == doctest::Approx(856));
+    hp::Rect back = mv::DrawnAt({2376, 856, 2889, 1372}, 3440, 1440, {}, true, 2560, 1440);
+    CHECK(back.l == doctest::Approx(1936));
+    CHECK(back.r == doctest::Approx(2449));
+    mv::Xform m = mv::Compute(kDef, {-300, -100, 150}, 3440, 1440);
+    hp::Rect u = mv::Undo(m, mv::Apply(m, kDef));
+    CHECK(u.l == doctest::Approx(kDef.l));
+    CHECK(u.b == doctest::Approx(kDef.b));
+}
+
+TEST_CASE("Minimap in the corner: the presets keep the button prompts as they are, Bottom right goes left of it") {
+    // Measured in game at 3440x1440 (2026-12-17).
+    const double w = 3440, h = 1440;
+    auto part = [&](hp::Rect d) {
+        hp::Part p;
+        p.valid = true;
+        p.def = d;
+        p.unit = 2;
+        hp::ScaleAnchor(d, w, h, p.px, p.py);
+        return p;
+    };
+    hp::Part parts[hp::kParts];
+    parts[0] = part({94, -50, 1294, 374});
+    parts[4] = part({2404, 1115, 3084, 1190});
+    const hp::Rect game{2376, 856, 2889, 1372};
+    hp::Extra ex[1] = {{true, game, -1}};
+    for (int level : {hp::kCompact, hp::kLarge}) {
+        CAPTURE(level);
+        hp::Layout before[hp::kParts], after[hp::kParts];
+        ex[0].placed = false;
+        hp::ComputeAll(level, parts, w, h, before, ex, 1);
+        ex[0].placed = true;
+        ex[0].at = mv::DrawnAt(game, w, h, {}, true, w, h);
+        CHECK(ex[0].at.r == doctest::Approx(3440 - 111));
+        hp::ComputeAll(level, parts, w, h, after, ex, 1);
+        CHECK(after[4].x == before[4].x);
+        CHECK(after[4].y == before[4].y);
+        hp::Rect r = hp::Place(parts[4], after[4], w, h);
+        CHECK(hp::Clear(r, ex[0].at, parts[4].def, game, after[4].scale > 100 ? after[4].scale / 100 : 1, 0.5));
+    }
+    hp::CornerScene sc = hp::SceneOf(hp::kBottomRight, parts, ex, 1, w, h);
+    CHECK(sc.minimap.r == doctest::Approx(3440 - 111));
+    CHECK(hp::CornerHealth(sc).r <= sc.minimap.l);
+    CHECK(hp::CornerHealth(sc).r > game.l);  // no longer left of where the game has it
+}

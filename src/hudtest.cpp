@@ -20,6 +20,7 @@
 #include "gfx.h"
 #include "hudpresetlogic.h"
 #include "log.h"
+#include "minimapmovelogic.h"
 #include "timing.h"
 
 namespace hudtest {
@@ -85,8 +86,8 @@ hp::Rect Expected(const MeasuredRect (&m)[fixes::hud::kMeasuredRects], int i, co
         sc.havePotions = m[1].valid;
         sc.potions = parts[1].def;
         const MeasuredRect& mm = m[fixes::hud::kMinimapRect];
-        sc.haveMinimap = mm.valid && mm.dr > mm.dl;
-        sc.minimap = {mm.dl, mm.dt, mm.dr, mm.db};
+        sc.haveMinimap = mm.valid && mm.r > mm.l;
+        sc.minimap = {mm.l, mm.t, mm.r, mm.b};
         const MeasuredRect& bm = m[fixes::hud::kBarsRect];
         sc.haveBars = bm.valid && bm.dr > bm.dl;
         sc.bars = {bm.dl, bm.dt, bm.dr, bm.db};
@@ -111,6 +112,13 @@ void SetOverrides() {
         for (int c = 0; c < 3; ++c)
             config::SetOverride(L"HUDLayout", (std::wstring(hp::kPartKeys[p]) + kSuffix[c]).c_str(),
                                 std::format(L"{}", g_values[p][c]));
+    // The steps run with the preset at Custom: the minimap's place with this preset (minimapmove::CornerShift) as X.
+    MeasuredRect m[kRects];
+    int w = 0, h = 0;
+    uint64_t frame = 0;
+    double x = !g_scalePhase && minimapmove::InCorner(g_level) && fixes::hud::Measured(m, w, h, frame)
+                   ? minimapmove::CornerShift(w, h) : 0;
+    config::SetOverride(L"HUDLayout", L"MinimapX", std::format(L"{}", x));
 }
 
 void SetSide(int side) {
@@ -131,6 +139,7 @@ void Finish(const char* verdict, const std::string& why) {
     if (g_showAll) fixes::hud::SetShowAll(false);
     for (int p = 0; p < hp::kParts; ++p)
         for (int c = 0; c < 3; ++c) config::ClearOverride(L"HUDLayout", (std::wstring(hp::kPartKeys[p]) + kSuffix[c]).c_str());
+    config::ClearOverride(L"HUDLayout", L"MinimapX");
     config::ClearOverride(L"HUDLayout", L"Preset");
     fixes::hud::Reload();
     fixes::hud::RequestMeasure();
@@ -217,6 +226,10 @@ void JudgeOverlaps(const MeasuredRect (&m)[kRects], const std::string& step) {
             // game's rect is these glyphs at the game's place (MeasuredRect d*, fixes::hud ComboAtRest).
             if (haveRef && a == fixes::hud::kComboRect && A.dr > A.dl) ga = {A.dl, A.dt, A.dr, A.db};
             if (haveRef && b == fixes::hud::kComboRect && B.dr > B.dl) gb = {B.dl, B.dt, B.dr, B.db};
+            // A part and the minimap: the game's places of both (the Original step has the minimap in the corner on a
+            // wide screen, away from the button prompts it overlaps in the game's layout).
+            if (haveRef && b == fixes::hud::kMinimapRect && a < hp::kParts && B.dr > B.dl)
+                ga = {A.dl, A.dt, A.dr, A.db}, gb = {B.dl, B.dt, B.dr, B.db};
             if (haveRef && a == 2 && (b == fixes::hud::kAmmoRect || b == fixes::hud::kOverheatRect)) {
                 bool refLeft = GB.l + GB.r < GA.l + GA.r, nowLeft = B.l + B.r < A.l + A.r;
                 gb = hp::FollowerRef(gb, GA.artC, refLeft != nowLeft);
