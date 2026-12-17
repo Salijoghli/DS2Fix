@@ -82,11 +82,9 @@ TEST_CASE("loadtimes: log line") {
 }
 
 TEST_CASE("loadtimes: streaming every ms in the wait only during a load with the streaming on") {
-    CHECK(WaitPollUs(true, true, true, kWaitPollUs) == 250);
-    CHECK(WaitPollUs(false, true, true, kWaitPollUs) == 0);  // no load: the timer sleeps to the slot
-    CHECK(WaitPollUs(true, false, true, kWaitPollUs) == 0);  // the streaming in the wait off (loadtest "off")
-    CHECK(WaitPollUs(true, true, false, kWaitPollUs) == 0);  // the switch off
-    CHECK(WaitPollUs(true, true, true, 0) == 0);
+    CHECK(WaitPollUs(true, true) == 250);
+    CHECK(WaitPollUs(false, true) == 0);  // no load: the timer sleeps to the slot
+    CHECK(WaitPollUs(true, false) == 0);  // the streaming in the wait off (loadtest "off")
     Record r = Make(2.0, 1, 0.5, 0.1, 2);
     r.pollUs = 1000;
     CHECK(Format(r).find(", streaming every 1 ms in the wait") != std::string::npos);

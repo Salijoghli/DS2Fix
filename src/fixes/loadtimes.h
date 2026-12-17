@@ -33,11 +33,6 @@ double SinceStart();
 // play has it on). Any thread.
 void SetTestWaitStreaming(bool on);
 bool WaitStreaming();
-// F2 Testing "Loading: streaming every ms" (on): during a load the frame limiter's timer wakes every 0.25 ms so that
-// streaming runs again (loadtimeslogic::WaitPollUs). SetTestWaitPollUs: dev `loadpoll=<us>` (test only). Any thread.
-bool WaitPoll();
-void SetWaitPoll(bool on);
-void SetTestWaitPollUs(int us);
 bool BufferedReads();  // the game's archive reads go through the Windows file cache this run
 
 // The game's Sleep / SleepEx and WaitForSingleObject / WaitForMultipleObjectsEx calls (waits with a timeout of 0 are

@@ -151,9 +151,7 @@ inline double BoostCap(double loadingCap) { return loadingCap > 0 && loadingCap 
 // 3.1-3.4 s -> 2.1-2.6 s, another world 2.4-2.7 s -> 1.5-1.7 s, Restart from checkpoint 2.4 s -> 1.8-1.9 s; 1000 us
 // gave about 0.15 s less of that, 240 FPS loading screens (the other way to serve the requests sooner) less still.
 inline constexpr int kWaitPollUs = 250;
-inline int WaitPollUs(bool loadOn, bool waitStreaming, bool pollOn, int us) {
-    return loadOn && waitStreaming && pollOn && us > 0 ? us : 0;
-}
+inline int WaitPollUs(bool loadOn, bool waitStreaming) { return loadOn && waitStreaming ? kWaitPollUs : 0; }
 
 // Which inflate unpacked a load's streams: zlib-ng (fastunpack), the game's own zlib, or some of each (switched
 // during the load, or streams opened before the switch).

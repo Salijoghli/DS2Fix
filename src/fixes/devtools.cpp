@@ -1083,10 +1083,6 @@ void Execute(void* movie, const std::string& raw) {
         framelimiter::SetTestSafeCap(std::atof(arg.c_str()));
         return Note("safecap " + arg);
     }
-    if (cmd == "loadpoll") {  // test only: how often the loading screen's streaming runs in the wait (us; 0 = default)
-        loadtimes::SetTestWaitPollUs(std::atoi(arg.c_str()));
-        return Note("loadpoll " + arg);
-    }
     if (cmd == "polejump") {  // polejump=<A><B>[/<lead ms>]: the F2 Testing switches "Pole jump: ..." (e.g. 11, 10, 01, 00)
         std::string ab = arg.substr(0, arg.find('/'));
         if (ab.size() != 2) return Fail("polejump " + arg + ": needs two digits <stick away + Jump><Jump alone>[/<lead ms>]");
@@ -1132,10 +1128,9 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "volfull") envvolume::SetFullBoxEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
-        else if (name == "loadpoll") loadtimes::SetWaitPoll(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
                          "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
-                         "jumphold, doorway, cubeless, volfull, portalclip, occluders or loadpoll");
+                         "jumphold, doorway, cubeless, volfull, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down
