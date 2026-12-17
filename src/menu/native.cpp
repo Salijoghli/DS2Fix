@@ -109,6 +109,7 @@
 #include "menu/photomode.h"
 #include "patches.h"
 #include "pauserowslogic.h"
+#include "popuplogic.h"
 #include "probeskiplogic.h"
 #include "timing.h"
 
@@ -620,7 +621,7 @@ bool FrameTwoPieces(void* root, const std::string& frame, double bottom, double 
 
 // ---- Confirmation popups (movie genericpopup: Quit, the Restart confirmation, and every other dialog the game shows
 // with it)
-// Layout (SWF tags): frame (the pause menu's 658 x 386 bitmap) at depth 2, bottom-left at (299, 501); title
+// Layout (the SWF's tags; a text field's _y reads 2 less): frame (the pause menu's 658 x 386 bitmap) at depth 2, bottom-left at (299, 501); title
 // m_TitleText at y 177 (35 px font); the question m_MessageText at y 249, a 484 x 123 px multi-line field (20 px font);
 // the rows m_Button1 / m_Button2 at y 387 / 423 (37.25 px row fields as in the pause menu, 36 px apart). Nothing
 // else: the movie's only other elements are the dim backdrop and an empty clip. Its Callback_SetSelectionMode
@@ -629,21 +630,25 @@ bool FrameTwoPieces(void* root, const std::string& frame, double bottom, double 
 // the game's own Quit). At every ShowDialog the rows move up to a normal gap under the text's real height and the
 // frame ends the pause menu's gap below the last row, for dialogs with one or two rows. Dialogs without rows (none
 // seen; their use can't be told from the movie) get the movie's own layout.
-constexpr double kPopupMsgY = 249, kPopupYesY = 387, kPopupNoY = 423, kPopupRowStep = 36;
-constexpr double kPopupTextGap = 26;  // from the end of the question to Yes
+// The places and the fit: popuplogic.h.
+static_assert(popuplogic::kFrameBottom == kFrameBottom && popuplogic::kRowHeight == kRowStep &&
+              popuplogic::kBottomMargin == kBottomMargin);
 constexpr double kPopupSeamY = 280;   // below the title band, above the moved bottom piece's border art
 void* g_fittedPopup = nullptr;        // the popup movie whose layout we changed (put back for the game's own dialogs)
 // SetPopupText: the next genericpopup text the game sends as this key gets this text instead (one shot).
 std::string g_popupKey, g_popupText;
 
-// True for a genericpopup movie with its layout (title / question where the SWF puts them).
+// True for a genericpopup movie with its layout (title / question where the movie puts them).
 bool IsPopup(void* root) {
     double title = 0, msg = 0, b1 = 0, b2 = 0, mode = 0;
-    return gfx::GetNumber(root, "_root.m_PageMC.m_TitleText._y", title) &&
-           gfx::GetNumber(root, "_root.m_PageMC.m_MessageText._y", msg) &&
-           gfx::GetNumber(root, "_root.m_PageMC.m_Button1._y", b1) &&
-           gfx::GetNumber(root, "_root.m_PageMC.m_Button2._y", b2) && gfx::GetNumber(root, "_root.g_SelectionMode", mode) &&
-           std::fabs(title - 177) < 1 && std::fabs(msg - kPopupMsgY) < 1;
+    if (!gfx::GetNumber(root, "_root.m_PageMC.m_TitleText._y", title) ||
+        !gfx::GetNumber(root, "_root.m_PageMC.m_MessageText._y", msg) ||
+        !gfx::GetNumber(root, "_root.m_PageMC.m_Button1._y", b1) ||
+        !gfx::GetNumber(root, "_root.m_PageMC.m_Button2._y", b2) || !gfx::GetNumber(root, "_root.g_SelectionMode", mode))
+        return false;
+    if (popuplogic::IsPopup(title, msg)) return true;
+    logger::Info("Native menu: confirmation box not recognised (title at {:.1f}, question at {:.1f}), left as is", title, msg);
+    return false;
 }
 
 void FitPopup(void* root, int rows) {
@@ -654,11 +659,7 @@ void FitPopup(void* root, int rows) {
                      frame.empty() ? "not found" : "found", textH);
         return;
     }
-    double textEnd = kPopupMsgY + textH + 4;  // the field's 2 px gutters
-    double yes = std::round(std::min(kPopupYesY, textEnd + kPopupTextGap));
-    double no = yes + kPopupRowStep;
-    double lastRowEnd = (rows >= 2 ? no : yes) + kRowStep;
-    double bottom = std::round(std::min(kFrameBottom, lastRowEnd + kBottomMargin));
+    const auto [textEnd, yes, no, lastRowEnd, bottom] = popuplogic::Fit(textH, rows);
     gfx::SetNumber(root, "_root.m_PageMC.m_Button1._y", yes);
     gfx::SetNumber(root, "_root.m_PageMC.m_Button2._y", no);
     bool pieces = FrameTwoPieces(root, frame, bottom, std::min(kPopupSeamY, yes - 6), -16381);
@@ -683,8 +684,8 @@ void RestorePopup(void* root) {
         PlaceFrame(root, frame, kFrameBottom);
     }
     gfx::SetNumber(root, "_root.m_PageMC.ds2fixFrameLow._visible", 0);
-    gfx::SetNumber(root, "_root.m_PageMC.m_Button1._y", kPopupYesY);
-    gfx::SetNumber(root, "_root.m_PageMC.m_Button2._y", kPopupNoY);
+    gfx::SetNumber(root, "_root.m_PageMC.m_Button1._y", popuplogic::kYesY);
+    gfx::SetNumber(root, "_root.m_PageMC.m_Button2._y", popuplogic::kNoY);
     g_fittedPopup = nullptr;
     logger::Info("Native menu: popup layout put back (a dialog without rows)");
 }
@@ -693,7 +694,7 @@ void RestorePopup(void* root) {
 void OnPopupShow(void* root) {
     double mode = -1;
     gfx::GetNumber(root, "_root.g_SelectionMode", mode);
-    int rows = mode == 0 || mode == 1 ? 2 : mode == 2 ? 1 : 0;
+    int rows = popuplogic::Rows(mode);
     if (rows > 0) FitPopup(root, rows);
     else if (root == g_fittedPopup) RestorePopup(root);
     if (g_testQuit && !(g_confirm && root == g_popupRoot)) {
@@ -1107,7 +1108,7 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
         gfx::ForwardInvoke(root, path, &v, 1);
         double mode = -1;
         gfx::GetNumber(root, "_root.g_SelectionMode", mode);
-        int rows = mode == 0 || mode == 1 ? 2 : mode == 2 ? 1 : 0;
+        int rows = popuplogic::Rows(mode);
         if (root == g_fittedPopup && rows > 0) FitPopup(root, rows);
         return true;
     }
@@ -1116,7 +1117,7 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
         gfx::ForwardInvoke(root, path, a, n);
         double mode = -1;
         gfx::GetNumber(root, "_root.g_SelectionMode", mode);
-        int rows = mode == 0 || mode == 1 ? 2 : mode == 2 ? 1 : 0;
+        int rows = popuplogic::Rows(mode);
         if (rows > 0) FitPopup(root, rows);
         return true;
     }

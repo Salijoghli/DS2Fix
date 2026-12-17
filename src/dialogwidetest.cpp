@@ -20,11 +20,13 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/resolution.h"
+#include "gfx.h"
 #include "input.h"
 #include "log.h"
 #include "minimaplogic.h"
-#include "timing.h"
+#include "popuplogic.h"
 #include "probedelay.h"
+#include "timing.h"
 
 namespace dialogwidetest {
 namespace {
@@ -34,11 +36,12 @@ namespace dw = dialogwide;
 struct Size {
     int w = 0, h = 0;
 };
-enum class Step { Start, Open, Pause, Row, Choose, Popup, No, Back, Close, Resize, Done };
+enum class Step { Start, Open, Pause, Row, Choose, Popup, No, Back, QuitRow, Quit, Close, Resize, Done };
 Step g_step = Step::Start;
 std::vector<Size> g_sizes;
 size_t g_at = 0;
 double g_tapAt = 0, g_delay = 5, g_stepAt = 0, g_played = 0, g_last = 0, g_releaseAt = -1, g_backFor = 0, g_shotAt = 0;
+int g_rowTaps = 0;
 bool g_shot = false, g_tapped = false, g_failed = false, g_wide = false;
 std::string g_notes;
 
@@ -66,6 +69,30 @@ void Finish(const char* why = nullptr) {
                  why && !g_failed ? why : g_notes);
 }
 
+double Num(void* root, const char* path) {
+    double v = 0;
+    return gfx::GetNumber(root, path, v) ? v : -1;
+}
+
+// The Yes / No box sized to its question (popuplogic.h): the rows and the frame's bottom edge read back.
+bool JudgeFit(void* movie, const char* name) {
+    void* root = *reinterpret_cast<void**>(static_cast<uint8_t*>(movie) + 0x18);
+    std::string title;
+    gfx::GetString(root, "_root.m_PageMC.m_TitleText.text", title);
+    const double text = Num(root, "_root.m_PageMC.m_MessageText.textHeight");
+    const auto want = popuplogic::Fit(text, popuplogic::Rows(Num(root, "_root.g_SelectionMode")));
+    const double yes = Num(root, "_root.m_PageMC.m_Button1._y"), no = Num(root, "_root.m_PageMC.m_Button2._y");
+    const double bottom = Num(root, "_root.m_PageMC.ds2fixFrameLow._y");
+    const bool ok = text > 0 && want.yes < popuplogic::kYesY && std::fabs(yes - want.yes) < 1 &&
+                    std::fabs(no - want.no) < 1 && std::fabs(bottom - want.bottom) < 1 &&
+                    Num(root, "_root.m_PageMC.ds2fixFrameLow._visible") == 1;
+    logger::Info("DialogWideTest: {} box '{}': question {:.0f} high, Yes at {:.0f}, No at {:.0f}, frame to {:.0f} (wanted {:.0f}, "
+                 "{:.0f}, {:.0f}; the game's {:.0f}, {:.0f}, {:.0f}): {}",
+                 name, title, text, yes, no, bottom, want.yes, want.no, want.bottom, popuplogic::kYesY, popuplogic::kNoY,
+                 popuplogic::kFrameBottom, ok ? "ok" : "FAILED");
+    return ok;
+}
+
 // Reads the dialog on screen back; false if the wanted one isn't drawn (yet).
 bool Judge(const char* name, bool popup) {
     const auto& s = fixes::dialogwide::Last();
@@ -90,7 +117,8 @@ bool Judge(const char* name, bool popup) {
         box = s.used.l == s.game.l && s.used.t == s.game.t && s.used.w == s.game.w && s.used.h == s.game.h;
         shade = !s.shaded;
     }
-    const bool ok = centred && box && shade;
+    const bool fit = !popup || JudgeFit(s.movie, name);
+    const bool ok = centred && box && shade && fit;
     logger::Info("DialogWideTest: {}x{} {}: the game's viewport {},{} {}x{} (now {}x{}), used {},{} {}x{}; middle {:+.1f} stage "
                  "units from the screen's; shade {}: {}",
                  s.bufferW, s.bufferH, name, s.first.l, s.first.t, s.first.w, s.first.h, s.game.w, s.game.h, s.used.l, s.used.t,
@@ -170,7 +198,25 @@ void OnTick() {
         case Step::No:
             Pad(XINPUT_GAMEPAD_B, 0, now);
             return Go(Step::Back, now);
-        case Step::Back: return Look("back", false, Step::Close, now);
+        case Step::Back:  // the game's own Quit question too, at the start size and the first other one
+            g_rowTaps = 0;
+            return Look("back", false, g_at < 2 ? Step::QuitRow : Step::Close, now);
+        case Step::QuitRow: {  // down to the last row, Quit Game; its question is only ever answered with B (No)
+            if (now - g_stepAt < 0.5) return;
+            const auto& s = fixes::dialogwide::Last();
+            if (!s.movie || s.popup) return Note(false, "no pause menu for the Quit row"), Go(Step::Close, now);
+            void* root = *reinterpret_cast<void**>(static_cast<uint8_t*>(s.movie) + 0x18);
+            const double row = Num(root, "_root.m_PageMC.m_List.selectedIndex");
+            const double count = Num(root, "_root.g_ButtonDataProvider.length");
+            g_stepAt = now;
+            if (count > 1 && row == count - 1) {
+                Pad(XINPUT_GAMEPAD_A, 0, now);
+                return Go(Step::Quit, now);
+            }
+            if (++g_rowTaps > 12) return Note(false, "the Quit row was not reached"), Go(Step::Close, now);
+            return Pad(0, -32000, now);
+        }
+        case Step::Quit: return Look("quit", true, Step::Close, now);
         case Step::Close:
             if (play) g_backFor += dt;
             else g_backFor = 0;

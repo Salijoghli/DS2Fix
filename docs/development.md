@@ -1009,6 +1009,15 @@ true. The game computes its aim ray (0x1401C5284: the reticle through this matri
 
 The pause menu row is added like Mod Settings (`src/menu/native.cpp`). Choosing it hands the game a Quit choice, so the game opens its own Quit confirmation, which DS2Fix retitles; No and Back go to the game as usual. Yes is kept from the game and runs, through the game's own ActionScript-to-script bridge, the same calls as the game's "Load Last Save" script module: `Save.loadContinueGame()` (queues a load of the active save slot, the save the main menu's Continue loads), `WindowManager.setWindow("ui_core/loadingscreen")` (closes the pause menu, shows the loading screen) and `WindowManager.setUITransition("ui_hud/hud", "Hud", 3)`, the same sequence as the game's own in-game Load Game. Each call, its result, the load as it goes (save manager, game state, new player object, window in front) and the return to gameplay (with the player's position) are written to `DS2Fix.log`.
 
+The box itself (`ui_core/genericpopup`, also the game's Quit, shop and sacrifice questions) has one layout for the longest
+text. At its `ShowDialog` DS2Fix moves Yes / No up under the question and ends the frame below them
+(`src/popuplogic.h`, unit tests in `tests/test_popup.cpp`). The movie is recognised by where its title and question are. A
+text field's `_y` is its top edge, and the fields' bounds start 2 above their place in the SWF's tags, so it reads
+175 / 247, not the tags' 177 / 249. The check that came with the first version for every box expected the tags' numbers
+within 1, so no box was recognised and nothing was logged (no "confirmation fitted" line in any log kept, the
+oldest one with such a box from 2026-12-05). A box that isn't recognised is now logged. Which row is lit is the game's
+choice (Yes); only the pause menu's test modes preselect a row.
+
 ## How smooth keyboard movement works
 
 The player controller's update (`0x1402D3A28`) asks its active input map for the move stick (vtable slot `0x70`), then applies a 0.35 radial dead zone and turns it into a camera-relative move. With a controller that is the pad map, which reads the left stick. With keyboard and mouse it is the keyboard input map's `GetMoveStick` (`0x14016B66C`), which builds a digital stick from the bound keys: x = Move Right - Move Left, y = Move Back - Move Forward, each -1, 0 or +1. DS2Fix hooks that function and, only when it is called from the player controller, turns the direction it returns toward the keys' direction at the turn speed (keeping the keys' length), in `src/smoothmove.h` (unit tested). Releasing the keys returns zero at once; turns of 135 degrees or more are not eased. An in-game check (`DS2Fix_movetest` flag file, `src/movetest.h`) presses W, W+D, D, W, S with the setting off and on and logs the direction the game gets over time.

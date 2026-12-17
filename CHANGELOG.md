@@ -34,6 +34,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Gilt counter in its place after a resolution change**: with a HUD layout preset, changing the resolution while the
   gilt counter was not showing could put it in a wrong place, and keep it there in later sessions. It is now placed when it
   next shows; a wrong place already saved with a preset corrects itself the same way. Custom values are left alone.
+- **Yes / No questions without the big gap**: the boxes that ask before Quit Game, Restart from checkpoint and other choices
+  are now really sized to their text, as intended since v0.5.0; until now they kept the game's empty space above Yes.
 
 ## v0.7.6
 
