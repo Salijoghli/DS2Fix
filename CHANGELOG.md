@@ -27,6 +27,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Item popup centered on wide screens** (#6): the big popup for a new ability or key item sat left of the middle on
   screens wider than 16:9, the same bug of the game as the pause menu. It and the game's other full-screen popups of
   that kind are now centered.
+- **Menus fill wide screens**: the background of the character menu and Mod Settings covers the whole screen instead of ending
+  beside the page with black next to it, the world map no longer has a grey block beside it that stops above the bottom, and the
+  fade as a menu closes covers the whole screen (it left the right side out).
+- **Potion icons under the health bars on wide screens**: with a HUD layout preset they were too far to the right of their place.
+- **Death missing in the inventory after a resolution change**: switching to a resolution under 1024 pixels high while playing
+  (such as 1600x900) left the inventory without Death until the next start. The portals' pictures are sized again too.
 
 ## v0.7.7
 

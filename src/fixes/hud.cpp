@@ -562,6 +562,20 @@ bool HealthDef(double w, double h, hudpresets::Rect& out) {
     return true;
 }
 
+// hudpresets::HealthDrift of the health movie's box on this screen (0 = 16:9 or not seen yet). Any thread.
+double DriftNow(double w, double h) {
+    const LayoutElem& e = g_layout[kHealthPart];
+    Box b;
+    {
+        std::lock_guard lock(g_boxMutex);
+        b = e.defBox;
+    }
+    if (!b.valid || b.bufferWidth != static_cast<int>(w) || b.bufferHeight != static_cast<int>(h)) return 0;
+    double sw = 0, sh = 0;
+    StageSizeOf(e.controlId, sw, sh);
+    return sw > 0 && sh > 0 ? hudpresets::HealthDrift(StageToBox({}, b, sw, sh).l, w, h) : 0;
+}
+
 // The potion slots (content `def`, pixels where the game puts it) docked under the health bars wherever those go:
 // the game's offset from the health part's final rect, scaled with its Scale, the mirror image with HealthSide =
 // Right (hudpresets::PlaceDockedSide); their own X / Y / Scale move and size them from there. Without a measured
@@ -570,10 +584,11 @@ bool HealthDef(double w, double h, hudpresets::Rect& out) {
 // wherever it goes (hudpresets::PlaceDockedSide with its own layout `own`); false without a measured health part.
 // In a bottom corner both go to their corner places first (the potion slots above the bars, the combo counter
 // above them: hudpresets::CornerDef / CornerCombo). `combo`: the clip is the combo counter.
-bool DockToHealth(const hudpresets::Rect& def, double unit, const hudpresets::Layout& own, double w, double h,
+bool DockToHealth(const hudpresets::Rect& game, double unit, const hudpresets::Layout& own, double w, double h,
                   hudpresets::Rect& out, bool combo = false) {
     hudpresets::Rect hd;
     if (!HealthDef(w, h, hd)) return false;
+    const hudpresets::Rect def = hudpresets::BesideHealth(game, DriftNow(w, h));  // wide screens: the game's 16:9 distance
     const LayoutElem& he = g_layout[kHealthPart];
     hudpresets::Part lead, f;
     lead.valid = f.valid = true;
@@ -806,6 +821,7 @@ void __fastcall MovieDtorDetour(void* movie) {
                 g_moviesForgotten.fetch_add(1, std::memory_order_relaxed);
             }
     }
+    dialogwide::Forget(movie);
     g_movieDtorHook.call<void>(movie);
 }
 
@@ -2693,6 +2709,7 @@ bool PresetLayout(int level, float (*out)[3]) {
     hudpresets::Part parts[hudpresets::kParts];
     hudpresets::Layout layouts[hudpresets::kParts];
     for (int i = 0; i < hudpresets::kParts; ++i) parts[i] = PartOf(snap.rects[i]);
+    parts[kHealthPart].drift = DriftNow(snap.w, snap.h);
     // The other clips (where the game puts them), kept clear of too: combo counter with Health, pips and prompt
     // with Gear; the minimap where this preset has it.
     struct {
@@ -2733,6 +2750,8 @@ bool PresetLayout(int level, float (*out)[3]) {
                  snap.h, Narrow(hudpresets::kCornerNames[corner]), text);
     return true;
 }
+
+double HealthDrift(int w, int h) { return DriftNow(w, h); }
 
 bool Measured(MeasuredRect (&out)[kMeasuredRects], int& screenW, int& screenH, uint64_t& frame) {
     std::lock_guard lock(g_snapMutex);

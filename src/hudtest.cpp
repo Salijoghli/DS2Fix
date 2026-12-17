@@ -72,6 +72,11 @@ hp::Part PartOf(const MeasuredRect& r) {
     return part;
 }
 
+hp::Part Beside(hp::Part p, int w, int h) {
+    p.def = hp::BesideHealth(p.def, fixes::hud::HealthDrift(w, h));
+    return p;
+}
+
 // Where part `i` should be with layouts `l` (pixels, unmirrored): Place, or for the potion slots docked under the health
 // bars (hudpresets::PlaceDocked).
 // In a bottom corner (judged as drawn, not mirrored back): hudpresets::PlaceCorner from the measured game's places.
@@ -79,6 +84,7 @@ hp::Rect Expected(const MeasuredRect (&m)[fixes::hud::kMeasuredRects], int i, co
     if (hp::CornerBottom(g_side)) {
         hp::Part parts[hp::kParts];
         for (int p = 0; p < hp::kParts; ++p) parts[p] = PartOf(m[p]), parts[p].valid = m[p].valid;
+        parts[0].drift = fixes::hud::HealthDrift(w, h);
         hp::CornerScene sc;
         sc.corner = g_side;
         sc.w = w;
@@ -96,7 +102,8 @@ hp::Rect Expected(const MeasuredRect (&m)[fixes::hud::kMeasuredRects], int i, co
         return hp::PlaceCorner(i, parts, l, sc);
     }
     int lead = hp::kLeader[i];
-    if (lead >= 0 && m[lead].valid) return hp::PlaceDocked(PartOf(m[i]), l[i], PartOf(m[lead]), l[lead], w, h);
+    if (lead >= 0 && m[lead].valid) 
+        return hp::PlaceDocked(Beside(PartOf(m[i]), w, h), l[i], PartOf(m[lead]), l[lead], w, h);
     return hp::Place(PartOf(m[i]), l[i], w, h);
 }
 

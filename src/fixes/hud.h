@@ -100,6 +100,9 @@ struct DrawTrace {
     int bufferWidth, bufferHeight;
     unsigned long thread;
 };
+// How far (pixels) the potion slots and combo counter are from their 16:9 distance to the health bars on this screen
+// (hudpresets::HealthDrift; hudtest).
+double HealthDrift(int w, int h);
 constexpr int kTraceMain = 6, kTraceGem = 7;
 void SetDrawTrace(void (*fn)(const DrawTrace&));
 // The last HUD update wants the HUD held off screen (game thread).

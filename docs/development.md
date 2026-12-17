@@ -1658,6 +1658,25 @@ other windows built that way; the full-screen dialogs among them are `dialogwide
 widened, no shade: they have none). Any other movie given the 16:9 box at the left edge is named once in the log
 (`Menus: '...' has a 16:9 area at the left edge`). Game test 2026-12-17: centred at 2560x1080 and 2560x720.
 
+Other movies there (`dialogwide::KindOf`, all in `fixes/dialogwide.cpp`): the menus' background (`Menu_BG`, kind Cover) and the
+wipe as a menu closes (`MenuTransitionOut`, kind Stretch, also given the 16:9 box) get a bigger `_root` (`Fill`). The character
+menu's pages (kind Page, Mod Settings is one) have a 50 % black rectangle of their own over that background, -7..1283 wide
+(0..1280 on Skills), a plain shape at `_root` depth 1: the same is drawn beside it in a clip at depth -16384, with the one
+pixel under the rectangle's soft edge at the opacity that evens it out (`SeamAt`). The map screen's plain background is a
+`_UIControl` with the material `ui_chronicle_solidbkgrnd`, first child of the movie's window, drawn H * (16/9) / aspect high:
+setting its size (also through setSize, vtable +0x150) changes nothing, its vertical scale (+0x134) does. `dialogwide::Forget`
+(from the movie destructor hook) drops what is known of a movie: the wipe is made at the address of the menu just closed.
+
+**Pictures sized once at the start** (`resolution.cpp` ResizePictures, `smallfix::PictureSize`): 0x1401193C0 makes three square
+targets of the largest power of two not above the screen's height: app +0x210 (Death in the inventory), and the views at +0x218
+/ +0x220 (the portals; size +0x1D0 / +0x1D2, target +0x1C8). They are drawn with the screen's own depth and light buffers, so
+after a live change from 1440p to 900p the 1024 ones no longer fitted and Death was not drawn. A device reset makes each texture
+again from its object's size (+0x58 / +0x5A, 0x1407792E4), so writing that before the change is enough.
+
+**The potion slots' distance** (`hudpresets::HealthDrift`): they stay in the middle 16:9 area while the health movie's box starts at the
+left edge, so beside the bars they drift right as the screen gets wider (170 px at 2560x1080). Docked slots (a preset or values
+that move the bars) and the combo counter take that back; the game's own layout is left as it is.
+
 Minimap door icons (#21, not fixed): the door icon is the script class `ui_core/maptileicon_door` (members Door,
 Locked, LockedTexture / UnlockedTexture, PlayerHasKey; handlers onDoorLocked / onDoorUnlocked, onKeyForDoorAdded,
 onTileRevealed, refreshKeyIcon). The door's own script (base door, `updateMapTile`) calls

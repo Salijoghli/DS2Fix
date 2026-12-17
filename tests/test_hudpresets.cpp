@@ -908,3 +908,41 @@ TEST_CASE("the gear icon's content comes from its art, not from its movie's chan
     // Art not measured: the whole movie as before.
     CHECK(hp::Near(hp::GearContent({76.8, 4, 300, 280}, false, art), {76.8, 4, 300, 280}, 0.01));
 }
+
+TEST_CASE("wide screens: the potion slots keep their 16:9 distance to the health bars") {
+    // The health movie's box as logged 2026-12-17 (600 x 256 stage, centred in it); the slots in the middle 16:9 area.
+    struct Case {
+        double w, h, boxL, boxW, boxH;
+    };
+    const double slots = 166.5;  // stage units from the 16:9 area's left edge (kGame)
+    for (auto& c : {Case{2560, 1440, -84, 1200, 512}, Case{2560, 1080, -63, 1200, 384}, Case{2560, 1080, -84, 1200, 384},
+                    Case{2560, 720, -42, 1200, 256}, Case{3440, 1440, -112, 1612, 512}, Case{1920, 1200, -63, 900, 384}}) {
+        CAPTURE(c.w);
+        CAPTURE(c.h);
+        const double u = c.h / 720, k = std::min(c.boxW / 600, c.boxH / 256);
+        const double origin = c.boxL + (c.boxW - 600 * k) / 2, room = (c.w - c.h * 16 / 9) / 2;
+        const double drift = hp::HealthDrift(origin, c.w, c.h);
+        if (room < 1) {
+            CHECK(drift == 0);  // 16:9 and narrower: the game's own distance
+            continue;
+        }
+        hp::Rect f{room + slots * u, 100 * u, room + (slots + 100) * u, 150 * u}, r = hp::BesideHealth(f, drift);
+        CHECK((r.l - origin) / u == doctest::Approx(slots - hp::kHealthLeft));
+        CHECK(r.w() == doctest::Approx(f.w()));
+        CHECK(r.t == f.t);
+        // Through the presets: docked under the moved, scaled bars at that distance.
+        hp::Part parts[hp::kParts];
+        parts[0].valid = parts[1].valid = true;
+        parts[0].def = {origin, 10, origin + 600 * u, 10 + 200 * u};
+        parts[1].def = f;
+        parts[0].unit = parts[1].unit = u;
+        parts[0].drift = drift;
+        for (auto& p : parts)
+            if (p.valid) hp::ScaleAnchor(p.def, c.w, c.h, p.px, p.py);
+        hp::Layout l[hp::kParts];
+        l[0] = {60, 25, 80};
+        l[1] = hp::Follow(l[0]);
+        hp::Rect bars = hp::PlaceAny(0, parts, l, c.w, c.h), pot = hp::PlaceAny(1, parts, l, c.w, c.h);
+        CHECK((pot.l - bars.l) / (0.8 * u) == doctest::Approx(slots - hp::kHealthLeft));
+    }
+}
