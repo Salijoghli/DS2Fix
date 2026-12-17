@@ -1559,15 +1559,22 @@ timeline depth 1, 1280 x 720, which is made bigger about the stage's middle (kin
 picture layers left the middle brighter. The credits also get the 16:9 box and an 83 % black layer over the background (measured,
 17 % of it shows), the death screen the box and solid black: both get the same beside the stage (`TopSides`). The title menu's
 fade (`m_PageMC`, depth 31) gets its black drawn wider inside the fading clip. Seen at 2560x1080: these, the loading screen, options,
-a conversation, Vulgrim's shop and Respec popup, the boss bar. Not seen: the random item, quest reward, tutorial, shard and challenge
-popups (opened by script without their data they show nothing). InfoDialog's Accept takes no click at any size
+a conversation, Vulgrim's shop and Respec popup, the boss bar, the tome's page, the three-panel tutorial popup and the picture popup
+("New Campaign"). The shop's "Random Item" and quest reward popups (`genericitempopup`, `merchantquestrewardpopup`, kind ShadedPanel)
+were centred, but their own shade (60 % black, measured) is as wide as the stage: they get the question popup's sides (`ShadeSides`).
+The scripts open the first group through `Info` (class InfoWindowManager: createInfoWindow, create3PanelWindow, createImageWindow,
+createShardInfoWindow, createWeaponUpgradeInfoWindow, createChallengeWindow). media.upak has no movie named ShardDialog or
+WeaponUpgradeDialog (name hash search; the shard window opened without a movie), and worlds.bin has no use of the challenge popup or
+its result screen (only a sample script has). InfoDialog's Accept takes no click at any size
 (`navbar.cpp` leaves popups alone).
 
 **Pictures sized once at the start** (`resolution.cpp` ResizePictures, `smallfix::PictureSize`): 0x1401193C0 makes three square
 targets of the largest power of two not above the screen's height: app +0x210 (Death in the inventory), and the views at +0x218
 / +0x220 (the portals; size +0x1D0 / +0x1D2, target +0x1C8). They are drawn with the screen's own depth and light buffers, so
 after a live change from 1440p to 900p the 1024 ones no longer fitted and Death was not drawn. A device reset makes each texture
-again from its object's size (+0x58 / +0x5A, 0x1407792E4), so writing that before the change is enough.
+again from its object's size (+0x58 / +0x5A, 0x1407792E4), so that is written before the change. The views also keep the area they
+draw in (+0x1B8 / +0x1BC, set once from the size by their init, 0x1409B598C): left at 1024 in a 512 picture, an open portal showed
+the top left quarter of its view, enlarged (seen at 1600x900 and 1280x720; right at both since it is written too).
 
 **The potion slots' distance** (`hudpresets::HealthDrift`): they stay in the middle 16:9 area while the health movie's box starts at the
 left edge, so beside the bars they drift right as the screen gets wider (170 px at 2560x1080). Docked slots (a preset or values

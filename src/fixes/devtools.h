@@ -29,7 +29,7 @@
 //                                equip=weapons/weapon_hammer_hell_maul (a heavy secondary for air slams)
 //   gear=<deathgrip|voidwalker|redemption|interdiction|soulsplitter|all>
 //   level=<n> / xp=<n> / heal / god=<0|1>
-//   script=<Object>.<function>(<arg>, ...)   a global script object's function, as the movies call them ("#n" = number)
+//   script=<Object>.<function>(<arg>, ...)   a global script object's function, as the movies call them ("#n" = number, "#true" / "#false"); "called" is logged for an unknown object too
 //   boss=<name>[/skip]           start a boss fight the way its level script does (src/devplaces_list.h kBosses; name =
 //                                key, a key's start or part of the label): sets the save flags the start checks and
 //                                the ones the boss's death set, travels to the fight's region with Death at a spot

@@ -529,7 +529,9 @@ bool ScriptCall(void* movie, const std::vector<std::string>& parts) {
     for (auto& p : parts) {
         if (n == 12) break;
         bool num = p.size() > 1 && p[0] == '#';
-        a[n++] = num ? gfx::Value::Number(std::atof(p.c_str() + 1)) : gfx::Value::String(p.c_str());
+        a[n++] = p == "#true" || p == "#false" ? gfx::Value::Bool(p == "#true")
+                 : num                         ? gfx::Value::Number(std::atof(p.c_str() + 1))
+                                               : gfx::Value::String(p.c_str());
     }
     return gfx::CallGameOn(movie, "A", a, n);
 }

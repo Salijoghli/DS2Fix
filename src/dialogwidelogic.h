@@ -22,7 +22,7 @@ namespace dialogwide {
 // background is as wide as the stage. Backdrop: screens with a background of their own as their first layer (the save list,
 // the autosave notice, the credits): that layer is drawn bigger. Start: the "Start Game" screen, MainMenu: the title menu.
 // Map: the map screen, whose plain background is too low on wide screens.
-enum class Kind { Other, List, Popup, Panel, Cover, Stretch, Page, Backdrop, Start, MainMenu, Map };
+enum class Kind { Other, List, Popup, Panel, ShadedPanel, Cover, Stretch, Page, Backdrop, Start, MainMenu, Map };
 
 // What a movie is, from its file name (_root._url). Panel: only centred, no shade drawn by DS2Fix.
 inline Kind KindOf(std::string url) {
@@ -31,8 +31,10 @@ inline Kind KindOf(std::string url) {
     auto has = [&](const char* s) { return url.find(s) != std::string::npos; };
     if (has("genericselection")) return Kind::List;
     if (has("genericpopup")) return Kind::Popup;
+    // The shop's "Random Item" and quest reward popups: panels with the question popup's shade, as wide as the stage.
+    if (has("genericitempopup") || has("merchantquestreward")) return Kind::ShadedPanel;
     for (const char* s : {"infodialog", "imagedialog", "sharddialog", "3paneldialog", "weaponupgradedialog", "ingamedialog",
-                          "genericitempopup", "merchantquestreward", "deathmenu", "titlesequence", "challenge_"})
+                          "deathmenu", "titlesequence", "challenge_"})
         if (has(s)) return Kind::Panel;
     if (has("startmenu_gamedata") || has("autosavenotification") || has("/credits") || url == "credits") return Kind::Backdrop;
     if (has("startmenu")) return Kind::Start;
