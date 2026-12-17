@@ -5454,8 +5454,8 @@ this branch). Pre-NG+ save, FOV x1.7, 60 FPS.
 - Sweeps (D, camsweep): handover off: one whole-picture switch (x0.84, held) at sweep yaw 230; on: none. Report spot
   and crag_inB: no switch either way. W/A/S/D walks at the handover: no flagged step either way, on 19 % brighter
   throughout.
-Fix: `CameraInside` tests the whole box (c103 +- c115; `halfPerSize` kHalfIsSize, kHalfOfSize = the old test). F2
-Testing "Shadows: ambient volume by its whole box", dev `sw=volfull=0|1`, on by default. Clean spots (B, 4 yaws, on /
+Fix: `CameraInside` tests the whole box (c103 +- c115). Always on; its test switch
+(off = the old test by the inner half, used for the comparisons here) was removed 2026-12-17. Clean spots (B, 4 yaws, on /
 off / on): crag_inB, courtyard, runedoor, tree, cave_cull and the report view: off within the on-vs-on spread (at most
 0.6 luma); lava_cave: the lava flickers (on vs on up to 3.1 luma, one off shot 71 vs 56 at the first yaw), its shaded
 half within 0.5 in all 12 shots. The lava_cave darkening the cave_cull work saw with a c115 test

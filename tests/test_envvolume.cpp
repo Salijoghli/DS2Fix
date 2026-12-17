@@ -29,16 +29,15 @@ TEST_CASE("envvolume: c115 is the half extent: Vulgrim's camera is inside volume
     // The user's Vulgrim report (Z1_OS_01, 2026-12-13): camera 19187,-108,12990, 704 units past the inner half's x face.
     const float cam[4] = {19187.0f, -108.0f, 12990.0f, 1.0f};
     CHECK(CameraInside(cam, kCentreB, kSizeB));
-    CHECK_FALSE(CameraInside(cam, kCentreB, kSizeB, kNearMargin, kHalfOfSize));
+    CHECK(cam[0] - kCentreB[0] > kSizeB[0] / 2);  // the old test (inner half) missed it
     const float out[4] = {20300.0f, -108.0f, 12990.0f, 1.0f};  // past the box's x face (16733 + 3500)
     CHECK_FALSE(CameraInside(out, kCentreB, kSizeB));
 }
 
-TEST_CASE("envvolume: other volumes of that frame do not contain the camera (inner halves)") {
+TEST_CASE("envvolume: other volumes of that frame do not contain the camera, the big one does") {
     const float a[4] = {3413.6f, -4198.4f, 13684.8f, 1.0f}, aSize[4] = {12500.0f, 15000.0f, 5000.0f, 0.1f};
     const float c[4] = {18304.3f, 2400.0f, 13622.2f, 1.0f}, cSize[4] = {150.0f, 200.0f, 150.0f, 0.1f};
     const float d[4] = {17211.3f, 2563.0f, 13273.2f, 1.0f}, dSize[4] = {1400.0f, 800.0f, 250.0f, 0.1f};
-    CHECK_FALSE(CameraInside(kCamStep, a, aSize, kNearMargin, kHalfOfSize));
     CHECK_FALSE(CameraInside(kCamStep, c, cSize));
     CHECK_FALSE(CameraInside(kCamStep, d, dSize));
     CHECK(CameraInside(kCamStep, a, aSize));  // the area's big volume A reaches the crag step by its whole box
