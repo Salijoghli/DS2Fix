@@ -35,14 +35,12 @@ inline bool Plausible(const float cam[4], const float centre[4], const float siz
 // Camera inside the box, widened by `margin` (negative: shrunk). c115 is the volume's HALF extent per axis (Vulgrim
 // report, 2026-12-13): the volume shader fades its ambient out at |world - c103| = c115 (alpha = 0 beyond; ProbeTrans
 // c0..c3 is a pure translation by -c103), and the engine's bounds for these volumes are centre +- size * 0.5 with
-// size = 2 * c115 (0x1408C0A24). `halfPerSize` 1 = that box; 0.5 = the first reading (c115 the full size), the inner
-// half only: a camera in the outer half (Vulgrim's ground, inside the crag's volume B) was left to the game's
-// marking, whose misses switch the shade there as the camera moves.
-constexpr float kHalfIsSize = 1.0f, kHalfOfSize = 0.5f;
-inline bool CameraInside(const float cam[4], const float centre[4], const float size[4], float margin = kNearMargin,
-                         float halfPerSize = kHalfIsSize) {
+// size = 2 * c115 (0x1408C0A24). Reading it as the full size tested the inner half only: a camera in the
+// outer half (Vulgrim's ground, inside the crag's volume B) was left to the game's marking, whose misses switch the
+// shade there as the camera moves.
+inline bool CameraInside(const float cam[4], const float centre[4], const float size[4], float margin = kNearMargin) {
     for (int i = 0; i < 3; ++i)
-        if (std::fabs(cam[i] - centre[i]) > size[i] * halfPerSize + margin) return false;
+        if (std::fabs(cam[i] - centre[i]) > size[i] + margin) return false;
     return true;
 }
 

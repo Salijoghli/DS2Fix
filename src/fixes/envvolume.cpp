@@ -19,7 +19,6 @@
 namespace fixes::envvolume {
 namespace {
 std::atomic<bool> g_on{true};
-std::atomic<bool> g_fullBox{true};  // F2 Testing: "inside" by the volume's whole box (c115 = half extent), not its inner half
 std::atomic<unsigned> g_applied{0};
 float g_lastCentre[3] = {NAN, NAN, NAN};  // render thread: the last volume logged
 int g_logged = 0;
@@ -160,10 +159,7 @@ bool Before(IDirect3DDevice9* dev) {
     if (!envvolumelogic::Plausible(cam, centre, size)) return false;
     g_volumePs = CurrentPs(dev);  // the volume shader, for the volumes without cube maps
     NoteAll(cam, centre, size);
-    if (!envvolumelogic::CameraInside(cam, centre, size, envvolumelogic::kNearMargin,
-                                      g_fullBox.load(std::memory_order_relaxed) ? envvolumelogic::kHalfIsSize
-                                                                                : envvolumelogic::kHalfOfSize))
-        return false;
+    if (!envvolumelogic::CameraInside(cam, centre, size)) return false;
     NoteBox(centre, size);
     if (!g_on.load(std::memory_order_relaxed)) return false;
     // The stencil test passes everywhere instead of being switched off: the draw's ZERO ops still run, so the box's
@@ -243,12 +239,6 @@ void SetEnabled(bool on) {
     logger::Info("EnvVolume: ambient volume fix {} (F2 Testing)", on ? "on" : "off");
 }
 unsigned Applied() { return g_applied.load(); }
-bool FullBoxEnabled() { return g_fullBox.load(); }
-void SetFullBoxEnabled(bool on) {
-    g_fullBox = on;
-    logger::Info("EnvVolume: camera inside an ambient volume tested by {} (F2 Testing)",
-                 on ? "its whole box" : "its inner half (as before)");
-}
 bool CubelessEnabled() { return g_cubelessOn.load(); }
 void SetCubelessEnabled(bool on) {
     g_cubelessOn = on;

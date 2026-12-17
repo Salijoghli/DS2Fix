@@ -71,7 +71,7 @@
 //                                Splitter), aimscale (aim target name at lock-on size), sacwarn (question before a
 //                                legendary is sacrificed), jumphold ("Jump camera: hold through jumps"), doorway ("Shadows:
 //                                zones seen through a doorway"), cubeless ("Shadows: ambient volumes without cube
-//                                maps"), volfull ("Shadows: ambient volume by its whole box"), portalclip (0: the
+//                                maps"), portalclip (0: the
 //                                zone behind a doorway in view is
 //                                combined with the whole frustum, not the one narrowed to the doorway; diagnosis only)
 //   envlog=<n>                   test only: log, whenever they change between frames, the ambient volumes drawn (centre,
