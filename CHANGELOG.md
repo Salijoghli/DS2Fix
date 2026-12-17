@@ -26,6 +26,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the middle and the whole screen is darkened, also behind the Yes / No questions.
 - **Possible crash right after a menu closes**: DS2Fix could look at a menu picture the game had just thrown away. It now
   forgets it the moment the game removes it.
+- **Gilt counter in its place after a resolution change**: with a HUD layout preset, changing the resolution while the
+  gilt counter was not showing could put it in a wrong place, and keep it there in later sessions. It is now placed when it
+  next shows; a wrong place already saved with a preset corrects itself the same way. Custom values are left alone.
 
 ## v0.7.6
 
