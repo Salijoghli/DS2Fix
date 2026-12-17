@@ -20,6 +20,11 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   **Off** turns it off, and gear on the D-pad instead of the potions is still there (**D-pad**). If your DS2Fix.ini already
   names gear buttons it keeps them: pick LB + D-pad once to get both. `[Gear] ControllerHold`
 
+### Fixes
+- **Pause menu centered on wide screens** (#5): on screens wider than 16:9 the pause menu and the game's other lists sat
+  left of the middle, and their dark background stopped partway across the screen (a bug of the game). They are now in
+  the middle and the whole screen is darkened, also behind the Yes / No questions.
+
 ## v0.7.6
 
 ### Fixes
