@@ -1536,7 +1536,7 @@ void Step(void* movie, double dt) {
 // tick once the HUD has not updated for a second. Anything else waits for the HUD as before.
 bool UiOnly(const std::string& c) {
     std::string name = c.substr(0, c.find('='));
-    for (const char* u : {"movies", "movieget", "movieset", "moviecall", "possframe", "possct"})
+    for (const char* u : {"movies", "movieget", "movieset", "moviecall", "possframe", "possct", "res"})
         if (IEq(Trim(name), u)) return true;
     return false;
 }
@@ -1653,7 +1653,12 @@ void PollCommandFile(double now) {
 
 double g_uiNext = 0;
 void PollUiCommands(double now) {
-    if (!g_listen || g_listenBatch > 0 || now < g_uiNext || now - g_lastHud < 1.0) return;
+    if (!g_listen || now < g_uiNext || now - g_lastHud < 1.0) return;
+    if (g_listenBatch > 0 && now - g_lastHud > 2.0 && g_run.phase == Phase::Idle) {  // its last command opened a window: the HUD
+        logger::Info("Dev: DS2Fix_devcmd done ({} command(s), 0 failure(s)); the HUD stopped meanwhile", g_listenBatch);
+        g_listenBatch = 0;  // update that reports it doesn't come
+    }
+    if (g_listenBatch > 0) return;
     g_uiNext = now + 0.5;
     std::wstring file = g_dir + L"DS2Fix_devcmd";
     if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return;

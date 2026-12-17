@@ -19,8 +19,10 @@
 namespace dialogwide {
 // Cover: the menus' background picture (Menu_BG), drawn bigger so that it fills the screen, proportions kept. Stretch: the
 // wipe between menus, stretched over the width. Page: the character menu's pages, whose half black layer over that
-// background is as wide as the stage. Map: the map screen, whose plain background is too low on wide screens.
-enum class Kind { Other, List, Popup, Panel, Cover, Stretch, Page, Map };
+// background is as wide as the stage. Backdrop: screens with a background of their own as their first layer (the save list,
+// the autosave notice, the credits): that layer is drawn bigger. Start: the "Start Game" screen, MainMenu: the title menu.
+// Map: the map screen, whose plain background is too low on wide screens.
+enum class Kind { Other, List, Popup, Panel, Cover, Stretch, Page, Backdrop, Start, MainMenu, Map };
 
 // What a movie is, from its file name (_root._url). Panel: only centred, no shade drawn by DS2Fix.
 inline Kind KindOf(std::string url) {
@@ -30,8 +32,11 @@ inline Kind KindOf(std::string url) {
     if (has("genericselection")) return Kind::List;
     if (has("genericpopup")) return Kind::Popup;
     for (const char* s : {"infodialog", "imagedialog", "sharddialog", "3paneldialog", "weaponupgradedialog", "ingamedialog",
-                          "genericitempopup", "merchantquestreward", "deathmenu"})
+                          "genericitempopup", "merchantquestreward", "deathmenu", "titlesequence", "challenge_"})
         if (has(s)) return Kind::Panel;
+    if (has("startmenu_gamedata") || has("autosavenotification") || has("/credits") || url == "credits") return Kind::Backdrop;
+    if (has("startmenu")) return Kind::Start;
+    if (has("mainmenu")) return Kind::MainMenu;
     if (has("menu_bg")) return Kind::Cover;
     if (has("menutransition")) return Kind::Stretch;
     if (has("charactermenu_")) return Kind::Page;

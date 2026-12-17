@@ -35,6 +35,7 @@ using ::dialogwide::kStageH;
 using ::dialogwide::kStageW;
 
 constexpr double kPopupShadeAlpha = 60;  // shape 7 of ui_genericpopup: black, alpha 153 / 255
+constexpr double kCreditsLayer = 0.83;      // the credits' black layer (measured: 17 % of the background shows)
 constexpr double kPageLayer = 127 / 255.0;  // the character menu pages' black layer
 constexpr double kEdgeSmoothingOff = 2;  // Scaleform's edgeaaMode: 0 inherit, 1 on, 2 off, 3 disable
 constexpr double kReach = 4000;          // drawn this far out (stage units); the viewport cuts it
@@ -52,6 +53,7 @@ struct Known {
     Box first;
     int firstW = 0;  // the screen's width then
     bool logged = false;
+    double grown = 1;         // SpanLayers: how much bigger than the game's
     int spanW = 0, spanH = 0;  // the screen _root was last sized for (0 = the game's own)
 };
 Known g_known[16];
@@ -149,16 +151,15 @@ bool IsSkills(void* root) {
 
 // Page: the half black layer's sides in a clip of their own under the page's first layer (timeline depth 0), once per
 // movie. Not on _root itself: its edge smoothing would count for the whole page.
-bool PageSides(void* root, int bufferW, int bufferH) {
-    double done = 0;
-    if (gfx::GetNumber(root, kDone, done) && done != 0) return true;
+// Black of `alpha` beside the stage, from `left` / `right` outwards, in a clip of its own at `depth` of _root.
+bool Sides(void* root, double left, double right, double alpha, int depth, int bufferW, int bufferH) {
     auto num = [](double v) { return gfx::Value::Number(v); };
-    gfx::Call(root, "_root.createEmptyMovieClip", {gfx::Value::String("ds2fixSides"), num(-16384)});
+    gfx::Call(root, "_root.createEmptyMovieClip", {gfx::Value::String("ds2fixSides"), num(depth)});
     const std::string clip = "_root.ds2fixSides";
     double x = 0;
     if (!gfx::GetNumber(root, (clip + "._x").c_str(), x)) return false;
-    auto fill = [&](double x0, double x1, double alpha) {
-        gfx::Call(root, clip + ".beginFill", {num(0), num(alpha * 100)});
+    auto fill = [&](double x0, double x1, double opacity) {
+        gfx::Call(root, clip + ".beginFill", {num(0), num(opacity * 100)});
         gfx::Call(root, clip + ".moveTo", {num(x0), num(0)});
         gfx::Call(root, clip + ".lineTo", {num(x1), num(0)});
         gfx::Call(root, clip + ".lineTo", {num(x1), num(kStageH)});
@@ -166,16 +167,31 @@ bool PageSides(void* root, int bufferW, int bufferH) {
         gfx::Call(root, clip + ".lineTo", {num(x0), num(0)});
         gfx::Call(root, clip + ".endFill");
     };
-    // The layer itself is 1280 units wide on the Skills page and 1290, from -7, on the others.
-    const bool skills = IsSkills(root);
-    const auto l = ::dialogwide::SeamAt(skills ? 0 : -7, true, kPageLayer, bufferW, bufferH);
-    const auto r = ::dialogwide::SeamAt(skills ? kStageW : 1283, false, kPageLayer, bufferW, bufferH);
+    const auto l = ::dialogwide::SeamAt(left, true, alpha, bufferW, bufferH);
+    const auto r = ::dialogwide::SeamAt(right, false, alpha, bufferW, bufferH);
     for (const auto& m : {l, r})
         if (m.alpha > 0.002) fill(m.from, m.to, m.alpha);
-    fill(l.rest - kReach, l.rest, kPageLayer);
-    fill(r.rest, r.rest + kReach, kPageLayer);
+    fill(l.rest - kReach, l.rest, alpha);
+    fill(r.rest, r.rest + kReach, alpha);
     gfx::SetNumber(root, (clip + ".edgeaaMode").c_str(), kEdgeSmoothingOff);
+    return true;
+}
+
+bool PageSides(void* root, int bufferW, int bufferH) {
+    double done = 0;
+    if (gfx::GetNumber(root, kDone, done) && done != 0) return true;
+    // The layer itself is 1280 units wide on the Skills page and 1290, from -7, on the others.
+    const bool skills = IsSkills(root);
+    if (!Sides(root, skills ? 0 : -7, skills ? kStageW : 1283, kPageLayer, -16384, bufferW, bufferH)) return false;
     return gfx::SetNumber(root, kDone, 1);
+}
+
+// The credits (a black layer over the background, under the text) and the death screen (solid black): the same beside the
+// stage, over everything there, as neither has anything of its own outside it.
+void TopSides(void* root, double alpha, int bufferW, int bufferH) {
+    double done = 0;
+    if (gfx::GetNumber(root, kDone, done) && done != 0) return;
+    if (Sides(root, 0, kStageW, alpha, 900, bufferW, bufferH)) gfx::SetNumber(root, kDone, 1);
 }
 
 // Cover / Stretch: _root sized for this screen, once per showing and screen size; the game's own again at 16:9.
@@ -194,6 +210,77 @@ void SpanRoot(Known& k, void* root, int bufferW, int bufferH) {
                      k.kind == Kind::Cover ? "background" : "menu wipe", bufferW, bufferH, s.sx, s.sy, s.x, s.y,
                      ok ? "" : " FAILED");
     }
+}
+
+// The clip at `depth` of `parent`'s timeline, reachable as `alias` from then on. False: none there (yet), or a plain shape.
+bool ClipAt(void* root, const std::string& parent, int depth, const std::string& alias) {
+    gfx::Value d = gfx::Value::Number(depth - 16384.0), clip;
+    const bool ok = gfx::InvokeResult(root, (parent + ".getInstanceAtDepth").c_str(), &d, 1, clip) && (clip.type & 0x8F) == 10 &&
+                    gfx::SetValue(root, alias.c_str(), clip);
+    gfx::ReleaseValue(clip);
+    return ok;
+}
+
+// Makes a clip `ratio` times as big about the point cx, cy of its parent.
+void Grow(void* root, const std::string& clip, double cx, double cy, double ratio, bool height) {
+    auto mul = [&](const char* scale, const char* pos, double centre) {
+        double v = 0;
+        if (gfx::GetNumber(root, (clip + scale).c_str(), v)) gfx::SetNumber(root, (clip + scale).c_str(), v * ratio);
+        if (gfx::GetNumber(root, (clip + pos).c_str(), v)) gfx::SetNumber(root, (clip + pos).c_str(), centre + (v - centre) * ratio);
+    };
+    mul("._xscale", "._x", cx);
+    if (height) mul("._yscale", "._y", cy);
+}
+
+// Backdrop: the background is _root's first layer (timeline depth 1), a clip as big as the stage. Start: that layer
+// holds the whole animated picture with the logo (its parts can't be told apart well enough to leave the logo), and the
+// white flash over everything; the button keeps its size.
+void SpanLayers(Known& k, void* root, int bufferW, int bufferH) {
+    const double want = ::dialogwide::Fill(bufferW, bufferH, true).sx / 100, ratio = want / k.grown;
+    if (std::fabs(ratio - 1) < 0.001) return;
+    int n = 0;
+    if (k.kind == Kind::Start) {
+        if (!ClipAt(root, "_root", 1, "_root.ds2fixLayer")) return;  // not far enough yet
+        Grow(root, "_root.ds2fixLayer", kStageW / 2, kStageH / 2, ratio, true), ++n;
+        if (ClipAt(root, "_root", 176, "_root.ds2fixLayer")) Grow(root, "_root.ds2fixLayer", kStageW / 2, 0, ratio, false), ++n;
+    } else {
+        double w = 0, h = 0;
+        if (!ClipAt(root, "_root", 1, "_root.ds2fixLayer") || !gfx::GetNumber(root, "_root.ds2fixLayer._width", w) ||
+            !gfx::GetNumber(root, "_root.ds2fixLayer._height", h))
+            return;
+        if (k.grown == 1 && (w < kStageW - 10 || h < kStageH - 10)) {
+            if (!k.logged) logger::Info("Menus: first layer {:.1f} x {:.1f}, not a background: left as it is", w, h);
+            k.logged = true;
+            return;
+        }
+        Grow(root, "_root.ds2fixLayer", kStageW / 2, kStageH / 2, ratio, true);
+        n = 1;
+    }
+    k.grown = want;
+    std::string url;
+    gfx::GetString(root, "_root._url", url);
+    logger::Info("Menus: background of '{}' ({} layer(s)) x{:.2f} for {}x{}", url, n, want, bufferW, bufferH);
+}
+
+// MainMenu: the black it fades in from (m_PageMC, timeline depth 31) is as wide as the stage: the same beside it, inside
+// that clip, so it fades along. Gone after the fade's 12 frames.
+void FadeSides(Known& k, void* root) {
+    if (k.logged) return;
+    const std::string clip = "_root.m_PageMC.ds2fixFade";
+    if (!ClipAt(root, "_root.m_PageMC", 31, clip)) return;
+    auto num = [](double v) { return gfx::Value::Number(v); };
+    gfx::Call(root, clip + ".beginFill", {num(0), num(100)});
+    for (const auto& [x0, x1] : {std::pair{-kReach, 0.0}, std::pair{kStageW, kStageW + kReach}}) {
+        gfx::Call(root, clip + ".moveTo", {num(x0), num(0)});
+        gfx::Call(root, clip + ".lineTo", {num(x1), num(0)});
+        gfx::Call(root, clip + ".lineTo", {num(x1), num(kStageH)});
+        gfx::Call(root, clip + ".lineTo", {num(x0), num(kStageH)});
+        gfx::Call(root, clip + ".lineTo", {num(x0), num(0)});
+    }
+    gfx::Call(root, clip + ".endFill");
+    gfx::SetNumber(root, (clip + ".edgeaaMode").c_str(), kEdgeSmoothingOff);
+    k.logged = true;
+    logger::Info("Menus: the title menu's fade covers the whole screen");
 }
 
 // The map screen: the controls beside the movie's in its window. The plain background (no movie: another class) as high
@@ -251,14 +338,19 @@ bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int buffer
         return false;
     }
     if (k.kind == Kind::Cover || k.kind == Kind::Stretch) SpanRoot(k, root, bufferW, bufferH);
+    if (k.kind == Kind::Backdrop || k.kind == Kind::Start) SpanLayers(k, root, bufferW, bufferH);
+    if (k.kind == Kind::MainMenu && ::dialogwide::Wide(bufferW, bufferH)) FadeSides(k, root);
+    if (k.kind == Kind::Start || k.kind == Kind::MainMenu) return false;
     if (k.kind == Kind::Cover) return false;
-    if (k.kind == Kind::Panel || k.kind == Kind::Stretch) {
+    if (k.kind == Kind::Panel || k.kind == Kind::Stretch || k.kind == Kind::Backdrop) {
         if (!::dialogwide::Fix(box, bufferW, bufferH, out)) return false;
         const int set = WidenControl(movie, box, bufferW);
+        if (k.kind == Kind::Backdrop) TopSides(root, kCreditsLayer, bufferW, bufferH);  // only the credits get the 16:9 box
         if (!k.logged) {
             k.logged = true;
             std::string url;
             gfx::GetString(root, "_root._url", url);
+            if (url.find("DeathMenu") != std::string::npos) TopSides(root, 1, bufferW, bufferH);
             logger::Info("Menus: '{}' {}x{} -> {}x{} (on the wide screen; {})", url, box.w, box.h, out.w, out.h,
                          set ? std::to_string(set) + " control(s) widened" : "its control was NOT recognised: picture only");
         }

@@ -46,7 +46,8 @@
 //   hudget=<path>                read a number of the hudcanvas movie, e.g. hudget=_root.wrathmenu._visible
 //   hudcall=<path>(<arg>, ...)   call a function of the hudcanvas movie, e.g. hudcall=_root.wrathmenu.gotoAndStop(on)
 //                                (numbers pass as numbers, the rest as strings). UI only: no save guard.
-//   res=<w>x<h>                  the Video Resolution, live like the options slider, not saved (resolution.cpp)
+//   res=<w>x<h>                  the Video Resolution, live like the options slider, not saved (resolution.cpp); also in menus and on
+//                                the title
 //   moviecall=<swf>|<path>(<arg>, ...)   call a function of a drawn movie (e.g. moviecall=movelist|_root.x())
 //   movies                       log every Scaleform movie drawn lately: its SWF (_root._url) and viewport
 //                                (movies / movieget / movieset / moviecall also run in menus, the pause menu and

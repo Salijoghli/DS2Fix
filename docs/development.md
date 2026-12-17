@@ -1553,6 +1553,16 @@ pixel under the rectangle's soft edge at the opacity that evens it out (`SeamAt`
 setting its size (also through setSize, vtable +0x150) changes nothing, its vertical scale (+0x134) does. `dialogwide::Forget`
 (from the movie destructor hook) drops what is known of a movie: the wipe is made at the address of the menu just closed.
 
+The title's screens (2026-12-17): the save list, the autosave notice and the credits have their background as `_root`'s clip at
+timeline depth 1, 1280 x 720, which is made bigger about the stage's middle (kind Backdrop, `SpanLayers`); the Start Game screen
+(`startmenu`, kind Start) has everything but the button in that clip (`whatever`), so the logo grows with it: enlarging only its
+picture layers left the middle brighter. The credits also get the 16:9 box and an 83 % black layer over the background (measured,
+17 % of it shows), the death screen the box and solid black: both get the same beside the stage (`TopSides`). The title menu's
+fade (`m_PageMC`, depth 31) gets its black drawn wider inside the fading clip. Seen at 2560x1080: these, the loading screen, options,
+a conversation, Vulgrim's shop and Respec popup, the boss bar. Not seen: the random item, quest reward, tutorial, shard and challenge
+popups (opened by script without their data they show nothing). InfoDialog's Accept takes no click at any size
+(`navbar.cpp` leaves popups alone).
+
 **Pictures sized once at the start** (`resolution.cpp` ResizePictures, `smallfix::PictureSize`): 0x1401193C0 makes three square
 targets of the largest power of two not above the screen's height: app +0x210 (Death in the inventory), and the views at +0x218
 / +0x220 (the portals; size +0x1D0 / +0x1D2, target +0x1C8). They are drawn with the screen's own depth and light buffers, so
