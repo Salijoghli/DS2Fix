@@ -118,6 +118,7 @@
 
 #include "config.h"
 #include "diag/perf.h"
+#include "fixes/dialogwide.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
@@ -839,7 +840,16 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             if (e.controlId != 0 && movie == e.movie.load(std::memory_order_relaxed)) part = &e;
         if (!main && !boatman && !part) {
             Viewport v;
-            if (MenuHealthViewport(movie, *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18), *vp, v)) {
+            void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18);
+            if (MenuHealthViewport(movie, root, *vp, v)) {
+                g_viewportHook.call<void>(movie, &v);
+                return;
+            }
+            ::dialogwide::Box box;
+            if (dialogwide::OnViewport(movie, root, {vp->left, vp->top, vp->width, vp->height}, vp->bufferWidth,
+                                       vp->bufferHeight, box)) {
+                v = *vp;
+                v.left = box.l, v.top = box.t, v.width = box.w, v.height = box.h;
                 g_viewportHook.call<void>(movie, &v);
                 return;
             }

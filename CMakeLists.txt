@@ -131,6 +131,7 @@ add_library(DS2Fix SHARED
     src/fixes/blackbars.cpp
     src/fixes/drawdistance.cpp
     src/fixes/hud.cpp
+    src/fixes/dialogwide.cpp
     src/fixes/radialmenu.cpp
     src/fixes/subtitles.cpp
     src/fixes/menutext.cpp
@@ -231,6 +232,7 @@ add_library(DS2Fix SHARED
     src/balltest.cpp
     src/minimaptest.cpp
     src/statsbartest.cpp
+    src/dialogwidetest.cpp
     src/foundrytest.cpp
     src/leveldefertest.cpp
     src/climbtest.cpp
@@ -418,6 +420,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_lift.cpp
         tests/test_splitcam.cpp
         tests/test_menuhealth.cpp
+        tests/test_dialogwide.cpp
         tests/test_minimap.cpp
         tests/test_minimapmove.cpp
         tests/test_climb.cpp

@@ -1,0 +1,224 @@
+// Pause menu and Yes / No popup on screens wider than 16:9: test probe (see dialogwidetest.h).
+#include "dialogwidetest.h"
+
+#include <windows.h>
+#include <xinput.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <format>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "dialogwidelogic.h"
+#include "fixes/borderless.h"
+#include "fixes/dialogwide.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
+#include "fixes/hud.h"
+#include "fixes/resolution.h"
+#include "input.h"
+#include "log.h"
+#include "minimaplogic.h"
+#include "timing.h"
+
+namespace dialogwidetest {
+namespace {
+namespace gs = fixes::gamestate;
+namespace dw = dialogwide;
+
+struct Size {
+    int w = 0, h = 0;
+};
+enum class Step { Start, Open, Pause, Row, Choose, Popup, No, Back, Close, Resize, Done };
+Step g_step = Step::Start;
+std::vector<Size> g_sizes;
+size_t g_at = 0;
+double g_tapAt = 0, g_delay = 5, g_stepAt = 0, g_played = 0, g_last = 0, g_releaseAt = -1, g_backFor = 0, g_shotAt = 0;
+bool g_shot = false, g_tapped = false, g_failed = false, g_wide = false;
+std::string g_notes;
+
+void Pad(WORD buttons, SHORT ly, double now) {
+    XINPUT_GAMEPAD g{};
+    g.wButtons = buttons;
+    g.sThumbLY = ly;
+    input::SetFakePad(&g);
+    g_releaseAt = now + 0.13;
+}
+void Go(Step s, double now) {
+    g_step = s;
+    g_stepAt = now;
+    g_shot = g_tapped = false;
+}
+void Note(bool ok, const std::string& what) {
+    if (!ok) g_failed = true;
+    g_notes += (g_notes.empty() ? "" : "; ") + what + (ok ? "" : " FAILED");
+}
+void Finish(const char* why = nullptr) {
+    XINPUT_GAMEPAD g{};
+    input::SetFakePad(&g);
+    g_step = Step::Done;
+    logger::Info("DialogWideTest: RESULT {} {}", g_failed ? "FAIL" : why ? "SKIP" : "PASS",
+                 why && !g_failed ? why : g_notes);
+}
+
+// Reads the dialog on screen back; false if the wanted one isn't drawn (yet).
+bool Judge(const char* name, bool popup) {
+    const auto& s = fixes::dialogwide::Last();
+    if (!s.movie || s.popup != popup || s.frame + 1 < fixes::framelimiter::Frame()) return false;
+    double l, t, r, b;
+    if (!fixes::hud::ClipStageBounds(s.movie, popup ? "_root.m_PageMC.m_Button1" : "_root.m_PageMC.m_Renderer1", l, t, r, b))
+        return false;
+    const double k = std::min(s.used.w / dw::kStageW, s.used.h / dw::kStageH);
+    const double mid = s.used.l + (s.used.w - dw::kStageW * k) / 2 + (l + r) / 2 * k;
+    const double off = (mid - s.bufferW / 2.0) / k;  // stage units; the rows' own middle is ~3 right of the stage's
+    const bool wide = dw::Wide(s.bufferW, s.bufferH), centred = std::fabs(off) < 12;
+    bool box, shade;
+    double sl = 0, st = 0, sr = 0, sb = 0;
+    if (wide) {
+        g_wide = true;
+        const double room = dw::SideRoom(s.bufferW, s.bufferH);
+        box = s.used.l == 0 && s.used.t == 0 && s.used.w == s.bufferW && s.used.h >= s.bufferH - 1;
+        shade = s.shaded &&
+                fixes::hud::ClipStageBounds(s.movie, popup ? "_root.m_PageMC" : "_root.m_PageMC.ds2fixShade", sl, st, sr, sb) &&
+                sl <= -room && sr >= dw::kStageW + room;
+    } else {
+        box = s.used.l == s.game.l && s.used.t == s.game.t && s.used.w == s.game.w && s.used.h == s.game.h;
+        shade = !s.shaded;
+    }
+    const bool ok = centred && box && shade;
+    logger::Info("DialogWideTest: {}x{} {}: the game's viewport {},{} {}x{} (now {}x{}), used {},{} {}x{}; middle {:+.1f} stage "
+                 "units from the screen's; shade {}: {}",
+                 s.bufferW, s.bufferH, name, s.first.l, s.first.t, s.first.w, s.first.h, s.game.w, s.game.h, s.used.l, s.used.t,
+                 s.used.w, s.used.h, off, wide ? std::format("{:.0f}..{:.0f}", sl, sr) : std::string("the game's own"),
+                 ok ? "ok" : "FAILED");
+    Note(ok, std::format("{}x{} {}", s.bufferW, s.bufferH, name));
+    return true;
+}
+
+// One dialog: judged and shot once it has settled, then on to `next`.
+void Look(const char* name, bool popup, Step next, double now) {
+    const double t = now - g_stepAt;
+    if (t < 1.3) return;
+    if (!g_shot) {
+        if (!Judge(name, popup)) {
+            if (t < 5) return;
+            Note(false, std::format("{} not shown (window {})", name, gs::ActiveWindowName() ? gs::ActiveWindowName() : "?"));
+            return Go(Step::Close, now);
+        }
+        const Size z = g_at < g_sizes.size() ? g_sizes[g_at] : Size{};
+        logger::Info("DialogWideTest: SHOT dialog_{}x{}_{}", z.w, z.h, name);
+        g_shot = true;
+        g_shotAt = now;
+        return;
+    }
+    if (now - g_shotAt > 0.8) Go(next, now);
+}
+
+void FitSizes() {
+    HWND wnd = fixes::borderless::Window();
+    MONITORINFO mi{sizeof mi};
+    RECT rc{};
+    if (wnd && GetMonitorInfoW(MonitorFromWindow(wnd, MONITOR_DEFAULTTONEAREST), &mi)) rc = mi.rcMonitor;
+    for (Size& z : g_sizes) {
+        auto f = minimaplogic::FitToMonitor(z.w, z.h, rc.right - rc.left, rc.bottom - rc.top);
+        z = {f.w, f.h};
+    }
+}
+
+void OnTick() {
+    if (g_step == Step::Done) return;
+    const double now = timing::Seconds(), dt = g_last > 0 ? now - g_last : 0;
+    g_last = now;
+    if (g_releaseAt >= 0) {
+        if (now < g_releaseAt) return;
+        XINPUT_GAMEPAD g{};
+        input::SetFakePad(&g);
+        g_releaseAt = -1;
+    }
+    const bool play = gs::InGameplay() && !fixes::framelimiter::Loading();
+    switch (g_step) {
+        case Step::Start: {
+            if (play) g_played += dt;
+            if (g_played < g_delay || !play) return;
+            FitSizes();
+            int w = 0, h = 0;
+            uint64_t f = 0;
+            fixes::hud::MeasuredRect m[fixes::hud::kMeasuredRects];
+            if (!fixes::hud::Measured(m, w, h, f)) return;
+            g_sizes.insert(g_sizes.begin(), Size{w, h});
+            logger::Info("DialogWideTest: start size {}x{}, then {} more", w, h, g_sizes.size() - 1);
+            return Go(Step::Open, now);
+        }
+        case Step::Open:
+            if (!play) return;
+            Pad(XINPUT_GAMEPAD_START, 0, now);
+            return Go(Step::Pause, now);
+        case Step::Pause: return Look("pause", false, Step::Row, now);
+        case Step::Row:  // Resume -> Restart from checkpoint
+            Pad(0, -32000, now);
+            return Go(Step::Choose, now);
+        case Step::Choose:
+            if (now - g_stepAt < 0.5) return;
+            Pad(XINPUT_GAMEPAD_A, 0, now);
+            return Go(Step::Popup, now);
+        case Step::Popup: return Look("popup", true, Step::No, now);
+        case Step::No:
+            Pad(XINPUT_GAMEPAD_B, 0, now);
+            return Go(Step::Back, now);
+        case Step::Back: return Look("back", false, Step::Close, now);
+        case Step::Close:
+            if (play) g_backFor += dt;
+            else g_backFor = 0;
+            // HudStartTest watches the HUD for 2.5 s after a menu: a resolution change in that time spoils its verdict.
+            if (g_backFor > 3) {
+                g_backFor = 0;
+                if (++g_at > g_sizes.size()) return Finish();
+                const Size z = g_at < g_sizes.size() ? g_sizes[g_at] : g_sizes[0];  // last: the start size back
+                const bool ok = fixes::resolution::ProbeSetResolution(z.w, z.h);
+                logger::Info("DialogWideTest: live change to {}x{} {}", z.w, z.h, ok ? "asked for" : "NOT possible");
+                if (g_at == g_sizes.size()) return Finish(g_wide ? nullptr : "no size wider than 16:9 was tested");
+                return Go(Step::Resize, now);
+            }
+            if (now - g_stepAt > 12) return Note(false, "the menu didn't close"), Finish();
+            if (!play && (!g_tapped || now - g_tapAt > 2)) {  // twice from the question: to the pause menu, then out
+                if (!g_tapped) g_stepAt = now;
+                g_tapped = true;
+                g_tapAt = now;
+                Pad(XINPUT_GAMEPAD_B, 0, now);
+            }
+            return;
+        case Step::Resize:
+            if (now - g_stepAt < 3 || !play) return;
+            return Go(Step::Open, now);
+        case Step::Done: return;
+    }
+}
+}  // namespace
+
+void Install(const std::wstring& gameDir) {
+    std::wstring flag = gameDir + L"DS2Fix_dialogwidetest";
+    if (GetFileAttributesW(flag.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    char buf[256]{};
+    if (FILE* f = _wfopen(flag.c_str(), L"rb")) {
+        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        std::fclose(f);
+    }
+    DeleteFileW(flag.c_str());
+    if (const char* s = std::strstr(buf, "delay=")) g_delay = std::atof(s + 6);
+    const char* s = std::strstr(buf, "sizes=");
+    for (const char* p = s ? s + 6 : "2560x1080,3840x1080,1920x1200"; *p;) {
+        Size z;
+        if (std::sscanf(p, "%dx%d", &z.w, &z.h) == 2 && z.w >= 640 && z.h >= 400) g_sizes.push_back(z);
+        p += std::strcspn(p, ",\r\n");
+        if (*p != ',') break;
+        ++p;
+    }
+    fixes::framelimiter::AddTickListener(&OnTick);
+    logger::Info("DialogWideTest: probe on: delay {:.0f} s, {} size(s)", g_delay, g_sizes.size());
+}
+}  // namespace dialogwidetest

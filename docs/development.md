@@ -1601,6 +1601,22 @@ launch: both pages at 16:9, 21:9, 32:9 and 16:10, bars and panel read back from 
 pages. The HUD layout presets and corners don't change it. `res=` at launch doesn't hold a 21:9 size under borderless
 (the back buffer stays the monitor's), so 21:9 is tested by the live change.
 
+### The pause menu on wide screens (issue #5)
+
+The pause menu and the other lists (window `ui_core/genericselection`) have a fixed `Size` in scripts.obsp, where the Yes / No
+popup (`ui_core/genericpopup`) has `AnchorRelSize`, the screen's size. The engine scales that Size by the screen's height and
+puts it at 0,0, so the movie's viewport is a 16:9 box at the left edge: 1920x1080 at 2560x1080 and 3840x1080, 2560x1440 at
+3440x1440 (read in the SetViewport hook before DS2Fix changes anything, on the first opening, at every wide size, with the
+pad). At 16:9, 16:10 and 4:3 it is the whole screen. The popup's viewport is right, but the shade of both movies is a
+1280 x 720 rectangle, so it ends at the stage's edges. `fixes/dialogwide.cpp` (`src/dialogwidelogic.h`, unit tests in
+`tests/test_dialogwide.cpp`), called from the SetViewport hook: the list gets the whole screen as viewport and centres
+itself; its UIFlashControl (MovieImpl +0x13A0) and the window above it get the same width (+0x11C, times the scale at +0x130),
+because the engine's hit test (0x140C9AE24) only gives a control the mouse inside that rectangle, which at 32:9 ends in the
+middle of the centred menu; left / top stay 0, as the game hands the movie screen pixels. The shade's sides are drawn in the
+list inside the shade's own clip (`m_PageMC` depth 1, fades with it) and in the popup on `m_PageMC` (its shade is a static
+60 % black), with the clip's edge smoothing off (`edgeaaMode` 2): with it on, a lighter 1 px line showed where the
+pieces meet. Always on. Probe: `DS2Fix_dialogwidetest` (with `DS2Fix_padtest`), in the regression launch.
+
 Minimap door icons (#21, not fixed): the door icon is the script class `ui_core/maptileicon_door` (members Door,
 Locked, LockedTexture / UnlockedTexture, PlayerHasKey; handlers onDoorLocked / onDoorUnlocked, onKeyForDoorAdded,
 onTileRevealed, refreshKeyIcon). The door's own script (base door, `updateMapTile`) calls
