@@ -20,6 +20,7 @@
 #include "log.h"
 #include "menuhealthlogic.h"
 #include "minimaplogic.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace statsbartest {
@@ -217,7 +218,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* s = std::strstr(buf, "delay=")) g_delay = std::atof(s + 6);
+    if (!probedelay::Read("StatsBarTest", buf, g_delay)) return;
     const char* s = std::strstr(buf, "sizes=");
     for (const char* p = s ? s + 6 : "2560x1080,3840x1080,1920x1200"; *p;) {
         Size z;

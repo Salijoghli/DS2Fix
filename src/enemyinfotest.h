@@ -16,7 +16,7 @@
 // boss_name" when the name first shows: the session script takes a screenshot (compare with the lock-on reticle's
 // name). "EnemyInfoTest: RESULT PASS|FAIL|SKIP"; SKIP when no boss bar came within wait=, or no gameplay with the HUD
 // within timeout= (default 600).
-// Flag file content (optional, space or line separated): "delay=<0-600>", "wait=<10-3600>", "timeout=<30-3600>",
+// Flag file content (optional, space or line separated): "delay=<0-3600>", "wait=<10-3600>", "timeout=<30-3600>",
 // "boss=1": nothing (no override, no phase) until the boss manager has a live boss, then the phases as above with the
 // fight already on (the regression launch: the Samael fight after its intro scene; BossName = Top needed for the boss
 // state, the shipped value).

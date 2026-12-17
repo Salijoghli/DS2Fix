@@ -22,6 +22,7 @@
 #include "log.h"
 #include "minimapmovelogic.h"
 #include "timing.h"
+#include "probedelay.h"
 
 namespace hudtest {
 namespace {
@@ -415,7 +416,7 @@ void OnTick() {
         case Step::WaitGameplay: {
             bool ready = fixes::gamestate::InGameplay() && !fixes::framelimiter::Loading() && fixes::hud::ActiveGearRoot();
             if (!g_steady.Update(ready, now, 30, 2.0 + g_delay)) {
-                if (now - g_start > g_timeout) Finish("SKIP", "no gameplay with the HUD up in time");
+                if (now - g_start > g_delay + g_timeout) Finish("SKIP", "no gameplay with the HUD up in time");
                 return;
             }
             config::SetOverride(L"HUDLayout", L"Preset", L"Custom");  // no re-apply by fixes::hud meanwhile
@@ -760,7 +761,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    g_delay = Option(buf, "delay=", 0, 600, 0);
+    if (!probedelay::Read("HudTest", buf, g_delay)) return;
     g_hold = Option(buf, "hold=", 1, 30, 2);
     g_timeout = Option(buf, "timeout=", 30, 3600, 600);
     g_showAll = Option(buf, "showall=", 0, 1, 0) != 0;

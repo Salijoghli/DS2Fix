@@ -21,6 +21,7 @@
 #include "fixes/splitstore.h"
 #include "input.h"
 #include "log.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace splitaimtest {
@@ -623,10 +624,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* s = std::strstr(buf, "delay=")) {
-        double d = std::atof(s + 6);
-        if (d >= 0 && d <= 1200) g_delay = d;
-    }
+    if (!probedelay::Read("SplitAimTest", buf, g_delay)) return;
     if (const char* s = std::strstr(buf, "timeout=")) {
         double d = std::atof(s + 8);
         if (d >= 10 && d <= 7200) g_timeout = d;

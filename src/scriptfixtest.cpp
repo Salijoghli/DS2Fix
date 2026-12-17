@@ -16,6 +16,7 @@
 #include "input.h"
 #include "log.h"
 #include "navprompts.h"
+#include "probedelay.h"
 #include "probelogic.h"
 #include "timing.h"
 
@@ -416,13 +417,15 @@ void Install(const std::wstring& gameDir) {
     }
     if (ReadFlag(gameDir, L"DS2Fix_scenestucktest", o)) {
         g_sceneOn = true;
-        g_sceneDelay = o.Num("delay", 3);
+        g_sceneDelay = 3;
+        if (!probedelay::Read("ScriptFixTest", o.text, g_sceneDelay)) return;
         g_sceneWait = o.Num("wait", 600);
         logger::Info("ScriptFixTest: stuck scene probe on (delay {:.0f} s, wait {:.0f} s)", g_sceneDelay, g_sceneWait);
     }
     if (ReadFlag(gameDir, L"DS2Fix_menustucktest", o)) {
         g_menuOn = true;
-        g_menuDelay = o.Num("delay", 5);
+        g_menuDelay = 5;
+        if (!probedelay::Read("ScriptFixTest", o.text, g_menuDelay)) return;
         g_race = o.Str("mode", "sim") == "race";
         std::string gaps = o.Str("gaps", "0,30,60,100,150,250");
         for (size_t p = 0; p < gaps.size();) {

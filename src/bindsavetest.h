@@ -11,7 +11,7 @@
 //      (keybinds::Saves) and controls.dcon must change;
 //   3. binds the old key again and saves: controls.dcon must be byte for byte as before.
 // "BindSaveTest: RESULT PASS|FAIL|SKIP ...". The Key Bindings screen's own answer (CallbackKeyRemapResponse) setting
-// the save is not driven here (it needs the screen open and a key prompt). Options: "delay=<0-600>".
+// the save is not driven here (it needs the screen open and a key prompt). Options: "delay=<0-3600>".
 #include <string>
 
 namespace bindsavetest {

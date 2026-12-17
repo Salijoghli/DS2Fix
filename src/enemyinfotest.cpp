@@ -16,6 +16,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "log.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace enemyinfotest {
@@ -209,7 +210,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    g_delay = Option(buf, "delay=", 0, 600, 0);
+    if (!probedelay::Read("EnemyInfoTest", buf, g_delay)) return;
     g_wait = Option(buf, "wait=", 10, 3600, 600);
     g_timeout = Option(buf, "timeout=", 30, 3600, 600);
     g_afterBoss = Option(buf, "boss=", 0, 1, 0) > 0;

@@ -15,6 +15,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "log.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace headpiecetest {
@@ -377,10 +378,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* d = std::strstr(buf, "delay=")) {
-        double v = std::atof(d + 6);
-        g_delay = v >= 0 && v <= 600 ? v : 0;
-    }
+    if (!probedelay::Read("HeadPieceTest", buf, g_delay)) return;
     g_sweepOpt = Opt(buf, "sweep=");
     g_catalogOpt = Opt(buf, "catalog=");
     g_quickOpt = Opt(buf, "quick=");

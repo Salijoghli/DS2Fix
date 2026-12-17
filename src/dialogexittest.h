@@ -16,7 +16,7 @@
 //      within 5 s (measured: 0.3 s and less).
 //   The verdict is logged at once; then, whatever it is, a menu or conversation still open is closed (Esc / E, up to 6
 //   presses) before the RESULT line, so the session's next steps find gameplay.
-// "DialogExitTest: RESULT PASS|FAIL|SKIP ...". Options: "delay=<0-600>", "go=0", "timeout=<30-3600>" (default 900,
+// "DialogExitTest: RESULT PASS|FAIL|SKIP ...". Options: "delay=<0-3600>", "go=0", "timeout=<30-3600>" (default 900,
 // from the launch). Needs the dev toolkit (DS2Fix_devtest) for the travel; its save guard covers the trip.
 #include <string>
 

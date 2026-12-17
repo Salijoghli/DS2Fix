@@ -44,7 +44,7 @@
 // start when a menu opens or closes ("menu window": the pause menu draws the hudcanvas movie once at another size, same
 // screen, no load; judged since the gear icon's after-menu 2 px move was fixed, 2026-12-14). HUD corner
 // changes start no episode (the presets' own phase cycles them); test_hudstart covers their pending preset.
-// Flag file content (optional, space or line separated): "delay=<0-600>", "hold=<1-30>", "timeout=<30-3600>",
+// Flag file content (optional, space or line separated): "delay=<0-3600>", "hold=<1-30>", "timeout=<30-3600>",
 // "showall=<0|1>", "shot=<1-30>", "startcheck=<10-3600>".
 #include <string>
 

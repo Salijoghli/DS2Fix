@@ -21,6 +21,7 @@
 #include "fixes/padbinds.h"
 #include "input.h"
 #include "log.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace padbindstest {
@@ -392,7 +393,7 @@ void OnTick() {
         g_releaseAt = -1;
     }
     if (!g_running) {
-        if (now - g_start > g_timeout) return Finish("SKIP", "no gameplay in time");
+        if (now - g_start > g_delay + g_timeout) return Finish("SKIP", "no gameplay in time");
         bool play = !fixes::framelimiter::Loading() && fixes::gamestate::InGameplay();
         if (g_first < 0) {  // delay= counts wall time from the first gameplay frame (as shoptest / renametest)
             if (!play) return;
@@ -478,7 +479,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    g_delay = Option(buf, "delay=", 0, 600, 3);
+    if (!probedelay::Read("PadBindsTest", buf, g_delay)) return;
     g_timeout = Option(buf, "timeout=", 30, 3600, 900);
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("PadBindsTest: probe on: delay {:.0f} s after the first gameplay, timeout {:.0f} s", g_delay, g_timeout);

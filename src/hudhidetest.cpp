@@ -14,6 +14,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "log.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace hudhidetest {
@@ -165,7 +166,7 @@ void OnTick() {
     if (g_step == Step::WaitGameplay) {
         bool ready = fixes::gamestate::InGameplay() && !fixes::framelimiter::Loading() && hud::ActiveGearRoot();
         if (!g_steady.Update(ready, now, 30, 2.0 + g_delay)) {
-            if (now - g_start > g_timeout) Finish("SKIP", "no gameplay with the HUD up in time");
+            if (now - g_start > g_delay + g_timeout) Finish("SKIP", "no gameplay with the HUD up in time");
             return;
         }
         hud::SetShowAll(true);
@@ -224,7 +225,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    g_delay = Option(buf, "delay=", 0, 600, 0);
+    if (!probedelay::Read("HudHideTest", buf, g_delay)) return;
     g_timeout = Option(buf, "timeout=", 30, 3600, 600);
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("HudHideTest: probe on: delay {:.0f} s, timeout {:.0f} s", g_delay, g_timeout);

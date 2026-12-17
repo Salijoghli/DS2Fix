@@ -19,6 +19,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/savebackup.h"
 #include "log.h"
+#include "probedelay.h"
 
 namespace diagtest {
 namespace {
@@ -300,10 +301,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* s = std::strstr(buf, "delay=")) {
-        double d = std::atof(s + 6);
-        if (d >= 0 && d <= 1200) g_delay = d;
-    }
+    if (!probedelay::Read("DiagTest", buf, g_delay)) return;
     if (const char* s = std::strstr(buf, "stall=")) {
         double d = std::atof(s + 6);
         if (d >= 11 && d <= 60) g_stall = d;

@@ -26,6 +26,7 @@
 #include "memory.h"
 #include "navprompts.h"
 #include "patches.h"
+#include "probedelay.h"
 #include "probelogic.h"
 #include "timing.h"
 
@@ -771,10 +772,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* s = std::strstr(buf, "delay=")) {
-        int n = std::atoi(s + 6);
-        if (n >= 0 && n <= 3600) g_delay = n;
-    }
+    if (!probedelay::Read("RenameTest", buf, g_delay)) return;
     if (const char* s = std::strstr(buf, "feed=")) {
         int v = std::atoi(s + 5);
         g_feed = v == 1;

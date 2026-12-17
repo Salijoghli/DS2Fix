@@ -16,6 +16,7 @@
 #include "fixes/keybinds.h"
 #include "log.h"
 #include "navprompts.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace bindsavetest {
@@ -141,10 +142,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* p = std::strstr(buf, "delay=")) {
-        double d = std::atof(p + 6);
-        if (d >= 0 && d <= 600) g_delay = d;
-    }
+    if (!probedelay::Read("BindSaveTest", buf, g_delay)) return;
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("BindSaveTest: probe on: delay {:.0f} s after the first gameplay", g_delay);
 }

@@ -21,6 +21,7 @@
 #include "input.h"
 #include "log.h"
 #include "menu/native.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace pausetest {
@@ -424,8 +425,7 @@ void Install(const std::wstring& gameDir) {
     const char* s = std::strstr(buf, "delay=");
     if (!s) return;  // a pause menu test mode of menu/native.cpp, not this probe
     DeleteFileW(flag.c_str());
-    int n = std::atoi(s + 6);
-    if (n >= 0 && n <= 3600) g_delay = n;
+    if (!probedelay::Read("PauseTest", buf, g_delay)) return;
     menu::native::SetPauseShownListener(&OnShown);
     fixes::hud::AddDrawListener(&OnDraw);
     fixes::framelimiter::AddTickListener(&OnTick);

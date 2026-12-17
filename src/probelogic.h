@@ -1,5 +1,7 @@
 #pragma once
 // Small decisions shared by the in-game probes (src/*test.cpp). Pure, unit tested (tests/test_probes.cpp).
+#include <cstdlib>
+#include <string>
 #include <string_view>
 
 namespace probelogic {
@@ -38,6 +40,25 @@ inline bool BallUsable(std::string_view name, std::string_view want, bool onPlat
     if (!HasName(name, want)) return false;
     if (onPlate) return false;
     return !wantStuck || stuckRule != 0;
+}
+
+// A probe's "delay=<s>" (its start in a session with several probes). One range for every probe: tools/regress.py reads
+// kMaxDelay here and refuses a plan beyond it. Out of range or not a number is Bad, never a default: 2026-12-17 a
+// planned delay=670 was over one probe's own limit of 600, so it ran at 3 s, on top of the others.
+constexpr int kMaxDelay = 3600;
+enum class DelayRead { None, Ok, Bad };
+inline DelayRead ReadDelay(std::string_view text, double& delay) {
+    constexpr std::string_view kKey = "delay=";
+    for (size_t at = text.find(kKey); at != std::string_view::npos; at = text.find(kKey, at + 1)) {
+        if (at > 0 && Lower(text[at - 1]) >= 'a' && Lower(text[at - 1]) <= 'z') continue;  // another option's tail
+        const std::string value(text.substr(at + kKey.size(), 32));
+        char* end = nullptr;
+        const double v = std::strtod(value.c_str(), &end);
+        if (end == value.c_str() || !(v >= 0 && v <= kMaxDelay)) return DelayRead::Bad;
+        delay = v;
+        return DelayRead::Ok;
+    }
+    return DelayRead::None;
 }
 
 }  // namespace probelogic

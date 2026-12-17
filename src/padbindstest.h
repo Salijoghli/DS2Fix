@@ -26,7 +26,7 @@
 //   Afterwards [Controller] and [Gear] get their values from before back (DS2Fix.ini as it was), the overrides are
 //   dropped and the game's pad map must hold the jump slot's button from before again.
 // Each check logs "PadBindsTest: <part>: ... ok|FAILED"; "PadBindsTest: RESULT PASS|FAIL|SKIP ..." (SKIP only when no
-// part could run). Options (flag file, any order): "delay=<0-600>", "timeout=<30-3600>" (default 900, from the launch).
+// part could run). Options (flag file, any order): "delay=<0-3600>", "timeout=<30-3600>" (default 900, from the launch).
 // Keyboard checks don't belong in the same stretch (the pad is the game's active device afterwards).
 #include <string>
 

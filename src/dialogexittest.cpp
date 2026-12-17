@@ -17,6 +17,7 @@
 #include "fixes/gun.h"
 #include "input.h"
 #include "log.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace dialogexittest {
@@ -138,7 +139,7 @@ void OnTick() {
     namespace de = fixes::dialogexit;
     switch (g_step) {
         case Step::Delay:
-            if (now - g_start > g_timeout) return Result("SKIP", "no gameplay in time", now);
+            if (now - g_start > g_delay + g_timeout) return Result("SKIP", "no gameplay in time", now);
             if (g_first < 0) {  // delay= counts wall time from the first gameplay frame (as shoptest / renametest)
                 if (!play) return;
                 g_first = now;
@@ -281,7 +282,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    g_delay = Option(buf, "delay=", 0, 600, 3);
+    if (!probedelay::Read("DialogExitTest", buf, g_delay)) return;
     g_timeout = Option(buf, "timeout=", 30, 3600, 900);
     g_go = Option(buf, "go=", 0, 1, 1) > 0;
     fixes::framelimiter::AddTickListener(&OnTick);

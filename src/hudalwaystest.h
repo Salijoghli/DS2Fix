@@ -15,7 +15,7 @@
 // gameplay or with the HUD hidden are not judged (too few: FAIL); potion slots the game itself hides (forceGearHide,
 // e.g. none owned) are not judged. "HudAlwaysTest: RESULT PASS|FAIL|SKIP"; SKIP when gameplay with the HUD never came
 // within "timeout=<s>" (default 600). Don't touch the controls while it runs (input shows the parts too).
-// Flag file content (optional, space or line separated): "delay=<0-600>", "timeout=<30-3600>".
+// Flag file content (optional, space or line separated): "delay=<0-3600>", "timeout=<30-3600>".
 #include <string>
 
 namespace hudalwaystest {

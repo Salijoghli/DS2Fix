@@ -25,6 +25,7 @@
 #include "log.h"
 #include "minimaplogic.h"
 #include "minimapmovelogic.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace minimaptest {
@@ -518,10 +519,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* s = std::strstr(buf, "delay=")) {
-        int n = std::atoi(s + 6);
-        if (n >= 0 && n <= 3600) g_delay = n;
-    }
+    if (!probedelay::Read("MinimapTest", buf, g_delay)) return;
     if (std::strstr(buf, "waypoint=0")) g_wantWaypoint = false;
     if (const char* s = std::strstr(buf, "hold=")) {
         int n = std::atoi(s + 5);

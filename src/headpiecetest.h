@@ -21,7 +21,7 @@
 // 0.5 s the state of Death's bodies is read: "HeadPieceTest: watch: <bodies> bod(ies), head parts <n> (<drawn> drawn),
 // other shoulder parts ..." on every change, "watch: head piece drawn for 1 s (FAILED)" when one stays drawn with the
 // setting on (a split, a map load, the inventory, a new look: the session drives them). Flag file content (optional,
-// one per line or ';'-separated): "delay=<0-600>", "sweep=1", "catalog=1", "quick=1", "watch=1".
+// one per line or ';'-separated): "delay=<0-3600>", "sweep=1", "catalog=1", "quick=1", "watch=1".
 #include <string>
 
 namespace headpiecetest {

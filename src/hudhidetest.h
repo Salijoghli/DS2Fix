@@ -18,7 +18,7 @@
 // HUD reloads its settings. "HudHideTest: SHOT hudhide_<phase>" per phase, "HudHideTest: RESULT PASS|FAIL|SKIP".
 // SKIP when gameplay with the HUD never came within "timeout=<s>" (default 600). Presses nothing; don't run it at the
 // same time as hudtest or hudalwaystest (they override the same rows): stagger their delay= values.
-// Flag file content (optional): "delay=<0-600>", "timeout=<30-3600>".
+// Flag file content (optional): "delay=<0-3600>", "timeout=<30-3600>".
 #include <string>
 
 namespace hudhidetest {

@@ -51,6 +51,7 @@
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "probedelay.h"
 #include "probelogic.h"
 #include "scriptvm.h"
 #include "shopnamelogic.h"
@@ -1007,7 +1008,7 @@ void Install(const std::wstring& gameDir) {
     g_names = Option(buf, "names=", 0, 1, 0) != 0;
     g_go = Option(buf, "go=", 0, 1, 0) != 0;
     g_direct = !g_go && Option(buf, "open=", 0, 1, 1) != 0;
-    g_delay = Option(buf, "delay=", 0, 3600, 0);
+    if (!probedelay::Read("ShopTest", buf, g_delay)) return;
     if (g_keys || g_names) g_buy = false;
     g_skipOn = config::GetBool(L"Shop", L"SkipFixedPopup", true);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));

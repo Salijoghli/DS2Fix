@@ -26,6 +26,7 @@
 #include "fixes/keybinds.h"
 #include "input.h"
 #include "log.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace barstest {
@@ -400,13 +401,14 @@ void Install(const std::wstring& gameDir) {
         size_t eq = line.find('=');
         std::string key = eq == std::string::npos ? line : line.substr(0, eq);
         std::string val = eq == std::string::npos ? "" : line.substr(eq + 1);
-        if (key == "delay") g_delay = Num(val, 0, 3600, g_delay);
-        else if (key == "hold") g_hold = Num(val, 0.5, 30, g_hold);
+        if (key == "delay") continue;  // read below
+        if (key == "hold") g_hold = Num(val, 0.5, 30, g_hold);
         else if (key == "watch") g_watch = Num(val, 0, 3600, g_watch);
         else if (key == "force") g_force = val != "0";
         else if (key == "lockon") g_lockon = val != "0";
         else g_dev.push_back(line);
     }
+    if (!probedelay::Read("BarsTest", text, g_delay)) return;
     fixes::framelimiter::AddTickListener(&OnTick);
     d3d9hook::AddListener(&OnPresent, &ReleaseSurfaces);
     logger::Info("BarsTest: probe on (delay {:.0f} s, hold {:.1f} s, forced {}, lock-on {}, {} dev toolkit line(s))",

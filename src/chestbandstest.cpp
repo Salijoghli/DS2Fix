@@ -11,6 +11,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "log.h"
+#include "probedelay.h"
 #include "timing.h"
 
 namespace chestbandstest {
@@ -106,10 +107,7 @@ void Install(const std::wstring& gameDir) {
         std::fclose(f);
     }
     DeleteFileW(flag.c_str());
-    if (const char* p = std::strstr(buf, "delay=")) {
-        double d = std::atof(p + 6);
-        if (d >= 0 && d <= 600) g_delay = d;
-    }
+    if (!probedelay::Read("ChestBandsTest", buf, g_delay)) return;
     fixes::framelimiter::AddTickListener(&OnTick);
     logger::Info("ChestBandsTest: probe on (delay {:.0f} s)", g_delay);
 }
