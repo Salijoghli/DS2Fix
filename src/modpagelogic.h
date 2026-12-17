@@ -510,16 +510,12 @@ inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h, bool 
     return {x, in.t, x + w, in.t + h};
 }
 
-// The DS2Fix version line (a w x h text box): right after the page title's text ("Mod Settings", its right end and
-// bottom line on the stage), sharing its bottom line, kVersionGap after it; kept inside the visible stage (kMargin in).
-// With the title not measured (titleR <= 0): the top right corner of the visible stage.
-constexpr double kVersionGap = 14, kVersionSize = 15, kVersionColor = 0xA0A0A0;
-inline Rect VersionPlace(const Rect& vis, double titleR, double titleB, double w, double h) {
-    Rect in{vis.l + kMargin, vis.t + kMargin, vis.r - kMargin, vis.b - kMargin};
-    double x = titleR > 0 ? titleR + kVersionGap : in.r - w;
-    double y = titleR > 0 ? titleB - h : in.t;
-    x = std::max(in.l, std::min(x, in.r - w));
-    y = std::max(in.t, std::min(y, in.b - h));
+// The DS2Fix version line (a w x h text box): the top right corner of the visible stage, kMargin in. Bold: drawn twice,
+// kVersionBold apart, over a dark copy at kVersionShadowOff.
+constexpr double kVersionSize = 20, kVersionColor = 0xFFFFFF, kVersionBold = 0.8;
+constexpr double kVersionShadow = 0x000000, kVersionShadowOff = 1.6;
+inline Rect VersionPlace(const Rect& vis, double w, double h) {
+    double x = std::max(vis.l + kMargin, vis.r - kMargin - w), y = vis.t + kMargin;
     return {x, y, x + w, y + h};
 }
 
