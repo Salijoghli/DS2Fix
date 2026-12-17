@@ -6,6 +6,15 @@ namespace fixes::shadows {
 // Idempotent; called from the hook thread and from the D3D9 CreateDevice hook (whichever runs first), so the hook
 // is in place before the renderer creates its shadow maps.
 void Install();
+// Still lights' shadow maps drawn again after a device reset (shadows.cpp). Any thread.
+struct StillLights {
+    bool hooked;
+    uint32_t resets;   // device resets seen
+    uint32_t redraws;  // times the maps were marked to be drawn again (several resets before a frame count once)
+    bool pending;      // a reset whose maps are not marked yet
+    int lights;        // the last time: maps that were kept as drawn
+};
+StillLights GetStillLights();
 // For the graphics self-test: the configured size (0 = game), and what the renderer last computed and used.
 struct TestState {
     bool hooked;

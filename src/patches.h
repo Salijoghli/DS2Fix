@@ -711,6 +711,11 @@ inline constexpr PatchSpec kRendererRecover{
 // created.
 inline constexpr PatchSpec kShadowSize{
     "shadows.size", "0F B7 08 66 89 4C 24 30 66 3B 8F 3A 0D 00 00 75 0D 48 39 B7 D8 0A 00 00 0F 85", 8, 0x763C24, 0};
+// Shadow pass (0x1407645E4): right after its loop over the lights' shadow map entries (renderer +0xD60, a std::map by light
+// id) that clears "used this frame" (node +0x5E); r12 = that map. Entry = node +0x28: 6 map references, +0x30 kind, +0x34
+// size, +0x38 "a still light's map is drawn" (spot: 1, point: a bit per face; 0 = draw it, as a new entry has).
+inline constexpr PatchSpec kShadowEntries{
+    "shadows.entries", "48 3B C2 75 BD 4C 8D 05 ?? ?? ?? ?? 0F 57 F6 F3 0F 10 3D", 5, 0x7646E7, 0};
 // Sun (graphics self-test probes): in the sun shadow setup (0x1407CC8C8), `movss xmm1, [rdi+0x20]` where the sun's
 // two angles are read (rdi = sun light data: +0x1C / +0x20 the angles it builds the light rotation from).
 inline constexpr PatchSpec kSunAngles{
@@ -2307,7 +2312,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxMovieDtor, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup, kSetSkillHotkey, kGetSkillByHotkey,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
