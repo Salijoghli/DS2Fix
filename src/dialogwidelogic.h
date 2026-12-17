@@ -52,6 +52,36 @@ struct Box {
     int l = 0, t = 0, w = 0, h = 0;
 };
 
+// The menus' black title and button bars run off a 16:9 screen; on a wider one their ends stand in the picture. The solid part
+// of each bar (stage units, measured 2026-12-18 at 2560x1080) and where its end may be covered: the bar goes on from `from`
+// to the screen's edge, on the left or (`right`) on the right.
+struct Bar {
+    double from = 0, top = 0, bottom = 0;
+    bool right = false;
+};
+struct Bars {
+    Bar bar[2];
+    int count = 0;
+    bool inPage = false;  // drawn inside m_PageMC, above the movie's own background
+};
+inline Bars BarsOf(std::string url) {
+    for (auto& c : url) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (size_t at; (at = url.find("%5f")) != std::string::npos;) url.replace(at, 3, "_");
+    const auto has = [&](const char* s) { return url.find(s) != std::string::npos; };
+    if (has("sh_navigationbar")) return {{{-12, 624.5, 658.5, false}, {1272, 624.5, 658.5, true}}, 2};
+    if (has("startmenu_gamedata")) return {{{-80, 74.5, 129, false}}, 1, true};
+    if (has("tomemenu")) return {{{-80, 40, 95, false}}, 1};
+    if (has("merchantmenu")) return {{{1300, 39, 92, true}}, 1};
+    if (has("charactermenu_options")) return {{{1, 68.5, 132.5, false}}, 1};  // Options, Mod Settings: lower
+    if (has("charactermenu_") || has("chroniclemenu_quest")) return {{{1, 31.5, 98.5, false}}, 1};
+    return {};
+}
+// The rough ink edge of such a bar: how far (units) it is off the straight line at its n-th point; the same every time.
+inline double InkEdge(int n) {
+    const unsigned h = (static_cast<unsigned>(n) * 2654435761u) >> 16;
+    return (h % 100) / 100.0 * 2 - 1 + (h % 11 == 0 ? 1.5 : 0);
+}
+
 // Wider than 16:9 by at least 2 pixels (1366x768 is "16:9"). Nothing is changed on any other screen.
 inline bool Wide(int bufferW, int bufferH) {
     return bufferW > 0 && bufferH > 0 && bufferW - bufferH * kStageW / kStageH >= 2.0;

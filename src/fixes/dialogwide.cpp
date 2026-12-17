@@ -58,6 +58,7 @@ struct Known {
     bool logged = false;
     double grown = 1;         // SpanLayers: how much bigger than the game's
     int draws = 0, checkedW = 0;  // SelfCheck
+    int barsW = 0, barTries = 0;  // ExtendBars: the screen width they were drawn for
     int spanW = 0, spanH = 0;  // the screen _root was last sized for (0 = the game's own)
 };
 Known g_known[16];
@@ -313,6 +314,54 @@ int MapBackground(void* movie, double grow, float& h, float& set) {
         return -1;
     }
 }
+// The menus' title and button bars on to the screen's edges (dialogwidelogic.h BarsOf), once per showing and screen width:
+// black, with a rough edge like the ink of the bars, in a clip of its own under everything else of the movie.
+void ExtendBars(Known& k, void* movie, void* root, int bufferW, int bufferH) {
+    if (k.barsW == bufferW || k.barTries > 120 || !::dialogwide::Wide(bufferW, bufferH)) return;
+    std::string url;
+    if (!gfx::GetString(root, "_root._url", url)) return;
+    const auto bars = ::dialogwide::BarsOf(url);
+    if (!bars.count) return void(k.barsW = bufferW);
+    ++k.barTries;
+    auto num = [](double v) { return gfx::Value::Number(v); };
+    std::string parent = "_root";
+    double x0 = 0, y0 = 0, scale = 100, v = 0;
+    if (bars.inPage) {
+        parent = "_root.m_PageMC";
+        if (!gfx::GetNumber(root, "_root.m_PageMC._x", x0) || !gfx::GetNumber(root, "_root.m_PageMC._y", y0) ||
+            !gfx::GetNumber(root, "_root.m_PageMC._xscale", scale) || !(scale > 1))
+            return;
+    } else if (k.kind == Kind::Page) {  // the lowest depth is the page layer's sides: inside that clip
+        if (!gfx::GetNumber(root, "_root.ds2fixSides._x", v)) return;
+        parent = "_root.ds2fixSides";
+    }
+    const std::string clip = parent + ".ds2fixBars";
+    gfx::Call(root, parent + ".createEmptyMovieClip", {gfx::Value::String("ds2fixBars"), num(-16384)});
+    if (!gfx::GetNumber(root, (clip + "._x").c_str(), v)) return;
+    const double room = ::dialogwide::SideRoom(bufferW, bufferH);
+    constexpr double kStep = 5;
+    for (int i = 0; i < bars.count; ++i) {
+        const auto& b = bars.bar[i];
+        const double dir = b.right ? 1 : -1, end = b.right ? kStageW + room + 20 : -room - 20;
+        const int n = static_cast<int>(std::ceil(std::fabs(end - b.from) / kStep));
+        auto at = [&](const char* fn, double x, double y) {
+            gfx::Call(root, clip + fn, {num((x - x0) * 100 / scale), num((y - y0) * 100 / scale)});
+        };
+        gfx::Call(root, clip + ".beginFill", {num(0), num(100)});
+        at(".moveTo", b.from, b.top);
+        for (int p = 1; p <= n; ++p) at(".lineTo", b.from + dir * kStep * p, b.top - ::dialogwide::InkEdge(p));
+        for (int p = n; p >= 1; --p) at(".lineTo", b.from + dir * kStep * p, b.bottom + ::dialogwide::InkEdge(p + 500));
+        at(".lineTo", b.from, b.bottom);
+        gfx::Call(root, clip + ".endFill");
+    }
+    k.barsW = bufferW;
+    if (!testinput::Active()) return;  // the regression suite: read back, like SelfCheck below
+    double l = 0, t = 0, r = 0, b = 0;
+    bool ok = hud::ClipStageBounds(movie, clip.c_str(), l, t, r, b);
+    for (int i = 0; i < bars.count; ++i) ok = ok && (bars.bar[i].right ? r >= kStageW + room : l <= -room);
+    logger::Info("Menus: check '{} bars' {}x{}: {} ({:.0f}..{:.0f})", url, bufferW, bufferH, ok ? "ok" : "FAILED", l, r);
+}
+
 // Test sessions only (the regression suite counts these lines): what is on screen read back from the movie, once per showing
 // and screen width: "Menus: check '<movie>' 2560x1080: ok". A background counts when it reaches both edges of the screen.
 std::string g_seen;  // the bounds of the last check, for its line
@@ -367,6 +416,7 @@ bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int buffer
     const uint64_t frame = framelimiter::Frame();
     Known& k = Identify(movie, root, box, bufferW, frame);
     const bool used = Treat(k, movie, root, box, bufferW, bufferH, frame, out);
+    ExtendBars(k, movie, root, bufferW, bufferH);
     SelfCheck(k, movie, root, (used ? out.w : box.w) >= bufferW - 1, bufferW, bufferH);
     return used;
 }

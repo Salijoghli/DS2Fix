@@ -1580,6 +1580,12 @@ reset makes every target again from its size, empty, and leaves +0x38. Two frame
 after 1440p -> 1080p -> 1440p: of 43 light draws only the two whose map the frame doesn't draw changed, to nothing. The mark is set
 to 0 for every entry before the first shadow pass after a reset (`Shadows: device reset: 2 still light(s) ...`).
 
+**The menus' bars on wide screens** (`BarsOf` in dialogwidelogic.h, `ExtendBars` in dialogwide.cpp): the button bar is a plain shape of
+SH_NavigationBar (x -43.8..1315), the title bars are shapes of each page's movie, so none can be stretched alone. Black with a rough edge
+is drawn from the bar's solid part to the screen's edge, in a clip of its own under the rest (`ds2fixBars`; on the character pages inside
+`ds2fixSides`, in the save list inside m_PageMC, above its background). The heights were measured at 2560x1080; Options and Mod
+Settings have their title 37 units lower. The self-check sees that they reach the edge, not that they line up: look at a picture.
+
 **Wide-screen self-check** (test sessions, `SelfCheck` in dialogwide.cpp): one line per movie and showing, `Menus: check '<movie>'
 2560x1080: ok`, from the background's bounds read back from the movie; tools/regress.py counts them for 17 screens.
 
