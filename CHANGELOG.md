@@ -32,6 +32,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   fade as a menu closes covers the whole screen (it left the right side out).
 - **Title, credits and death screen fill wide screens**: the Start Game screen, the save list, the autosave notice, the credits
   and the death screen no longer end at a 16:9 block in the middle (the credits and the death screen sat at the left edge).
+- **Shop popups on wide screens**: the dark background behind the "Random Item" and quest reward popups covers the whole
+  screen (it stopped at 16:9 and left bright strips on both sides).
 - **Potion icons under the health bars on wide screens**: with a HUD layout preset they were too far to the right of their place.
 - **Death missing in the inventory after a resolution change**: switching to a resolution under 1024 pixels high while playing
   (such as 1600x900) left the inventory without Death until the next start. The portals' pictures are sized again too.

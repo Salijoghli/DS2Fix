@@ -48,7 +48,8 @@ TEST_CASE("which of the game's movies are centred on wide screens") {
     CHECK(KindOf("ui_core/genericpopup.swf") == Kind::Popup);
     CHECK(KindOf("ui_core/InfoDialog.swf") == Kind::Panel);  // the item popup, issue #6
     CHECK(KindOf("ui_hud/DeathMenu") == Kind::Panel);
-    CHECK(KindOf("ui_merchant/GenericItemPopup.swf") == Kind::Panel);
+    CHECK(KindOf("ui_merchant/GenericItemPopup.swf") == Kind::ShadedPanel);
+    CHECK(KindOf("ui%5Fmerchant/MerchantQuestRewardPopup") == Kind::ShadedPanel);
     CHECK(KindOf("ui_hud/HudItemPopup.swf") == Kind::Other);  // HUD parts are placed by the HUD layout
     CHECK(KindOf("ui_core/HudHealth.swf") == Kind::Other);
     CHECK(KindOf("ui%5Fcore/Menu%5FBG") == Kind::Cover);

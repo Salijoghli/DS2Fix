@@ -342,9 +342,10 @@ bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int buffer
     if (k.kind == Kind::MainMenu && ::dialogwide::Wide(bufferW, bufferH)) FadeSides(k, root);
     if (k.kind == Kind::Start || k.kind == Kind::MainMenu) return false;
     if (k.kind == Kind::Cover) return false;
-    if (k.kind == Kind::Panel || k.kind == Kind::Stretch || k.kind == Kind::Backdrop) {
+    if (k.kind == Kind::Panel || k.kind == Kind::ShadedPanel || k.kind == Kind::Stretch || k.kind == Kind::Backdrop) {
         if (!::dialogwide::Fix(box, bufferW, bufferH, out)) return false;
         const int set = WidenControl(movie, box, bufferW);
+        if (k.kind == Kind::ShadedPanel) ShadeSides(root, k.kind);
         if (k.kind == Kind::Backdrop) TopSides(root, kCreditsLayer, bufferW, bufferH);  // only the credits get the 16:9 box
         if (!k.logged) {
             k.logged = true;
