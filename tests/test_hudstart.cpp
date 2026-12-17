@@ -61,3 +61,28 @@ TEST_CASE("hudstart: a part's set-up viewport is held, but not for ever") {
     for (uint64_t f = 51; f < 80; ++f) CHECK(r.Step(true, f, 30));
     CHECK_FALSE(r.Step(true, 80, 30));  // 31 frames in a row: a screen where it never ends shows the part
 }
+
+TEST_CASE("hudstart: our own viewport handed back by the game stands for the game's") {
+    hs::ViewEcho e;
+    hs::ViewRect g;
+    int a = 0, b = 0;
+    const hs::ViewRect full{0, 0, 2560, 1440, 2560, 1440}, parked{2576, 0, 2560, 1440, 2560, 1440};
+    CHECK_FALSE(e.Echo(&a, parked, g));  // nothing handed out yet
+    e.Handed(&a, full, parked);
+    CHECK(e.Echo(&a, parked, g));
+    CHECK(g == full);  // the set-up viewport again: the whole screen, not a place
+    CHECK_FALSE(e.Echo(&b, parked, g));  // another movie
+    CHECK_FALSE(e.Echo(&a, full, g));    // the game's own
+    // A moved part, drawn where the layout puts it.
+    const hs::ViewRect game{100, 1190, 1100, 150, 2560, 1440}, moved{26, 1260, 880, 120, 2560, 1440};
+    e.Handed(&a, game, moved);
+    CHECK(e.Echo(&a, moved, g));
+    CHECK(g == game);
+    CHECK_FALSE(e.Echo(&a, {26, 1260, 880, 120, 2560, 1080}, g));  // the game's new one for another screen
+    e.Handed(&a, g, moved);  // handed back twice in a row
+    CHECK(e.Echo(&a, moved, g));
+    CHECK(g == game);
+    // Not moved: never an echo (nothing to undo).
+    e.Handed(&a, game, game);
+    CHECK_FALSE(e.Echo(&a, game, g));
+}

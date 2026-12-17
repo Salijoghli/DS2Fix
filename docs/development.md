@@ -3322,6 +3322,16 @@ entry builder for all screens). The merchant movies (`ui_merchant/MerchantMenu`,
   player chose; the prompts are a small corner part whose place is DS2Fix's to choose already. Logged: `Subtitles: line
   on screen at ...` (first lines), `HUD: button prompts ... moved N px off the subtitles (...)`. Unit tests:
   `tests/test_promptsubs.cpp`.
+- **Our own viewport coming back as the game's** (2026-12-17): MovieImpl vtable `+0x60` (`0x140A21060`, the movie's scale
+  mode) rebuilds the viewport from the one stored in the movie (`+0xA0`) and hands it to SetViewport again. The UI re-init of a
+  live resolution change (`0x140A05A44`) and a movie's set-up call it. Stored there is what DS2Fix handed out: the moved place, or
+  the place off screen (width + 16) of a held draw. Parts on screen get the game's place again in their next draw; the gilt
+  counter, shown only when gilt changes, kept `2576,0 2560x1440` as "where the game puts it" and the presets worked out Souls
+  values from it (-466,-84 at 2560x720). `hudstart::ViewEcho` (per movie: the game's last viewport and ours) turns such a viewport
+  back into the game's. `Measure` skips a part last drawn on another screen size, and a preset worked out while a part with
+  its own movie wasn't on screen (`g_presetMissing`: its ini values are kept) is worked out again once it was drawn, so a bad
+  Souls value in an ini with a preset is replaced the first time the counter shows. All the parts with their own movie
+  (health, gear icon, both counters) and the hudcanvas movie go through the same check.
 - **The HUD in its layout from the first frame** (report after 0.7.0: after Continue the HUD showed in the game's
   layout, then jumped to the preset about a second later; also with Custom). Cause: the layout needs things the game
   gives only once its HUD movies were drawn: the viewports the game passes to SetViewport (where it puts each part) and,

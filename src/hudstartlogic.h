@@ -80,4 +80,26 @@ struct OddRun {
     }
 };
 
+// The game hands a movie's own stored viewport back to SetViewport when it sets the movie's scale mode (MovieImpl vtable
+// +0x60, 0x140A21060: the UI re-init of a live resolution change and a movie's set-up). What is stored is what DS2Fix
+// handed out last: the part moved by its layout, or parked past the screen's right edge (the draws held off screen).
+// Taken as the game's place it was wrong until the part's next draw, and for a part the game isn't showing (the gilt
+// counter) the preset was worked out from it: "Souls viewport 2576,0 2560x1440" = 2560 + 16, Souls X / Y -466,-84
+// instead of about -208,25 at 2560x720 (2026-12-17). Such a viewport stands for the one the game gave before.
+struct ViewRect {
+    int l = 0, t = 0, w = 0, h = 0, bufferW = 0, bufferH = 0;
+    bool operator==(const ViewRect&) const = default;
+};
+struct ViewEcho {
+    const void* movie = nullptr;
+    ViewRect game, out;
+    void Handed(const void* m, const ViewRect& g, const ViewRect& o) { movie = m, game = g, out = o; }
+    // `in` is our own viewport coming back: `g` = the game's it stands for.
+    bool Echo(const void* m, const ViewRect& in, ViewRect& g) const {
+        if (m != movie || out == game || !(in == out)) return false;
+        g = game;
+        return true;
+    }
+};
+
 }  // namespace hudstart

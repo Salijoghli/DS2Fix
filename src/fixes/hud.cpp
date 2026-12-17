@@ -508,6 +508,10 @@ std::mutex g_boxMutex;
 std::atomic<int> g_presetLevel{hudpresets::kOriginal};  // [HUDLayout] Preset line (LoadSettings)
 std::atomic<int> g_presetW{0}, g_presetH{0};           // screen the preset was last worked out for
 std::atomic<int> g_presetCorner{-1};                   // and the HUD corner
+// A part with its own movie was not on screen when the preset was worked out (the gilt counter, shown only when gilt
+// changes): its [HUDLayout] values were kept, whatever they were. Worked out again once it has been drawn.
+std::atomic<bool> g_presetMissing{false};
+std::atomic<bool> g_measureNow{false};
 
 // ---- the first frames in the world (hudstartlogic.h): the HUD's movies are drawn off screen until the layout is known
 constexpr uint64_t kMaxHoldFrames = 30;
@@ -518,11 +522,17 @@ std::atomic<bool> g_anyActive{false};         // some part is moved or scaled ([
 std::atomic<uint64_t> g_hudFrame{0};          // framelimiter frame of the last Hud::Update
 hudstart::HoldGate g_gate;                    // drawing thread
 hudstart::OddRun g_partOdd[hudpresets::kParts], g_boatmanOdd;  // drawing thread (OddViewport)
+hudstart::ViewEcho g_echo[8];  // per movie we move or hold (Forward's `which`: kTraceGem is the last), drawing thread
 int g_oddLogs = 0;
 std::atomic<void (*)(const DrawTrace&)> g_drawTrace{nullptr};  // hudtest
 Box g_mainBox;  // hudcanvas movie
 Box g_gearBox;  // ActiveGear control, after our move/scale
 Box g_gearDefaultBox;  // ActiveGear control, as the game draws it
+
+bool SameScreen(const Box& b, const Viewport& v) {
+    std::lock_guard lock(g_boxMutex);
+    return b.valid && b.bufferWidth == v.bufferWidth && b.bufferHeight == v.bufferHeight;
+}
 
 void StoreBox(Box& b, const Viewport& v) {
     std::lock_guard lock(g_boxMutex);
@@ -706,11 +716,14 @@ bool HoldNow(const Viewport& vp) {
     return hold;
 }
 
+hudstart::ViewRect ViewRectOf(const Viewport& v) { return {v.left, v.top, v.width, v.height, v.bufferWidth, v.bufferHeight}; }
+
 // Hands the viewport to the game; held: moved past the screen's right edge (nothing of the movie is drawn; the movie,
 // its show / hide state and the viewport the layout worked out are untouched). `which`: hudtest trace id.
 void Forward(void* movie, const Viewport& def, const Viewport& v, bool hold, int which) {
     Viewport out = v;
     if (hold) out.left = v.bufferWidth + 16;
+    g_echo[which].Handed(movie, ViewRectOf(def), ViewRectOf(out));
     if (auto trace = g_drawTrace.load(std::memory_order_relaxed))
         trace({framelimiter::Frame(), which, hold, v.left, v.top, v.width, v.height, def.left, def.top, def.width,
                def.height, v.bufferWidth, v.bufferHeight, GetCurrentThreadId()});
@@ -872,6 +885,13 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             g_viewportHook.call<void>(movie, vp);
             return;
         }
+        // Our own viewport handed back by the game (hudstart::ViewEcho): the game's it stands for.
+        Viewport game = *vp;
+        hudstart::ViewRect g;
+        if (g_echo[main ? kTraceMain : boatman ? kTraceGem : static_cast<int>(part - g_layout)].Echo(movie, ViewRectOf(*vp), g)) {
+            game.left = g.l, game.top = g.t, game.width = g.w, game.height = g.h;
+            vp = &game;
+        }
         // A part's set-up viewport: off screen and not stored, also while the HUD doesn't update (a load, a menu).
         hudstart::OddRun* run = boatman ? &g_boatmanOdd : part ? &g_partOdd[part - g_layout] : nullptr;
         bool odd = run && run->Step(OddViewport(*vp), framelimiter::Frame(), kMaxHoldFrames);
@@ -909,6 +929,8 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
             bool gear = e.controlId == 5017;
             if (gear) StoreBox(g_gearDefaultBox, *vp);
             StoreBox(e.defBox, *vp);
+            // First seen on this screen while the preset was worked out without it: measured in the next update.
+            if (g_presetMissing.load(std::memory_order_relaxed) && !SameScreen(e.drawnBox, *vp)) g_measureNow = true;
             if (!e.active()) {
                 if (gear) StoreBox(g_gearBox, *vp);
                 StoreBox(e.drawnBox, *vp);
@@ -1799,7 +1821,6 @@ struct Snapshot {
 };
 std::mutex g_snapMutex;
 Snapshot g_snap;
-std::atomic<bool> g_measureNow{false};
 uint64_t g_lastMeasure = 0;
 
 // What the bottom corners' places depend on (hudpresets::CornerScene), on a w x h screen: the health part where the game
@@ -1925,6 +1946,8 @@ void Measure(void* hud) {
             }
             void* root = RootForId(hud, e.controlId);
             if (!root || !def.valid || !drawn.valid) continue;
+            // Last drawn on another screen size (a part not shown since the resolution changed): not its place here.
+            if (def.bufferWidth != main.bufferWidth || def.bufferHeight != main.bufferHeight) continue;
             double sw = 0, sh = 0;
             StageSizeOf(e.controlId, sw, sh);
             hudpresets::Rect c;
@@ -2123,7 +2146,20 @@ bool UpdatePresets(void* hud, bool now) {
         h = g_snap.h;
     }
     int level = g_presetLevel;
-    if (!hudstart::PresetPending(level, hudpresets::kCount, g_presetW, g_presetH, g_presetCorner, w, h, g_corner)) return false;
+    if (!hudstart::PresetPending(level, hudpresets::kCount, g_presetW, g_presetH, g_presetCorner, w, h, g_corner)) {
+        if (g_presetMissing && level > hudpresets::kOriginal && level < hudpresets::kCount) {
+            bool all = true;
+            {
+                std::lock_guard lock(g_snapMutex);
+                for (int i = 0; i < hudpresets::kParts; ++i) all = all && (g_layout[i].controlId == 0 || g_snap.rects[i].valid);
+            }
+            if (all) {
+                logger::Info("HUD: every part seen on {}x{} now: the layout preset is worked out again", w, h);
+                settings::ApplyHudLayoutPreset();
+            }
+        }
+        return false;  // the part fades in: nothing to hold off screen
+    }
     logger::Info("HUD: layout preset {} to be worked out for {}x{}, HUD corner {}", Narrow(hudpresets::kNames[level]),
                  w, h, Narrow(hudpresets::kCornerNames[g_corner.load()]));
     settings::ApplyHudLayoutPreset();
@@ -2647,6 +2683,9 @@ bool PresetLayout(int level, float (*out)[3]) {
         text += std::format("{}{} {:.0f},{:.0f} {:.0f}%{}", i ? ", " : "", kPartNames[i], l.x, l.y, l.scale,
                             snap.rects[i].valid ? "" : " (not measured: kept)");
     }
+    bool missing = false;
+    for (int i = 0; i < hudpresets::kParts; ++i) missing = missing || (g_layout[i].controlId != 0 && !snap.rects[i].valid);
+    g_presetMissing = missing;
     g_presetW = snap.w;
     g_presetH = snap.h;
     g_presetCorner = corner;
