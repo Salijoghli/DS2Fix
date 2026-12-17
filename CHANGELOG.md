@@ -12,6 +12,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v0.7.8
+
 ### New
 - **Hide the Cheats tab**: for anyone who finds the cheats too tempting, set `ShowTab = 0` under `[Cheats]` in DS2Fix.ini
   and restart the game. The Cheats tab is gone and every cheat stays off; your cheat settings are kept for when you set it back
