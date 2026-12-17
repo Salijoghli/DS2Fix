@@ -24,6 +24,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Pause menu centered on wide screens** (#5): on screens wider than 16:9 the pause menu and the game's other lists sat
   left of the middle, and their dark background stopped partway across the screen (a bug of the game). They are now in
   the middle and the whole screen is darkened, also behind the Yes / No questions.
+- **Possible crash right after a menu closes**: DS2Fix could look at a menu picture the game had just thrown away. It now
+  forgets it the moment the game removes it.
 
 ## v0.7.6
 

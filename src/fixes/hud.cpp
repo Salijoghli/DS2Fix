@@ -752,7 +752,9 @@ void BoatmanViewport(void* movie, const Viewport* vp, bool hold, bool odd) {
 thread_local const Viewport* g_drawViewport = nullptr;  // the viewport while the draw listeners run (DrawViewport)
 
 // Every Scaleform movie given a viewport lately (any movie, not only the HUD's): for the dev toolkit's `movies` /
-// `movieget` / `movieset` commands (finding which movie draws something on screen). Drawing thread writes.
+// `movieget` / `movieset` commands (finding which movie draws something on screen) and transition.cpp. Drawing thread
+// writes. A movie is forgotten as the game destroys it (MovieDtorDetour): a menu closed a few frames ago was still in
+// the list with its memory freed, and reading it crashed (two test sessions, 2026-12-17).
 constexpr int kSeenMovies = 48;
 struct SeenMovie {
     void* movie = nullptr;
@@ -774,6 +776,20 @@ void NoteMovie(void* movie, const Viewport* vp) {
     }
     if (slot < 0) slot = oldest;
     g_seen[slot] = {movie, vp->left, vp->top, vp->width, vp->height, f};
+}
+
+SafetyHookInline g_movieDtorHook;
+std::atomic<unsigned> g_moviesForgotten{0};
+void __fastcall MovieDtorDetour(void* movie) {
+    {
+        std::lock_guard lock(g_seenMutex);
+        for (SeenMovie& m : g_seen)
+            if (m.movie == movie) {
+                m = {};
+                g_moviesForgotten.fetch_add(1, std::memory_order_relaxed);
+            }
+    }
+    g_movieDtorHook.call<void>(movie);
 }
 
 // The character menu's Character and Inventory pages draw a second HudHealth movie over the Character Stats panel; the
@@ -2548,6 +2564,7 @@ void AddDrawListener(void (*fn)(void* root), std::source_location at) {
 
 std::vector<MovieSeen> RecentMovies(int frames) {
     std::vector<MovieSeen> out;
+    if (!g_movieDtorHook) return out;  // no way to know which ones are gone
     std::lock_guard lock(g_seenMutex);
     uint64_t now = framelimiter::Frame();
     for (const SeenMovie& m : g_seen)
@@ -2555,6 +2572,8 @@ std::vector<MovieSeen> RecentMovies(int frames) {
             out.push_back({m.movie, *reinterpret_cast<void**>(static_cast<uint8_t*>(m.movie) + 0x18), m.l, m.t, m.w, m.h});
     return out;
 }
+
+unsigned MoviesForgotten() { return g_moviesForgotten.load(); }
 
 bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth, int& bufferHeight) {
     const Viewport* v = g_drawViewport;
@@ -2709,6 +2728,9 @@ void Install() {
         hooks::Inline(g_viewportHook, reinterpret_cast<void*>(vp), reinterpret_cast<void*>(&SetViewportDetour));
         if (g_viewportHook) g_setViewport = vp;
     }
+    if (uintptr_t dtor = memory::Resolve(patches::kGfxMovieDtor))
+        hooks::Inline(g_movieDtorHook, reinterpret_cast<void*>(dtor), reinterpret_cast<void*>(&MovieDtorDetour));
+    if (!g_movieDtorHook) logger::Write("HUD: movie destructor hook missing, the list of drawn movies stays empty");
     if (!g_setViewport) logger::Write("HUD: viewport hook missing, health/souls/top-right icon move inside their box only");
     hooks::Inline(g_hook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&HudUpdateDetour));
     if (!g_hook) {

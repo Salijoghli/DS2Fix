@@ -458,6 +458,13 @@ inline constexpr PatchSpec kGfxSetViewport{
     "gfx.SetViewport",
     "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 81 EC 80 00 00 00", 0, 0xA202D0,
     0};
+// Scaleform GFx::MovieImpl's destructor (0x140A1F594; its only caller is the deleting destructor 0x140A1F1C4, vtable
+// 0x141678978 slot 0, run when the last reference goes): the two vtable stores at its start. Entry, inline hook.
+inline constexpr PatchSpec kGfxMovieDtor{
+    "gfx.MovieDtor",
+    "48 8B C4 48 89 48 08 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 30 48 C7 40 B8 FE FF FF FF 48 89 58 20 48 8B F9 "
+    "48 8D 05 ?? ?? ?? ?? 48 89 01 48 8D 05 ?? ?? ?? ?? 48 89 41 10 48 8B 99 68 2E 00 00",
+    0, 0xA1F594, 0};
 // The game's GFx::ExternalInterface::Callback(this, Movie*, const char* method, const Value* args, unsigned n)
 // (0x140A12FE8, vtable 0x14140A850 slot 1): every ActionScript ExternalInterface.call. Method "A" goes to
 // 0x140A137A0, which resolves args[0] (target: "parent", "this" or a global script object such as "Sound") and
@@ -2297,7 +2304,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kCamAutoCenterFollow, kCamAutoCenterRotate, kCamAutoCenterWallClimb, kCamAerialUpdate, kCamStateCameraUpdated, kCamGroundContact,
                                  kBarsDrawCinematic, kBarsDrawFocus,
                                  kHudUpdate, kUiManagerRef, kHudGearUpdate, kHealthBarCtor, kHudSoulsCtor,
-                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxExternalCall, kGetActiveGear,
+                                 kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxMovieDtor, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup, kSetSkillHotkey, kGetSkillByHotkey,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
                                  kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,

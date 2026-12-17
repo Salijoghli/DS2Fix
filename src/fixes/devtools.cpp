@@ -1044,7 +1044,8 @@ void Execute(void* movie, const std::string& raw) {
             std::string url = MovieUrl(m.root);
             all += std::format("{}{} {},{} {}x{}", all.empty() ? "" : "; ", url.empty() ? "?" : url, m.l, m.t, m.w, m.h);
         }
-        return Note("movies: " + (all.empty() ? std::string("none") : all));
+        return Note("movies: " + (all.empty() ? std::string("none") : all) +
+                    std::format(" ({} destroyed ones dropped from the list so far)", hud::MoviesForgotten()));
     }
     if (cmd == "res") {  // res=<w>x<h>: the Video Resolution, live, as the options screen's slider (not saved)
         int w = 0, h = 0;

@@ -23,13 +23,15 @@ void AddDrawListener(void (*fn)(void* root), std::source_location at = std::sour
 // screen. False outside a listener call.
 bool DrawViewport(int& left, int& top, int& width, int& height, int& bufferWidth, int& bufferHeight);
 // Dev toolkit: the Scaleform movies (any, not only the HUD's) given a viewport in the last `frames` frames, with their
-// root and that viewport. Game thread; a movie may go away right after (read it under SEH).
+// root and that viewport. Game thread. Only movies that still exist (one is dropped from the list as the game destroys
+// it); don't keep them past the current frame. MoviesForgotten: how many were dropped that way (the `movies` command).
 struct MovieSeen {
     void* movie = nullptr;
     void* root = nullptr;
     int l = 0, t = 0, w = 0, h = 0;
 };
 std::vector<MovieSeen> RecentMovies(int frames);
+unsigned MoviesForgotten();
 // For the statsbartest probe: the character menu's copy of the health movie (menuhealthlogic.h) as last drawn: the
 // viewport the game gave it and the one used. False if none was drawn since the start. Game thread.
 struct MenuHealthSeen {

@@ -1584,6 +1584,15 @@ which at 16:9 and narrower equals the game's own init at that size (`minimaplogi
 waypoint is drawn in the same pass and follows. The probe switches it off for comparison. The probe `DS2Fix_minimaptest` (recipe in test-recipes.md) also reads each marker's place on screen
 through a mid hook in the base MapTileIcon HUD draw (`kMinimapIconPos`, installed only for the probe).
 
+### Movies drawn lately (`hud::RecentMovies`)
+
+The SetViewport hook keeps every Scaleform movie it saw with its last frame (dev commands `movies` / `movieget` / `movieset`,
+`fixes/transition.cpp`). A frame count can't tell whether one still exists: a closed menu's movie is destroyed within a few
+frames, and reading it crashed in DS2Fix (first-chance faults in `gfx::GetValue` right after a menu closed). An inline hook on
+GFx::MovieImpl's destructor (`0x140A1F594`, `patches::kGfxMovieDtor`; its only caller is the deleting destructor, vtable
+`0x141678978` slot 0) drops the movie from the list before it goes. `movies` logs how many were dropped. Without the hook the
+list stays empty.
+
 ### The health block on the Character Stats panel (wide screens, issue #3)
 
 The character menu's Character and Inventory pages draw a second copy of the HudHealth movie (medallion, XP / health /
