@@ -143,4 +143,12 @@ inline int32_t FlyingGilt(const int32_t* categories, const float* values, int co
     return sum;
 }
 
+// The size (both sides) of the game's own square pictures: Death in the inventory and the two portal views. The game
+// takes the largest power of two up to 2048 that isn't higher than the screen (0x1401193C0), once, at its start: after a
+// live change to a lower resolution they didn't fit the screen's depth buffer any more and nothing was drawn.
+inline int PictureSize(int screenH) {
+    int n = 2048;
+    while (n > screenH && n > 1) n >>= 1;
+    return n;
+}
 }  // namespace smallfix
