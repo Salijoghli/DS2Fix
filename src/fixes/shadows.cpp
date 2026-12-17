@@ -46,6 +46,13 @@
 // at the reported Weeping Crag spot the picture did not change at any angle (docs/development.md), so the game keeps
 // its own near plane. The probe also empties the depth range (no caster: the frame without sun shadows).
 
+// Still lights after a device reset (always on, a fix; a bug of the game). A spot or point light that doesn't move, with
+// nothing moving in its range, gets its shadow map drawn once; the map is kept and only used from then on (the shadow pass
+// 0x1407645E4; entry +0x38, see patches.h). A device reset (a resolution change, Fullscreen, a lost device) makes every map
+// again, empty, but leaves that mark: such a light was fully shadowed, so gone, until the area was loaded again (measured at
+// the Tree of Death's portal: the two lights whose maps the frame didn't draw added nothing after the reset, all others
+// the same as before). After a reset the marks are cleared before the next shadow pass, so each map is drawn once more.
+
 #include "fixes/shadows.h"
 
 #include <windows.h>
@@ -62,6 +69,7 @@
 #include <safetyhook.hpp>
 
 #include "config.h"
+#include "d3d9hook.h"
 #include "diag/perf.h"
 #include "inlinehook.h"
 #include "log.h"
@@ -81,6 +89,33 @@ SafetyHookInline g_occTestHook, g_visTestHook, g_objTestHook;
 std::atomic<uint32_t> g_sunSetups{0}, g_sunFits{0};
 std::atomic<float> g_sunA1{0}, g_sunA2{0};
 std::atomic<float> g_sunRows[9];
+
+// ---- still lights after a device reset
+SafetyHookMid g_entriesHook;
+std::atomic<bool> g_resetSeen{false};
+std::atomic<uint32_t> g_resets{0}, g_redraws{0};
+std::atomic<int> g_redrawLights{0};
+void OnReset() {
+    g_resets.fetch_add(1, std::memory_order_relaxed);
+    g_resetSeen.store(true, std::memory_order_release);
+}
+// The map's nodes (MSVC std::map: +0 left, +8 parent, +0x10 right, +0x19 the head), as the shadow pass walks them.
+int ClearMarks(uint8_t* node, int depth) {
+    if (!node || node[0x19] || depth > 64) return 0;
+    auto& mark = *reinterpret_cast<uint64_t*>(node + 0x60);
+    const int had = mark != 0;
+    mark = 0;
+    return had + ClearMarks(*reinterpret_cast<uint8_t**>(node), depth + 1) +
+           ClearMarks(*reinterpret_cast<uint8_t**>(node + 0x10), depth + 1);
+}
+void OnShadowEntries(SafetyHookContext& ctx) {
+    if (!g_resetSeen.load(std::memory_order_relaxed) || !g_resetSeen.exchange(false, std::memory_order_acquire)) return;
+    auto* head = *reinterpret_cast<uint8_t**>(ctx.r12);
+    const int n = ClearMarks(*reinterpret_cast<uint8_t**>(head + 8), 0);
+    g_redrawLights.store(n, std::memory_order_relaxed);
+    g_redraws.fetch_add(1, std::memory_order_relaxed);
+    logger::Info("Shadows: device reset: {} still light(s) get their shadow map drawn again", n);
+}
 
 void (*g_markReached)(uintptr_t sun) = nullptr;  // set below (the setup entry ring)
 void OnSunAngles(SafetyHookContext& ctx) {
@@ -798,6 +833,10 @@ void DoInstall() {
     if (uintptr_t a = memory::Resolve(patches::kSunCascadeNear)) g_nearHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnCascadeNear);
     logger::Write(g_nearHook ? "Shadows: sun cascade near plane probe hooked (graphics self-test)"
                              : "Shadows: sun cascade near plane probe NOT hooked (graphics self-test only)");
+    if (uintptr_t a = memory::Resolve(patches::kShadowEntries)) g_entriesHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnShadowEntries);
+    if (g_entriesHook) d3d9hook::AddListener(nullptr, &OnReset);
+    logger::Write(g_entriesHook ? "Shadows: still lights get their shadow map drawn again after a device reset"
+                                : "Shadows: still lights NOT hooked: some lights go out after a resolution change (as in the game)");
     g_size = ReadSetting();
     uintptr_t at = memory::Resolve(patches::kShadowSize);
     if (!at) {
@@ -932,6 +971,10 @@ bool GetFitSnapshot(FitSnapshot& out) {
     std::lock_guard lock(g_fitMutex);
     out = g_fitDone;
     return g_fitDone.serial != 0;
+}
+
+StillLights GetStillLights() {
+    return {static_cast<bool>(g_entriesHook), g_resets.load(), g_redraws.load(), g_resetSeen.load(), g_redrawLights.load()};
 }
 
 TestState GetTestState() {

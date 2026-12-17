@@ -223,7 +223,7 @@ struct Listener {
     void (*onPresent)(IDirect3DDevice9*);
     void (*onBeforeReset)();
 };
-constexpr int kMaxListeners = 12;
+constexpr int kMaxListeners = 20;
 Listener g_listeners[kMaxListeners];
 std::atomic<int> g_listenerCount{0};
 
@@ -938,7 +938,7 @@ void SetRenderTargetTextureListener(void (*fn)(IDirect3DTexture9*, unsigned, uns
 void AddListener(void (*onPresent)(IDirect3DDevice9*), void (*onBeforeReset)()) {
     static std::atomic<int> next{0};
     int i = next.fetch_add(1);
-    if (i >= kMaxListeners) return;
+    if (i >= kMaxListeners) return logger::Write("D3D9: listener list full, a listener was NOT installed");
     g_listeners[i] = {onPresent, onBeforeReset};
     g_listenerCount.fetch_add(1);  // published after the slot is written
 }
