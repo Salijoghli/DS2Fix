@@ -351,6 +351,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_splitcam.cpp
         tests/test_menuhealth.cpp
         tests/test_dialogwide.cpp
+        tests/test_popup.cpp
         tests/test_minimap.cpp
         tests/test_minimapmove.cpp
         tests/test_climb.cpp
