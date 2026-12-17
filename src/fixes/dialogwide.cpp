@@ -19,13 +19,16 @@
 
 #include <windows.h>
 #include <cmath>
+#include <format>
 #include <iterator>
 #include <string>
 #include <utility>
 
 #include "fixes/framelimiter.h"
+#include "fixes/hud.h"
 #include "gfx.h"
 #include "log.h"
+#include "testinput.h"
 
 namespace fixes::dialogwide {
 namespace {
@@ -54,6 +57,7 @@ struct Known {
     int firstW = 0;  // the screen's width then
     bool logged = false;
     double grown = 1;         // SpanLayers: how much bigger than the game's
+    int draws = 0, checkedW = 0;  // SelfCheck
     int spanW = 0, spanH = 0;  // the screen _root was last sized for (0 = the game's own)
 };
 Known g_known[16];
@@ -309,6 +313,52 @@ int MapBackground(void* movie, double grow, float& h, float& set) {
         return -1;
     }
 }
+// Test sessions only (the regression suite counts these lines): what is on screen read back from the movie, once per showing
+// and screen width: "Menus: check '<movie>' 2560x1080: ok". A background counts when it reaches both edges of the screen.
+std::string g_seen;  // the bounds of the last check, for its line
+bool Covers(void* movie, void* root, const char* clip, double room, bool ownScale) {
+    double l, t, r, b;
+    if (!hud::ClipStageBounds(movie, clip, l, t, r, b)) return g_seen += std::format(" {} no bounds", clip), false;
+    if (ownScale) {  // _root's bounds come without its own scale
+        double x = 0, s = 100;
+        if (!gfx::GetNumber(root, "_root._x", x) || !gfx::GetNumber(root, "_root._xscale", s)) return false;
+        l = x + l * s / 100, r = x + r * s / 100;
+    }
+    g_seen += std::format(" {} {:.1f}..{:.1f}", clip, l, r);
+    return l <= -room + 2 && r >= kStageW + room - 2;  // the credits' own background is 1279 of 1280 wide
+}
+bool CheckNow(const Known& k, void* movie, void* root, bool whole, double room, std::string& what) {
+    double done = 0;
+    const bool sides = gfx::GetNumber(root, kDone, done) && done != 0;
+    switch (k.kind) {
+        case Kind::Panel:
+        case Kind::List: what = "the whole screen's viewport"; return whole && (!sides || k.kind == Kind::List || Covers(movie, root, "_root.ds2fixSides", room, false));
+        case Kind::Popup:
+        case Kind::ShadedPanel: what = "viewport and shade"; return whole && Covers(movie, root, "_root.m_PageMC", room, false);
+        case Kind::Cover:
+        case Kind::Stretch: what = "background"; return Covers(movie, root, "_root", room, true);
+        case Kind::Page: what = "page layer"; return sides && Covers(movie, root, "_root.ds2fixSides", room, false);
+        case Kind::Backdrop:
+        case Kind::Start:
+            what = sides ? "background and layer" : "background";
+            return Covers(movie, root, "_root.ds2fixLayer", room, false) && (!sides || Covers(movie, root, "_root.ds2fixSides", room, false));
+        case Kind::MainMenu: what = "fade"; return Covers(movie, root, "_root.m_PageMC.ds2fixFade", room, false);
+        case Kind::Map: what = "map background"; return k.grown > 1;
+        default: return true;
+    }
+}
+void SelfCheck(Known& k, void* movie, void* root, bool whole, int bufferW, int bufferH) {
+    static const bool on = testinput::Active();
+    if (!on || k.kind == Kind::Other || k.checkedW == bufferW || !::dialogwide::Wide(bufferW, bufferH)) return;
+    std::string what, url;
+    g_seen.clear();
+    const bool ok = CheckNow(k, movie, root, whole, ::dialogwide::SideRoom(bufferW, bufferH), what);
+    if (!ok && ++k.draws < 90) return;  // its layers come with its first frames
+    k.checkedW = bufferW, k.draws = 0;
+    gfx::GetString(root, "_root._url", url);
+    logger::Info("Menus: check '{}' {}x{}: {} ({})", url, bufferW, bufferH, ok ? "ok" : "FAILED", what + g_seen);
+}
+bool Treat(Known& k, void* movie, void* root, const Box& box, int bufferW, int bufferH, uint64_t frame, Box& out);
 }  // namespace
 
 bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int bufferH, Box& out) {
@@ -316,6 +366,13 @@ bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int buffer
     if (!movie || !root || box.l != 0 || box.t != 0 || box.h < bufferH - 1) return false;
     const uint64_t frame = framelimiter::Frame();
     Known& k = Identify(movie, root, box, bufferW, frame);
+    const bool used = Treat(k, movie, root, box, bufferW, bufferH, frame, out);
+    SelfCheck(k, movie, root, (used ? out.w : box.w) >= bufferW - 1, bufferW, bufferH);
+    return used;
+}
+
+namespace {
+bool Treat(Known& k, void* movie, void* root, const Box& box, int bufferW, int bufferH, uint64_t frame, Box& out) {
     if (k.kind == Kind::Other) {
         if (!k.logged && ::dialogwide::Fix(box, bufferW, bufferH, out)) {
             k.logged = true;
@@ -327,6 +384,7 @@ bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int buffer
         if (!::dialogwide::Wide(bufferW, bufferH)) return false;
         float h = 0, set = 0;
         const int n = MapBackground(movie, bufferW * kStageH / (bufferH * kStageW), h, set);
+        if (n > 0 && set > 0) k.grown = bufferW * kStageH / (bufferH * kStageW);
         if (!k.logged) {
             k.logged = true;
             logger::Info("Menus: map screen background: {} control(s), first {:.1f} high, scaled x{:.2f}", n, h, set);
@@ -372,6 +430,7 @@ bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int buffer
     }
     return true;
 }
+}  // namespace
 
 void Forget(void* movie) {
     for (auto& e : g_known)

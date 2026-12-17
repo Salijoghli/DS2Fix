@@ -38,6 +38,7 @@
 //                                script's next external call (visScriptCall). Done at "boss registered: <name>" (the
 //                                boss manager has a new live boss). /skip skips the scenes DS2Fix may skip on the way.
 //                                boss=list lists them. Objectives the start checks are logged, not changed.
+//   shop=open                    Vulgrim's shop, anywhere (the merchant camera and his stock; an in-game check)
 //   wait=<seconds>               gameplay seconds before the next command
 //   set=<Section>/<Key>=<value>  a DS2Fix setting (DS2Fix.ini section and key), applied live through the settings
 //                                registry like F2 / Mod Settings, in memory only: DS2Fix.ini is not written, the value

@@ -1033,6 +1033,11 @@ void Execute(void* movie, const std::string& raw) {
         Guard("script");
         return ScriptCall(movie, parts) ? Note("script " + arg + " called") : Fail("script " + arg + ": no ExternalInterface call seen yet");
     }
+    if (cmd == "shop") {
+        Guard("shop");
+        std::string why;
+        return Fail("shop: not in this build");
+    }
     if (cmd == "wait") {
         g_run.phase = Phase::Wait;
         g_run.what = "wait " + arg;
