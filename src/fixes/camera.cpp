@@ -166,6 +166,7 @@
 #include "horseaimlogic.h"
 #include "config.h"
 #include "fixes/accessinput.h"
+#include "fixes/cheats.h"
 #include "fixes/fov.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gearscroll.h"
@@ -177,6 +178,7 @@
 #include "splitcamlogic.h"
 #include "fixes/splitstore.h"
 #include "log.h"
+#include "scriptvm.h"
 #include "memory.h"
 #include "patches.h"
 #include "timing.h"
@@ -466,6 +468,22 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
         return;
     }
     g_horseAimState = 0;  // the next aim on the horse is worked out again
+    // Riding a construct (its arm's chain, issue #7): the game's own aim camera, far to the side and wide, so the aim point
+    // clears the construct's body (behind it, as on foot, the body covered it). The player is the construct then.
+    static uintptr_t s_state = 0;
+    static bool s_construct = false;
+    if (state != s_state) {
+        s_state = state;
+        void* p = fixes::cheats::dev::Player();  // the game's getPlayer (game thread)
+        s_construct = p && scriptvm::Ready() && scriptvm::ClassName(p).find("construct") != std::string::npos;
+        if (s_construct) logger::Info("Camera: riding a construct: its aim camera is the game's own");
+    }
+    if (s_construct) {
+        g_lastAimState = 0;
+        g_aimHook.call<void>(state, dt);
+        NoteAim(state);
+        return;
+    }
     g_aimSeenT.store(timing::Seconds(), std::memory_order_relaxed);
     uintptr_t desc = state ? Read<uintptr_t>(state + 0x40) : 0;
     if (!desc) {
