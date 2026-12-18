@@ -15,8 +15,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Fixes
 - **Lights stay on after a resolution change**: changing the resolution or Fullscreen while playing put out some of the lights
   around you (such as the teal light on the roots of the Tree of Death's portal) until the area was loaded again. A bug of the game.
-- **Construct aiming** (#7): riding a construct, the arm's aim camera is the game's own again (to the side and wide), so the
-  construct's body no longer covers where the arm points. DS2Fix's aim camera behind Death had replaced it.
+- **Construct aiming** (#7): riding a construct, the arm aims with the game's own aim camera again (to the side, wider view).
+  DS2Fix's on-foot aim camera (centred behind, narrower) had replaced it.
 - **Construct riding**: aiming a construct's arm no longer makes DS2Fix read the construct as Death (the game raised an error
   that DS2Fix caught, with a short stutter), and God mode no longer tops up the construct's health.
 - **No crash from a resolution change during a load**: a resolution change made just before a fast travel or another

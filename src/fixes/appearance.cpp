@@ -88,6 +88,7 @@
 #include "gearlist.h"
 #include "headpiecelogic.h"
 #include "log.h"
+#include "scriptvm.h"
 #include "memory.h"
 #include "patches.h"
 #include "timing.h"
@@ -1336,6 +1337,18 @@ HeadScan HeadPass(bool act) {
 
 bool HiddenHeadPiece(void* sub) { return FindHeadOut(sub) >= 0; }
 
+// Game thread: riding a construct the game's player is the construct. Its inventory and visual aren't Death's (walking
+// them raised an access violation in the game's code, caught, a 180 ms stutter, 2026-12-18). Cached per player object.
+bool ConstructPlayer(void* player) {
+    static void* last = nullptr;
+    static bool construct = false;
+    if (player != last) {
+        last = player;
+        construct = player && scriptvm::Ready() && scriptvm::ClassName(player).find("construct") != std::string::npos;
+    }
+    return construct;
+}
+
 void HeadTick() {
     bool hide = g_hideHead.load();
     if (!hide && !g_headOutCount) return;
@@ -1346,6 +1359,7 @@ void HeadTick() {
         }
         return;
     }
+    if (ConstructPlayer(Player())) return;
     HeadScan sc = HeadPass(true);
     g_headTaken.fetch_add(sc.taken);
     g_headRetaken.fetch_add(sc.retaken);
@@ -1369,6 +1383,7 @@ void OnTick() {
     g_nextScan = now + 0.25;
     void* player = Player();
     if (!player) return;
+    if (ConstructPlayer(player)) return;  // its inventory isn't Death's
     unsigned gen = g_generation.load();
     for (auto& r : g_recs) r.seen = false;
     uint64_t owned[al::kSlotCount][kOwnedWords] = {};

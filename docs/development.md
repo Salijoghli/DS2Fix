@@ -979,6 +979,17 @@ character got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripw
   the riding camera's just before the aim (the game's aim camera: 150 / 55); focus height and pitch limits are the
   game's, no aim higher. Check:
   `DS2Fix_horsetest` with `aim=1`.
+- **Riding a construct** (#7; `camera.cpp` AimBlendDetour, `appearance.cpp` ConstructPlayer, `sacrificescript.cpp`
+  Poll, `cheats.cpp` top-up): while the construct's arm aims, the game's getPlayer returns the construct
+  (`construct_ridable/construct_ridable`, class chain `Construct_Player`, `Mount`, `Player`), not Death; the gear
+  owner's mounted flag stays off. Before 2026-12-18 the aim camera got the on-foot values (log: game distance 285 ->
+  200, side 130 -> 0, FOV 65 -> 45); now an aim state whose player's class name has "construct" is left to the game.
+  On the first aim after mounting, appearance's head-piece pass (every tick) and inventory scan walked the construct
+  as Death: an access violation at exe+0xfc40c, caught, with a crash dump and a 170-180 ms frame (log: "slowest
+  listener appearance.cpp"). Appearance, the Sacrifice watcher and the god mode top-up now skip a construct player.
+  Checked 2026-12-18 at 2560x1080 (MCP session gamemcp-2026-12-18-11): `goto=Z1_MD3_Rm07/17040,17728,14400`,
+  `face=16896,17728,14375`, pad B (Mount), LT: no exception, the arm fires (RT), Sacrifice is taken up again after
+  getting off.
 - **Arena fights after the last wave** (`src/fixes/arena.cpp`, `arenalogic::PointSet`, unit tested): the game empties a
   `SpawnMonsterEventModule`'s spawn point list right after its last spawn (0x1406B47D1, after output 2 "Done
   Spawning"), and the fight's area came from that list, so a stuck last enemy was never brought back. The spawn-step
