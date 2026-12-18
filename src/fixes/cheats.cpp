@@ -1366,7 +1366,13 @@ void OnTick() {
             else { logger::Write("Cheats: add Boatman Coins failed, button disabled"); g_haveBoatman = false; }
         }
     }
-    if (god || wrath) {
+    // Riding a construct the game's player is the construct (its health was topped up to 4x, 2026-12-18). Only Death
+    // himself is topped up; god mode still blocks the damage.
+    if ((god || wrath) && !IsDeath(p)) {
+        static void* noted = nullptr;
+        if (noted != p) logger::Info("Cheats: the player is not Death himself right now (a construct?): no health / wrath top-up");
+        noted = p;
+    } else if (god || wrath) {
         TopUpResult r = TopUp(p, god, wrath);
         if (!r.ok) {
             logger::Write("Cheats: health/wrath top-up failed; infinite wrath and the god mode top-up are disabled "

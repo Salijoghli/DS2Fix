@@ -450,6 +450,10 @@ void Poll() {
         return;
     }
     void* player = PlayerRaw();
+    // Riding a construct the game's player is the construct: not a body of Death's. Its inventory and items aren't
+    // read (reading them raised an access violation in the game's code, caught, 2026-12-18): parked as with no player.
+    if (player && !IsDeathRaw(player) && sacrifice::ClassName(player).find("construct") != std::string::npos)
+        player = nullptr;
     if (player != g_player) {
         if (g_player)
             ParkAll(player ? "the body in control changed: Soul Splitter or a new player object" : "no player", false);
