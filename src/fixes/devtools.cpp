@@ -1056,10 +1056,12 @@ void Execute(void* movie, const std::string& raw) {
                     std::format(" ({} destroyed ones dropped from the list so far)", hud::MoviesForgotten()));
     }
     if (cmd == "res") {  // res=<w>x<h>: the Video Resolution, live, as the options screen's slider (not saved)
+        // res=<w>x<h>,later=<s> (test only): applied s seconds after the usual settle time
         int w = 0, h = 0;
-        if (std::sscanf(arg.c_str(), "%dx%d", &w, &h) != 2 || w < 640 || h < 480 || w > 8192 || h > 4320)
+        double later = 0;
+        if (std::sscanf(arg.c_str(), "%dx%d,later=%lf", &w, &h, &later) < 2 || w < 640 || h < 480 || w > 8192 || h > 4320)
             return Fail("res " + arg + ": needs <width>x<height>");
-        return resolution::ProbeSetResolution(w, h) ? Note("res " + arg + " asked for (not saved)")
+        return resolution::ProbeSetResolution(w, h, later) ? Note("res " + arg + " asked for (not saved)")
                                                     : Fail("res " + arg + ": no live resolution hook");
     }
     if (cmd == "report") {  // report=prompt: Mod Settings' Export problem report (the note prompt, then the export)
