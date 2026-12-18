@@ -292,6 +292,10 @@ void Testing() {
     if (ImGui::Checkbox("Soul Splitter: keep the camera", &splitCam)) fixes::camera::SetSplitKeep(splitCam);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a split / rejoin keeps the camera's distance and view; off: the game moves it (often closer)");
+    bool constructAim = fixes::camera::ConstructGameAim();
+    if (ImGui::Checkbox("Construct: the game's aim camera", &constructAim)) fixes::camera::SetConstructGameAim(constructAim);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: riding a construct, the arm aims with the game's camera (#7); off: DS2Fix's on-foot aim camera");
     bool tpSlash = fixes::tpslash::Enabled();
     if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
     ImGui::SameLine();

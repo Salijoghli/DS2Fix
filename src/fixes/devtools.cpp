@@ -1122,6 +1122,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "liftjump") camera::SetLiftJumpGame(on);
         else if (name == "railoffset") camera::SetRailNoOffset(on);
         else if (name == "splitcam") camera::SetSplitKeep(on);
+        else if (name == "constructaim") camera::SetConstructGameAim(on);
         else if (name == "tpslash") tpslash::SetEnabled(on);
         else if (name == "endguard") cutsceneskip::SetEndGuard(on);
         else if (name == "gamekeys") cutsceneskip::SetGameKeys(on);
