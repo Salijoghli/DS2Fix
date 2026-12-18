@@ -1573,6 +1573,10 @@ the gear movie is 400 x 300 units at x 1042 (16:9: 300 x 300 at 941.5), with the
 units further right; the ammo pips, the overheat meter and the Soul Splitter prompt are hudcanvas clips and stay. Their distance is
 now taken from the 16:9 place, and the prompt's anchor from the square.
 
+**Not during a load** (`resolution.cpp` OnTick): a change asked for right before a fast travel was applied 0.7 s into its loading
+screen and the game crashed at 0x1409E553F (read of -1; rcx held texture name characters: the level's resources being created).
+A pending change now waits while `framelimiter::Loading()` or a `*loadingscreen*` window is up.
+
 **Still lights after a device reset** (`shadows.cpp`, patch `shadows.entries`): the shadow pass (0x1407645E4) keeps an entry per
 shadowed light in a std::map (renderer +0xD60, key = light +0x250): map references, kind +0x30, size +0x34, used +0x36, and +0x38 =
 "drawn" (spot lights 1, point lights a bit per face). A light with nothing moving in range is drawn while that is 0, then kept. A

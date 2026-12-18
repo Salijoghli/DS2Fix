@@ -15,6 +15,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Fixes
 - **Lights stay on after a resolution change**: changing the resolution or Fullscreen while playing put out some of the lights
   around you (such as the teal light on the roots of the Tree of Death's portal) until the area was loaded again. A bug of the game.
+- **No crash from a resolution change during a load**: a resolution change made just before a fast travel or another
+  level load could take effect during the loading screen and crash the game. It now waits until the load is over.
 - **Ammo next to the gear icon on wide screens**: on screens wider than 16:9 the pistol's ammo sat far to the left of the gear icon.
   It, the overheat meter and the Soul Splitter prompt now keep the distance they have at 16:9.
 - **Menu bars reach the screen's edges on wide screens**: the black bar with the buttons and the one behind a page's title run off
