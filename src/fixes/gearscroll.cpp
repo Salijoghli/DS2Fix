@@ -882,8 +882,11 @@ void Step(void* owner, int dir) {
         if (active.p) g_virtualOver = active.p;
         g_virtualOwner = owner;
         g_virtual = item;
-        ShowIcon(kInstantIcon);
+        // Redemption first: its set makes the game draw the pistol icon, which hid the selection (2026-12-20: the
+        // player scrolled on past Soul Splitter). The icon is then held on Soul Splitter for 2 s (as after a body change).
         g_underCleared = ClearActive(owner);
+        ShowIcon(kInstantIcon);
+        if (g_underCleared) g_iconUntil = GetTickCount64() + 2000;
     } else {
         if (mine) g_virtual = nullptr;
         g_underCleared = false;
@@ -917,9 +920,9 @@ void FollowOwner(void* owner) {
             g_virtualOver = active.p;
             g_virtualOwner = owner;
             g_virtual = gear[i].p;
+            g_underCleared = ClearActive(owner);
             ShowIcon(kInstantIcon);
             g_iconUntil = GetTickCount64() + 2000;
-            g_underCleared = ClearActive(owner);
             logger::Write("GearScroll: Soul Splitter stays selected on the body you control");
             return;
         }
@@ -1001,7 +1004,10 @@ void Tick(void* owner, long dw, int pad, int use) {
         void* expected = g_virtualOver;
         if (active.p != expected && timing::Seconds() - g_ownUseT.load(std::memory_order_relaxed) < 2.0) {
             if (active.p) g_virtualOver = active.p;  // the game set the body's gear right after a split / rejoin: keep the selection
-            if (active.p && g_underCleared) g_underCleared = ClearActive(owner);
+            if (active.p && g_underCleared && (g_underCleared = ClearActive(owner))) {
+                ShowIcon(kInstantIcon, false);
+                g_iconUntil = GetTickCount64() + 2000;
+            }
             static int logs = 0;
             if (logs++ < 10)
                 logger::Write("GearScroll: active gear changed right after a split / rejoin: Soul Splitter stays selected");
