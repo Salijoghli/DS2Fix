@@ -37,6 +37,8 @@ unsigned PadSplitterUses();
 // For the horse test probe.
 bool Riding();           // the gear owner rides Despair (as last seen in gameplay)
 bool InstantSelected();
+// The gear icon shows Soul Splitter, or did less than 0.6 s ago (HUD: Redemption's ammo pips stay hidden). Game thread.
+bool InstantInIcon();
 // Carried objects win over Soul Splitter (F2 Dev > Testing, on by default): while Death carries something (the game's
 // isCarrying) the middle click / gear key go to the game (throw) instead of Soul Splitter.
 bool CarryWins();

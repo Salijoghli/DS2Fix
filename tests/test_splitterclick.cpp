@@ -183,3 +183,18 @@ TEST_CASE("gear wheel: DS2Fix steps gear only while the wheel has just the lock-
     int other[] = {0x04};
     CHECK_FALSE(WheelFree(other, 1));
 }
+
+TEST_CASE("splitterclick: a dropped press is hidden and does nothing") {
+    PadGear s;
+    auto o = PadStep(s, true, true, kDrop);
+    CHECK(o.hide);
+    CHECK_FALSE(o.use);
+    CHECK_FALSE(o.passed);
+    o = PadStep(s, false, true, kDrop);
+    CHECK_FALSE(o.hide);
+    o = EventStep(s, true, false, true, kDrop);
+    CHECK(o.hide);
+    CHECK_FALSE(o.use);
+    o = EventStep(s, false, false, true, kDrop);
+    CHECK(o.hide);  // the release of a hidden press is hidden too
+}

@@ -14,6 +14,8 @@ enum Pass : int {
                    // the game throws / uses it with the gear button, even in a state that allows gear
     kEnemyTarget,  // the gear under Soul Splitter is Deathgrip and its target record holds a creature (set, not
                    // validated as a contextual grab point): the game's Deathgrip pulls to it
+    kDrop,         // the move state doesn't allow gear and the gear under Soul Splitter is only the stand-in Redemption:
+                   // the press is hidden and does nothing (it fired the pistol after a roll, 2026-12-20 report)
     kCount
 };
 
@@ -70,9 +72,9 @@ struct PadStepOut {
 inline PadStepOut PadStep(PadGear& s, bool down, bool take, int pass) {
     PadStepOut out;
     if (down && !s.last) {
-        s.hidden = take && pass == kTake;
-        out.use = s.hidden;
-        out.passed = take && pass != kTake;
+        s.hidden = take && (pass == kTake || pass == kDrop);
+        out.use = take && pass == kTake;
+        out.passed = take && pass != kTake && pass != kDrop;
     }
     if (!down) s.hidden = false;
     s.last = down;

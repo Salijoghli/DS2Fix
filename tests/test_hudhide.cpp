@@ -47,7 +47,7 @@ TEST_CASE("hudhide: single parts") {
     s = {};
     s.splitterInIcon = true;
     CHECK(HideGearFollowers(s));
-    CHECK_FALSE(ForceGearFollowers(s));  // set once, not forced every frame
+    CHECK(ForceGearFollowers(s));  // forced every frame: Redemption under Soul Splitter fades its pips on
     s = {};
     s.hideBoss = true;
     CHECK(HideBossBar(s));

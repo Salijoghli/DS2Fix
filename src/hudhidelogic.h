@@ -84,9 +84,10 @@ struct State {
 };
 
 // Ammo pips and the overheat meter, forced hidden every update (whatever shows them).
-inline bool ForceGearFollowers(const State& s) { return s.hudHidden || s.hideGearIcon; }
-// ... and hidden at all (the Soul Splitter case is set once per change, the game doesn't fight it).
-inline bool HideGearFollowers(const State& s) { return ForceGearFollowers(s) || s.splitterInIcon; }
+inline bool ForceGearFollowers(const State& s) { return s.hudHidden || s.hideGearIcon || s.splitterInIcon; }
+// ... and hidden at all. The Soul Splitter case is forced too since Redemption is the gear under it (2026-12-20): the
+// game plays the pips' fade-on after a load and a gear change.
+inline bool HideGearFollowers(const State& s) { return ForceGearFollowers(s); }
 // The Soul Splitter prompt sits under the gear icon: hidden with it.
 inline bool HideSplitterPrompt(const State& s) { return s.hudHidden || s.hideGearIcon || s.hideSplitter; }
 inline bool HideBossBar(const State& s) { return s.hudHidden || s.hideBoss; }

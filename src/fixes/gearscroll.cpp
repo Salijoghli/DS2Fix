@@ -268,6 +268,7 @@ void* g_virtualOver = nullptr;    // game thread
 // the gear to put back when another gear is picked. Dev sw=nounder=0 keeps the old way (the gear stays active under it).
 bool g_underCleared = false;      // game thread: the active gear is none because of the selection
 std::atomic<bool> g_clearUnder{true};
+std::atomic<double> g_instantLeftT{-1e9};  // when the Soul Splitter selection last ended (InstantInIcon)
 std::atomic<void*> g_virtualOwner{nullptr};  // the gear owner it belongs to (Soul Splitter's split bodies are others)
 void* g_lastOwner = nullptr;      // game thread: owner seen last tick
 uint64_t g_iconUntil = 0;         // game thread: keep re-applying the icon until then (the HUD redraws late)
@@ -645,6 +646,7 @@ const char* PassReason(int pass) {
     if (pass == kHookTarget) return "Deathgrip target in reach";
     if (pass == kEnemyTarget) return "an enemy in Deathgrip's reach, Deathgrip under Soul Splitter";
     if (pass == kCarrying) return "Death carries something: the gear button throws / uses it";
+    if (pass == splitterclick::kDrop) return "the move state doesn't allow gear; dropped (Redemption is only under Soul Splitter)";
     return "the move state uses the button itself: holding, carrying, grabbing, ...";
 }
 
@@ -1190,6 +1192,7 @@ void OnTick() {
                                                 g_splitGrip.load(std::memory_order_relaxed));
         pass = splitterclick::Decide(StateAllowsGear(owner), carrying, record && type != 0 && valid,
                                      g_carryWins.load(std::memory_order_relaxed), enemy);
+        if (pass == kNoGearState && g_underCleared) pass = splitterclick::kDrop;  // not the stand-in pistol
         // What Deathgrip's record holds while Soul Splitter is selected (the large-enemy report, 2026-12-09).
         static int lastType = -1, lastTarget = -1, logs = 0;
         static bool lastValid = false, lastUnder = false, lastSplit = false;
@@ -1212,6 +1215,20 @@ void OnTick() {
         lastTarget = target;
     }
     if (!g_virtual && g_statue) StatueGrab(SplitOf(owner), nullptr, false);
+    {
+        // The selection's end (for InstantInIcon), and its icon kept: a save or a HUD rebuild redraws the gear icon from
+        // the real active gear (Redemption under Soul Splitter: the pistol showed after a save, 2026-12-20 report).
+        static bool wasSelected = false;
+        static double lastIcon = 0;
+        bool selected = g_virtual != nullptr;
+        double now = timing::Seconds();
+        if (wasSelected && !selected) g_instantLeftT = now;
+        wasSelected = selected;
+        if (selected && g_underCleared && now - lastIcon >= 0.5) {
+            lastIcon = now;
+            ShowIcon(kInstantIcon, false);
+        }
+    }
     if (pass != g_pass.exchange(pass) && g_virtual) {
         static int logs = 0;
         if (logs++ < 40) {
@@ -1417,7 +1434,12 @@ unsigned GearInputsPacked() { return g_gearInputs.load(std::memory_order_relaxed
 bool WheelLeftToGame() { return g_wheelBound.load(std::memory_order_relaxed); }
 
 bool Riding() { return g_mounted; }
+// Soul Splitter selected, or left less than 0.6 s ago: the gear change away from it plays Redemption's pips for a
+// moment (2026-12-20 report: Soul Splitter -> Voidwalker showed the pistol's ammo for a split second).
 bool InstantSelected() { return g_virtual != nullptr; }
+bool InstantInIcon() {
+    return g_virtual != nullptr || timing::Seconds() - g_instantLeftT.load(std::memory_order_relaxed) < 0.6;
+}
 bool CarryWins() { return g_carryWins.load(); }
 void SetCarryWins(bool on) {
     if (g_carryWins.exchange(on) != on)

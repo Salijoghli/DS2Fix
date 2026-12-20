@@ -1703,7 +1703,7 @@ void ApplyGearFollowers(void* hud) {
         // up: a pickup gun in hand (it forces the aim camera) shows its own overheat meter.
         // The whole HUD hidden or Hide gear icon: kept hidden every frame (a gear change plays the pips' fade-on).
         hudhide::State hs = HideState();
-        hs.splitterInIcon = gearscroll::InstantSelected() && !gun::AimingNow();
+        hs.splitterInIcon = gearscroll::InstantInIcon() && !gun::AimingNow();
         bool force = hudhide::ForceGearFollowers(hs);
         if (bool hide = hudhide::HideGearFollowers(hs); hide != f.hidden || force) {
             SetBool(root, p + "._visible", !hide);
