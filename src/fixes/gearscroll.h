@@ -10,6 +10,8 @@ void InstallInputFilters();
 // Middle-click split stops first (always on; dev sw=splitstill for comparisons): the keyboard move stick reads zero for a few
 // frames before DS2Fix's middle click uses Soul Splitter; off = it is used at once.
 bool SplitStill();
+// No active gear under a selected Soul Splitter (on by default; dev sw=nounder).
+void SetClearUnder(bool on);
 void SetSplitStill(bool on);
 // The controller buttons DS2Fix's gear stepping takes in gameplay ([Gear] ControllerNext / ControllerPrev, XInput
 // button bits; 0 = none). Any thread.

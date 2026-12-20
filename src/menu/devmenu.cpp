@@ -284,11 +284,6 @@ void Testing() {
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();
     ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
-    bool splitGrip = fixes::gearscroll::SplitGrip();
-    if (ImGui::Checkbox("Split: Deathgrip target wins", &splitGrip)) fixes::gearscroll::SetSplitGrip(splitGrip);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: split, with Deathgrip under Soul Splitter, a Deathgrip target in reach (Death's stone body) gets "
-                        "the gear button; off: it rejoins");
     bool splitCam = fixes::camera::SplitKeep();
     if (ImGui::Checkbox("Soul Splitter: keep the camera", &splitCam)) fixes::camera::SetSplitKeep(splitCam);
     ImGui::SameLine();

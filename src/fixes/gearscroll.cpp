@@ -262,6 +262,12 @@ int g_logged = 0;
 // DS2Fix-selected instant gear (Soul Splitter): the item, and the real active gear underneath it.
 std::atomic<void*> g_virtual{nullptr};
 void* g_virtualOver = nullptr;    // game thread
+// Nothing under Soul Splitter (2026-12-20): while Soul Splitter is selected Redemption is the game's
+// active gear under it (no gear at all is refused), so nothing of the gear that was active shows or acts: no Deathgrip on Death's arm, no Deathgrip targets
+// and their button mark (Death's stone body after a split, enemies), as with the pistol selected. g_virtualOver keeps
+// the gear to put back when another gear is picked. Dev sw=nounder=0 keeps the old way (the gear stays active under it).
+bool g_underCleared = false;      // game thread: the active gear is none because of the selection
+std::atomic<bool> g_clearUnder{true};
 std::atomic<void*> g_virtualOwner{nullptr};  // the gear owner it belongs to (Soul Splitter's split bodies are others)
 void* g_lastOwner = nullptr;      // game thread: owner seen last tick
 uint64_t g_iconUntil = 0;         // game thread: keep re-applying the icon until then (the HUD redraws late)
@@ -305,8 +311,9 @@ std::atomic<bool> g_carryWins{true};
 std::atomic<bool> g_carrying{false};  // game thread -> probe
 // Deathgrip enemy targets win over Soul Splitter when Deathgrip is the gear under it (always on; dev sw=enemywins=0).
 std::atomic<bool> g_enemyWins{true};
-// Split: a Deathgrip target other than the other soul wins over the rejoin (F2 Dev > Testing, dev sw=splitgrip).
-std::atomic<bool> g_splitGrip{true};
+// Split: a Deathgrip target other than the other soul wins over the rejoin (off since 2026-12-20: the statue rule below
+// replaced it; dev sw=splitgrip=1 for the old behaviour).
+std::atomic<bool> g_splitGrip{false};
 std::atomic<unsigned> g_splitterClicksTotal{0};  // middle clicks that used Soul Splitter (probe)
 // The controller's gear button uses Soul Splitter.
 splitterclick::PadGear g_padGear;            // game thread (the controller state build)
@@ -501,6 +508,7 @@ void NoteMounted(bool mounted) {
     if (mounted && g_virtual) {
         g_pickT = 0;          // the horse script's Redemption, not a pick
         g_virtual = nullptr;  // middle click must reach the game (Redemption)
+        g_underCleared = false;  // the horse script sets its own gear
         g_selectAfterRide = true;
         g_splitPending = false;
         logger::Write("GearScroll: Soul Splitter selection put aside while riding Despair (back after getting off)");
@@ -567,6 +575,45 @@ int SplitTargetOf(void* owner, int type, void** objOut) {
 }
 
 int SlotOfItemGuarded(void* item);
+
+// Death's stone body (the statue a split leaves) is no Deathgrip target while Soul Splitter is selected, as with every
+// gear but Deathgrip (2026-12-20). The game marks it because Deathgrip is the real active gear under
+// Soul Splitter: Deathgrip's targeting found it (record type 3, the statue at record +0x10) and showed its button mark on
+// it, and the gear button pulled Death to it instead of the rejoin. Its Character.GhostHookGrabEnable is cleared while
+// Soul Splitter is selected (seen in game: the mark goes, the record clears, the button rejoins) and set back when
+// another gear is selected while still split, so Deathgrip itself still pulls to it. Forgotten at the rejoin (the statue
+// is destroyed). The values come from the statue's own bool members (script values can't be built here). Game thread.
+void* g_statue = nullptr;
+bool g_statueOff = false;
+void StatueGrab(bool split, void* target, bool splitterSelected) {
+    if (!split) {
+        g_statue = nullptr;
+        g_statueOff = false;
+        return;
+    }
+    if (!scriptvm::Ready()) return;
+    if (target && target != g_statue && scriptvm::ClassName(target) == "gear_splitter/splitterstatue") {
+        g_statue = target;
+        g_statueOff = false;
+    }
+    if (!g_statue || splitterSelected == g_statueOff) return;
+    // A false and a true bool of the statue itself: IsMainPlayer (false for the statue), CanAttackPlayer (true for it).
+    const char* from = splitterSelected ? "IsMainPlayer" : "CanAttackPlayer";
+    const std::string want = splitterSelected ? "false" : "true";
+    if (scriptvm::MemberText(g_statue, from) != want) {
+        static int logs = 0;
+        if (logs++ < 3) logger::Info("GearScroll: Death's stone body: {} isn't {}, its Deathgrip mark left as it is", from, want);
+        g_statue = nullptr;
+        return;
+    }
+    bool ok = scriptvm::SetMemberValue(g_statue, "GhostHookGrabEnable", scriptvm::MemberValue(g_statue, from));
+    if (ok) g_statueOff = splitterSelected;
+    static int logs = 0;
+    if (logs++ < 20)
+        logger::Info("GearScroll: Death's stone body {} a Deathgrip target ({}){}", splitterSelected ? "is no" : "is again",
+                     splitterSelected ? "Soul Splitter selected" : "another gear selected", ok ? "" : ": set FAILED");
+    if (!ok) g_statue = nullptr;
+}
 
 // Game thread: the gear under Soul Splitter (the real active gear) is Deathgrip. Cached per item.
 bool DeathgripUnder() {
@@ -695,6 +742,29 @@ int OwnedGear(void* owner, Handle (&out)[kMaxGear]) {
     return n;
 }
 
+int SlotOfItemGuarded(void* item);
+bool CallSetter(void* owner, void* item);
+// Redemption (radial slot 0) put under Soul Splitter (see g_underCleared): the game refuses no gear at all (2026-12-20,
+// the setter answered no), and the pistol is the one gear that shows nothing on Death's arm and has no Deathgrip
+// targets; its ammo pips are hidden while the gear icon shows Soul Splitter. False without Redemption (the gear under
+// stays as it was). Sets g_virtualOver to it.
+bool ClearActive(void* owner) {
+    if (!g_clearUnder.load(std::memory_order_relaxed)) return false;
+    Handle gear[kMaxGear];
+    int n = OwnedGear(owner, gear);
+    void* gun = nullptr;
+    for (int i = 0; i < n && !gun; ++i)
+        if (SlotOfItemGuarded(gear[i].p) == 0) gun = gear[i].p;
+    if (!gun) return false;
+    Handle active;
+    g_getActiveHook.call<Handle*>(owner, &active);
+    bool ok = active.p == gun || CallSetter(owner, gun);
+    if (ok) g_virtualOver = gun;
+    static int logs = 0;
+    if (logs++ < 20) logger::Info("GearScroll: Redemption put under Soul Splitter{}", ok ? "" : " (the game refused)");
+    return ok;
+}
+
 // The setter takes its handle argument by value: it consumes one reference (the game's own callers add one for
 // it and never release it).
 bool CallSetter(void* owner, void* item) {
@@ -783,7 +853,8 @@ void Step(void* owner, int dir) {
     Handle active;
     g_getActiveHook.call<Handle*>(owner, &active);
     if (n == 0) return;
-    void* holdable = active.p ? CanActivateFn(active.p) : nullptr;
+    void* ref = active.p ? active.p : (g_underCleared ? g_virtualOver : nullptr);  // none under Soul Splitter
+    void* holdable = ref ? CanActivateFn(ref) : nullptr;
     bool mine = g_virtual && g_virtualOwner == owner;
     void* selected = mine ? g_virtual.load() : active.p;
     int current = -1;
@@ -808,12 +879,14 @@ void Step(void* owner, int dir) {
         g_splitPending = false;
         g_redrawReq = false;
         g_pickT = 0;
-        g_virtualOver = active.p;
+        if (active.p) g_virtualOver = active.p;
         g_virtualOwner = owner;
         g_virtual = item;
         ShowIcon(kInstantIcon);
+        g_underCleared = ClearActive(owner);
     } else {
         if (mine) g_virtual = nullptr;
+        g_underCleared = false;
         bool ok = CallSetter(owner, item);
         // Back from Soul Splitter to the gear that was under it: the set changes nothing the HUD notices, and the
         // icon kept showing Soul Splitter (2026-12-07). The redraw sets it again from the next tick, retried while
@@ -846,6 +919,7 @@ void FollowOwner(void* owner) {
             g_virtual = gear[i].p;
             ShowIcon(kInstantIcon);
             g_iconUntil = GetTickCount64() + 2000;
+            g_underCleared = ClearActive(owner);
             logger::Write("GearScroll: Soul Splitter stays selected on the body you control");
             return;
         }
@@ -914,6 +988,7 @@ void Tick(void* owner, long dw, int pad, int use) {
         g_pickT = 0;
         if (g_virtual) {
             g_virtual = nullptr;
+            g_underCleared = false;  // the game set the picked gear
             g_splitPending = false;
             RequestRedraw();
         }
@@ -923,13 +998,16 @@ void Tick(void* owner, long dw, int pad, int use) {
         else g_iconUntil = 0;
         Handle active;
         g_getActiveHook.call<Handle*>(owner, &active);
-        if (active.p != g_virtualOver && timing::Seconds() - g_ownUseT.load(std::memory_order_relaxed) < 2.0) {
-            g_virtualOver = active.p;  // the game set the body's gear right after a split / rejoin: keep the selection
+        void* expected = g_virtualOver;
+        if (active.p != expected && timing::Seconds() - g_ownUseT.load(std::memory_order_relaxed) < 2.0) {
+            if (active.p) g_virtualOver = active.p;  // the game set the body's gear right after a split / rejoin: keep the selection
+            if (active.p && g_underCleared) g_underCleared = ClearActive(owner);
             static int logs = 0;
             if (logs++ < 10)
                 logger::Write("GearScroll: active gear changed right after a split / rejoin: Soul Splitter stays selected");
-        } else if (active.p != g_virtualOver) {
+        } else if (active.p != expected) {
             g_virtual = nullptr;  // the gear was changed some other way: drop our selection
+            g_underCleared = false;
             g_splitPending = false;
             RequestRedraw();
             static int logs = 0;
@@ -1079,6 +1157,7 @@ void OnTick() {
         g_lastWheel = wheel;
         g_owner.compare_exchange_strong(owner, nullptr);  // the game hands us the new one with its next call
         g_virtual = nullptr;
+        g_underCleared = false;
         static int logs = 0;
         if (logs++ < 3) logger::Write("GearScroll: the gear owner is gone (level change?), waiting for the new one");
         return;
@@ -1099,6 +1178,7 @@ void OnTick() {
         g_splitNow.store(split, std::memory_order_relaxed);
         void* targetObj = nullptr;
         int target = record && split ? SplitTargetOf(owner, type, &targetObj) : splitterclick::kTargetUnknown;
+        StatueGrab(split, target == splitterclick::kTargetOther ? targetObj : nullptr, true);
         bool enemy = record && g_enemyWins.load(std::memory_order_relaxed) &&
                      splitterclick::EnemyTarget(type, valid, under, split, target,
                                                 g_splitGrip.load(std::memory_order_relaxed));
@@ -1125,6 +1205,7 @@ void OnTick() {
         lastSplit = split;
         lastTarget = target;
     }
+    if (!g_virtual && g_statue) StatueGrab(SplitOf(owner), nullptr, false);
     if (pass != g_pass.exchange(pass) && g_virtual) {
         static int logs = 0;
         if (logs++ < 40) {
@@ -1365,6 +1446,7 @@ void SetSplitGrip(bool on) {
         logger::Info("GearScroll: split, a Deathgrip target other than the other soul {} (test switch)",
                      on ? "gets the press (Deathgrip)" : "doesn't change the press (rejoin)");
 }
+void SetClearUnder(bool on) { g_clearUnder = on; }
 bool SplitStill() { return g_splitStill.load(); }
 void SetSplitStill(bool on) {
     if (g_splitStill.exchange(on) != on)
@@ -1606,7 +1688,7 @@ bool SelectSlot(void* owner, int slot) {
     int n = OwnedGear(owner, gear);
     for (int i = 0; i < n; ++i)
         if (SlotOfItem(gear[i].p) == slot) {
-            if (g_virtualOwner == owner) g_virtual = nullptr;
+            if (g_virtualOwner == owner) g_virtual = nullptr, g_underCleared = false;
             CallSetter(owner, gear[i].p);
             return true;
         }

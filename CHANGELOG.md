@@ -15,9 +15,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Fixes
 - **Soul Splitter: both souls keep the chosen look**: with an armor look set in Appearance, the soul you weren't
   controlling after a split had no hands (gloves look); now the other soul's pieces get the look too.
-- **Soul Splitter: Deathgrip while split**: with Deathgrip as the gear under Soul Splitter, a Deathgrip target in reach
-  while split (such as Death's stone body) now takes the gear button, as the Deathgrip mark shows; facing the other
-  soul the button still rejoins.
+- **Soul Splitter selected: nothing of the other gear**: with Soul Splitter selected, Death no longer shows Deathgrip on his
+  arm, and no Deathgrip marks appear (Death's stone body after a split, enemies), so the gear button always splits or
+  rejoins, as with any other gear selected. If you have Redemption, it is what the game keeps active under Soul
+  Splitter, since it shows nothing on Death.
 - **No footsteps after a split while walking**: splitting with Soul Splitter (middle click) while Death was moving left the
   other soul walking on unseen, so footsteps kept playing while you stood still. Death now stops for a moment before the
   split.
