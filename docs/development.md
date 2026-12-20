@@ -5402,6 +5402,80 @@ this branch). Pre-NG+ save, FOV x1.7, 60 FPS.
   areas' volumes with different ambient): with the switch on both are drawn whole, the remaining change at the region
   border is the content's.
 
+### Every shadow switch at every candidate spot (2026-12-18, game MCP sessions 13-15)
+The player: try all the candidate spots with all the shadow fixes toggling; a switch that fixes one thing and breaks
+another is written down here. Data: build/session/shadowall-2026-12-18 (hunt/S1_*, S2_*, S3_*, sweep*.out, spot files).
+Pre-NG+ save, 2560x1440, FOV x1.70 (the ini's), 60 FPS. Tool: `camsweep.py` with `CAMSWEEP_PAD=0.47` (new: the turn with
+the virtual pad's right stick; mouse look didn't turn the camera in these sessions, with or without the virtual pad:
+2400 counts turned 2 deg; the stick at 0.47 turns ~10 deg/s, 0.4 ~4, 0.45 ~8, 0.5 ~77, 0.3 and below nothing). One
+360-degree turn (36 s) and a pitch sweep per spot and state; judged by `camsweep_check.py` (flags = held steps). States
+(all three switches set in each): base (doorway off, envvolume on, cubeless on: the defaults), door1 (doorway on), env0
+(envvolume off), cube0 (cubeless off); S3: the sun cascade camera fix off (MCP `fix_switch gameeye`) with doorway on.
+| spot | base | door1 | env0 | cube0 | cascade fix off |
+|---|---|---|---|---|---|
+| tree | switch x0.85 (yaw 68) | clean | switch | switch | clean |
+| tree2 | switch x0.90 | clean | switch | switch | clean |
+| crag_inB | clean | clean | switch x1.54 | clean | - |
+| shadowdir | clean | clean | switch x1.30 | clean | clean |
+| handover | clean | clean | switch x0.84 | clean | clean |
+| meadow | clean | clean | switch x2.06 | clean | - |
+| cave_cull | x1.18 (a pillar passing) | clean | clean | wall black x0.86 (yaw 149) | - |
+| vulgrim, vulgrim_report, weepingcrag, courtyard, lava_cave, dungeon (Z1_LD_Rm02) | clean | clean | clean | clean | clean (outdoor ones) |
+| runedoor | x0.87 in every state: the camera passes through a wall (content) | | | | |
+Steps checked in the saved frames and found to be content, not light: runedoor (a wall in front of the camera),
+cave_cull base yaw 231 (a pillar), meadow door1 / cube0 x1.41 / x1.61 unflagged (enemies' fire attacks on Death).
+Results: every fix removes the switch it was made for and none adds a step at another spot. The doorway switch is the
+only one off by default: on, the Tree keeps the outdoor look (sun shadows, darker: tree mean luma 56.6 vs 61.1, tree2
+77.9 vs 82.3) at every angle; off, the game switches to the brighter look without the sun's shadow at two yaws. At full
+size (tree2 yaw 0, build/tmp/tree2_crop.jpg) no shadow artifact (striping, jagged or misplaced shadows) with it on. What
+the player saw as "broken shadows" with it on (2026-12-12) is still not found; the sun cascade camera fix off made no
+measured difference at FOV x1.70 at these spots.
+
+### Dark strip at the right edge, Forge Lands (#8, 2026-12-20, game MCP launches A-C, work/spot1220)
+The player's reports at the #8 spot (Z1_OS_08_01, `goto=Z1_OS_08_01/28666,8068,13377`, the arched door with the Soul
+Splitter statue; 2560x1440, DirectX 9): columns x 2500-2559 near black in 4 of 7 screenshots, the edge always at x 2500.
+Data: build/session/gamemcp-2026-12-20{,-2,-3}, captures build/captures/spot-strip-bad (2560) and spot-3440 in the local
+MCP worktree.
+- Reproduced at camera yaw 46 / pitch -5 (camera 28550,7948,13461): right of x 2500 luma 4.5 against 45 left of it.
+  Live at 3440x1440 the edge stays at x 2500 (940 px dark, the #8 picture), and it stays there while the camera turns
+  (yaw 46 -> 33: the scene moved ~330 px, the edge didn't) and deeper in (29200,8600). Sunlit surfaces in the region
+  stay lit: only the ambient is missing.
+- The camera is inside two ambient volumes: A (27667,8672,14422, c115 2500x4000x2500) and B (31439,10877,14024, c115
+  3000), B only ~110 / ~70 units inside its x-min / y-min faces. A is drawn as its box (marking + ambient, DS2Fix's
+  camera-inside rule applied); B is drawn as one DrawPrimitiveUP screen quad (FVF XYZRHW|TEX1, identity
+  gWorldViewProj c62-65, the volume shader f8147a790d272e56, stencil off) through the quad helper 0x14074C4A8. Moving
+  Death 200 units so the camera leaves B: no strip. The game's SSAO off, the point-light draws: no change.
+- Where the game picks the quad: the volume loop 0x140766CE8 (light type 13): `test eax, eax; je` at 0x140766FBC after
+  the box's near-plane test (eax != 0: the box reaches the near plane), then the camera position ([renderer+0x18]
+  +0x130) inside the light's bounds (+0x1F0 / +0x200) -> quad (identity c62 set through [renderer+0x838], draw through
+  [renderer+0x10] vtable +0x270), outside them -> the volume left out; eax = 0 -> the box path.
+- Why the quad stops at x 2500 is not found: the viewport, scissor, render targets and depth surface are full size in
+  both captures, no clip plane is on, and every quad vertex array found in the game's memory spans the full width
+  (x up to 3439.5 at 3440). Not followed further, since the box path doesn't have it.
+- Proof (launch B, local MCP build): `poke 0x140766FBE EB` (je -> jmp: always the box path) -> strip gone at 2560 and
+  3440, back after unpoke; with the poke and DS2Fix's ambient volume fix off the area is lit too. Fix (envvolume.cpp
+  `OnVolumeQuad`, patch `envvolume.volumeQuad` at 0x140766FBC): eax = 0 at that test when the camera is inside the
+  volume's bounds (the quad case only; a box reaching the near plane with the camera outside stays left out as in the
+  game), so the volume takes the box path and the camera-inside rule draws it with the stencil test passing everywhere.
+  F2 Testing "Shadows: volume round the camera as its box", dev `sw=volbox=0|1`, on by default. Log: `EnvVolume: an
+  ambient volume round the camera drawn as its box ...` (once). Checked (launch C, this build, the player's NG+ save):
+  the spot, yaw 46: on right of x 2504 luma 48.3 (41.1 left of it), off 17.0 (41.5); 3440x1440 on: no dark region, and
+  none at three more views of a turn (C4-C6 shots); cave_cull (Z2_OS_08_06/29824,-13824,-2685) on / off: mean 28.2 /
+  28.2, mean abs diff 0.36 (Death's idle). Not checked: the other shadow spots (crag_inB, Tree, Vulgrim, lava_cave) with
+  the switch, a full camsweep.
+
+Same spot, the other items of the player's 2026-12-20 report (not settled):
+- Shadow flicker on top of the arched door while the camera turns: a slow pad turn (yaw 57 -> 33 -> 41, 78 frames,
+  build/shots/gamemcp-2026-12-20-2/track1_f*.jpg in the MCP worktree): the zone mask stays 0x2 the whole time (no
+  doorway zone joining), so the doorway switch isn't involved; the sun shadow's edges on the arch change shape from
+  frame to frame. Cascade step or DS2Fix's cascade camera fix: not compared (`fix_switch gameeye`).
+- The Soul Splitter "statue" is Death's own stone body: `gear_splitter/splitterstatue`, at the spot of the split
+  (FakeSplitDeath1 / 2 are the souls, `gear_splitter/splitdeath`). With Deathgrip selected while split, RT zipped to it
+  (`GhostHook - Grab` -> `GhostHook - Zip`, then a jump onto it). In these launches the record GearScroll logs stayed
+  type 0 while split (pad and mouse input), so which object the player's `type 3 valid 0` record held is not seen.
+- Second soul without hands: not reproduced; here the Wanderer D02 gloves weren't loaded in the zone (`... is not
+  loaded; the piece keeps its own look`), the player's log streamed them.
+
 ## Research: FPS drop at the Lord of Bones throne climb
 
 A single Reddit comment: on the DirectX 12 `closed` beta branch (the "Gen9" build, put on PC only in that branch in

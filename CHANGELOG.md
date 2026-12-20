@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### Fixes
+- **No dark strip at the right edge** (#8): near some walls (Forge Lands, by the Soul Splitter door) a straight-edged black
+  strip at the right of the picture (60 px at 2560 wide, a third of the picture at 3440) is lit again. A bug of the game:
+  an area's ambient light around the camera was drawn short of the right edge. (F2 Testing "Shadows: volume round the
+  camera as its box", on.)
 - **Lights stay on after a resolution change**: changing the resolution or Fullscreen while playing put out some of the lights
   around you (such as the teal light on the roots of the Tree of Death's portal) until the area was loaded again. A bug of the game.
 - **Construct aiming** (#7): riding a construct, the arm aims with the game's own aim camera again (to the side, wider view).

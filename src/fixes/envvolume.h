@@ -16,6 +16,12 @@ unsigned Applied();
 bool CubelessEnabled();
 void SetCubelessEnabled(bool on);
 unsigned CubelessSkipped();  // draws left out so far (checks)
+// The game draws an ambient volume round the camera (its box reaching the near plane) as a screen quad that leaves
+// everything right of x = 2500 pixels dark (Forge Lands, #8); DS2Fix makes it take the box path instead (Install()).
+// F2 Testing switch until confirmed (on by default; not saved).
+bool BoxEnabled();
+void SetBoxEnabled(bool on);
+unsigned BoxForced();  // volumes sent down the box path so far (checks)
 // The Tree of Death entrance: a zone of another type seen through a doorway (the interior from outside, or the
 // outside from inside) no longer switches the whole view's lighting (ambient, sun shadow) as the camera turns.
 void Install();

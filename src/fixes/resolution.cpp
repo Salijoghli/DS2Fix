@@ -754,11 +754,12 @@ bool StartupInfo(int& gameW, int& gameH, int& wantW, int& wantH, bool& applied) 
     return g_gameW > 0;
 }
 
-bool ProbeSetResolution(int w, int h) {
+bool ProbeSetResolution(int w, int h, double later) {
     if (!g_setResAddr || GetCurrentThreadId() != g_gameThread.load()) return false;
     g_probeCall = true;
     reinterpret_cast<SetDisplayResolution_t>(g_setResAddr)(nullptr, w, h);  // through the hook, like the movie's call
     g_probeCall = false;
+    if (later > 0 && g_pendW > 0) g_pendAt += later;
     return true;
 }
 

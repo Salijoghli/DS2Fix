@@ -267,6 +267,10 @@ void Testing() {
     ImGui::SameLine();
     ImGui::TextDisabled("on: an interior seen through its doorway (or the outside from inside) doesn't switch the whole view's "
                         "lighting as the camera turns; off: the game's");
+    bool volBox = fixes::envvolume::BoxEnabled();
+    if (ImGui::Checkbox("Shadows: volume round the camera as its box", &volBox)) fixes::envvolume::SetBoxEnabled(volBox);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: no dark strip / region at the right edge near some walls (#8); off: the game's screen quad");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();
@@ -292,6 +296,10 @@ void Testing() {
     if (ImGui::Checkbox("Soul Splitter: keep the camera", &splitCam)) fixes::camera::SetSplitKeep(splitCam);
     ImGui::SameLine();
     ImGui::TextDisabled("on: a split / rejoin keeps the camera's distance and view; off: the game moves it (often closer)");
+    bool constructAim = fixes::camera::ConstructGameAim();
+    if (ImGui::Checkbox("Construct: the game's aim camera", &constructAim)) fixes::camera::SetConstructGameAim(constructAim);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: riding a construct, the arm aims with the game's camera (#7); off: DS2Fix's on-foot aim camera");
     bool tpSlash = fixes::tpslash::Enabled();
     if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
     ImGui::SameLine();

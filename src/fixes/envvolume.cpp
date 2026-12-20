@@ -220,7 +220,47 @@ void InstallEarly() {
     logger::Write("EnvVolume: ambient volume fix ready (the camera inside an area's ambient volume: its stencil test "
                   "passes everywhere)");
 }
+// ---- the volume round the camera drawn as its box (patches::kVolumeQuad)
+// With the camera inside a volume's bounds and the box reaching the near plane, the game draws the volume as a screen
+// quad instead of its box. That draw leaves the pixels right of x = 2500 without the volume's ambient at 2560 and at
+// 3440 wide alike (Forge Lands Z1_OS_08_01: a straight-edged black strip / region at the right, #8; the edge stays at
+// 2500 while the camera turns). eax = 0 at the `test eax, eax` takes the game's own box path: the box with its stencil
+// marking, which the camera-inside rule above then draws with the stencil test passing everywhere.
+std::atomic<bool> g_boxOn{true};
+std::atomic<unsigned> g_boxForced{0};
+SafetyHookMid g_quadHook;
+
+// The game's own test after the `je` (0x140766FC3..): the quad only when the camera position ([renderer+0x18] +0x130)
+// is inside the volume's bounds (light +0x1F0 min, +0x200 max); outside them it leaves the volume out. Only that quad
+// case goes down the box path; rbx = renderer, rdi = the volume light.
+bool CameraInBounds(uintptr_t renderer, uintptr_t light) {
+    __try {
+        auto view = *reinterpret_cast<const uintptr_t*>(renderer + 0x18);
+        if (!view) return false;
+        const float* cam = reinterpret_cast<const float*>(view + 0x130);
+        const float* lo = reinterpret_cast<const float*>(light + 0x1F0);
+        const float* hi = reinterpret_cast<const float*>(light + 0x200);
+        for (int i = 0; i < 3; ++i)
+            if (!(cam[i] >= lo[i] && cam[i] <= hi[i])) return false;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void OnVolumeQuad(SafetyHookContext& ctx) {
+    if ((ctx.rax & 0xFFFFFFFFu) == 0 || !g_boxOn.load(std::memory_order_relaxed)) return;
+    if (!CameraInBounds(ctx.rbx, ctx.rdi)) return;  // the game leaves it out: as before
+    ctx.rax = 0;
+    if (g_boxForced.fetch_add(1, std::memory_order_relaxed) == 0)
+        logger::Info("EnvVolume: an ambient volume round the camera drawn as its box (not the game's screen quad)");
+}
+
 void Install() {
+    if (uintptr_t a = memory::Resolve(patches::kVolumeQuad))
+        g_quadHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnVolumeQuad);
+    logger::Write(g_quadHook ? "EnvVolume: ambient volumes round the camera are drawn as boxes (no dark strip at the right)"
+                             : "EnvVolume: volume quad fix NOT applied (a dark strip can show at the right edge)");
     if (uintptr_t a = memory::Resolve(patches::kZoneDoorway))
         g_doorHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnDoorway);
     logger::Write(g_doorHook ? "EnvVolume: zones seen through a doorway keep their lighting to themselves"
@@ -245,6 +285,12 @@ void SetCubelessEnabled(bool on) {
     logger::Info("EnvVolume: ambient volumes without cube maps {} (F2 Testing)", on ? "left out" : "drawn (the game's)");
 }
 unsigned CubelessSkipped() { return g_cubelessSkipped.load(); }
+bool BoxEnabled() { return g_boxOn.load(); }
+void SetBoxEnabled(bool on) {
+    g_boxOn = on;
+    logger::Info("EnvVolume: ambient volume round the camera drawn as {} (F2 Testing)", on ? "its box" : "the game's screen quad");
+}
+unsigned BoxForced() { return g_boxForced.load(); }
 
 void SetLogVolumes(int lines) { g_logLeft = lines; }
 

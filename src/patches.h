@@ -794,6 +794,14 @@ inline constexpr PatchSpec kFrameListItem{
     0x9BD96B, 0};
 inline constexpr PatchSpec kZoneDoorway{
     "envvolume.zoneDoorway", "41 80 78 6C 00 75 2A 4D 85 C0 74 25 8B 43 10 4C 8B 8C 24 98 00 00 00", 7, 0x9BC0CF, 0};
+// Ambient volume draw loop (0x140766CE8, light type 13): `test eax, eax; je` after the near-plane test of the volume's
+// box (eax != 0: the box reaches the camera's near plane). Taken with the camera inside the box bounds, the volume is
+// drawn as a screen quad (identity transform, [renderer+0x10] vtable +0x270) instead of its box; that path leaves
+// everything right of x = 2500 pixels without the volume's ambient at any resolution (Forge Lands Z1_OS_08_01, #8).
+inline constexpr PatchSpec kVolumeQuad{
+    "envvolume.volumeQuad",
+    "33 C0 F3 0F 10 45 50 0F 2F 0D ?? ?? ?? ?? 72 0B 8D 48 02 0F 2F C1 0F 47 C1 EB 0C 41 0F 57 CD 0F 2F C1 0F 97 C0 FF C0 85 C0 74 5A 41 B4 01",
+    39, 0x766FBC, 0};
 // Sun cascade fit (0x140821400): `movss [rdi+0xDC], xmm0`, the store of the cascade's near plane (xmm0 = the nearest
 // slice corner's depth - 18, clamped at 0; rdi = cascade light), right before 0x140821244 builds the projection.
 inline constexpr PatchSpec kSunCascadeNear{
@@ -2312,7 +2320,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxMovieDtor, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup, kSetSkillHotkey, kGetSkillByHotkey,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kZoneDoorway, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kZoneDoorway, kVolumeQuad, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,

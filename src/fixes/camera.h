@@ -110,6 +110,10 @@ void SetRailNoOffset(bool on);
 // rejoin's new camera state keeps the old distance and view (splitcamlogic.h). Any thread.
 bool SplitKeep();
 void SetSplitKeep(bool on);
+// F2 Dev > Testing switch "Construct: the game's aim camera" (#7; session only, on by default; dev sw=constructaim):
+// riding a construct, the arm's aim state is left to the game. Off: DS2Fix's on-foot aim camera, as before. Any thread.
+bool ConstructGameAim();
+void SetConstructGameAim(bool on);
 // Test only (dev toolkit camoff): the height / side offset applied to the view now, and whether the active camera state
 // is a rail camera (TrackCameraState). Read from another thread: a snapshot, good enough for a log line.
 void TestOffsetNow(float& height, float& side, bool& rail);

@@ -23,7 +23,9 @@ bool StartupInfo(int& gameW, int& gameH, int& wantW, int& wantH, bool& applied);
 // DS2Fix's hook), so it applies live after the slider settle time. The size is not saved to the options file (the
 // file keeps the size the options object had before the probe's first change). Game thread only; false if the
 // hook is missing or called off the game thread.
-bool ProbeSetResolution(int w, int h);
+// later (test only): the request is applied that many seconds after the usual settle time (a level load started
+// meanwhile must hold it until the load ends).
+bool ProbeSetResolution(int w, int h, double later = 0);
 // Probe: the sizes the game's own pictures have now (Death in the inventory, the two portal views: every texture, view and
 // drawing area), in `text`; true when all are the size for this screen height (smallfix::PictureSize).
 bool PicturesFit(int screenH, std::string& text);

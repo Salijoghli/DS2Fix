@@ -1055,10 +1055,12 @@ void Execute(void* movie, const std::string& raw) {
                     std::format(" ({} destroyed ones dropped from the list so far)", hud::MoviesForgotten()));
     }
     if (cmd == "res") {  // res=<w>x<h>: the Video Resolution, live, as the options screen's slider (not saved)
+        // res=<w>x<h>,later=<s> (test only): applied s seconds after the usual settle time
         int w = 0, h = 0;
-        if (std::sscanf(arg.c_str(), "%dx%d", &w, &h) != 2 || w < 640 || h < 480 || w > 8192 || h > 4320)
+        double later = 0;
+        if (std::sscanf(arg.c_str(), "%dx%d,later=%lf", &w, &h, &later) < 2 || w < 640 || h < 480 || w > 8192 || h > 4320)
             return Fail("res " + arg + ": needs <width>x<height>");
-        return resolution::ProbeSetResolution(w, h) ? Note("res " + arg + " asked for (not saved)")
+        return resolution::ProbeSetResolution(w, h, later) ? Note("res " + arg + " asked for (not saved)")
                                                     : Fail("res " + arg + ": no live resolution hook");
     }
     if (cmd == "report") {  // report=prompt: Mod Settings' Export problem report (the note prompt, then the export)
@@ -1121,6 +1123,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "liftjump") camera::SetLiftJumpGame(on);
         else if (name == "railoffset") camera::SetRailNoOffset(on);
         else if (name == "splitcam") camera::SetSplitKeep(on);
+        else if (name == "constructaim") camera::SetConstructGameAim(on);
         else if (name == "tpslash") tpslash::SetEnabled(on);
         else if (name == "endguard") cutsceneskip::SetEndGuard(on);
         else if (name == "gamekeys") cutsceneskip::SetGameKeys(on);
@@ -1132,11 +1135,12 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "jumphold") camera::SetJumpHold(on);
         else if (name == "doorway") envvolume::SetDoorEnabled(on);
         else if (name == "cubeless") envvolume::SetCubelessEnabled(on);
+        else if (name == "volbox") envvolume::SetBoxEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
         else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
                          "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
-                         "jumphold, doorway, cubeless, portalclip or occluders");
+                         "jumphold, doorway, cubeless, volbox, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down

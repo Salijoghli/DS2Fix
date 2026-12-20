@@ -375,6 +375,7 @@ void NoteAim(uintptr_t state) {  // after the blend step: what the state uses no
 // Riding Despair (see "Aim on the horse"): the normal view with the game's over-the-shoulder offset, or (horse probe
 // only, to compare) the game's own aim camera.
 std::atomic<bool> g_horseGameAim{false};
+std::atomic<bool> g_constructGameAim{true};  // F2 Testing "Construct: the game's aim camera" (#7)
 std::atomic<bool> g_horseAimLogged{false};
 // The riding camera as last rendered before an aim (MatrixDetour, while riding and not aiming): position, own FOV.
 std::atomic<float> g_rideCam[3] = {NAN, NAN, NAN};
@@ -471,14 +472,14 @@ void __fastcall AimBlendDetour(uintptr_t state, float dt) {
     // Riding a construct (its arm's chain, issue #7): the game's own aim camera, far to the side and wide, so the aim point
     // clears the construct's body (behind it, as on foot, the body covered it). The player is the construct then.
     static uintptr_t s_state = 0;
-    static bool s_construct = false;
+    static bool s_construct = false;  // the F2 Testing switch (g_constructGameAim) is read every frame below
     if (state != s_state) {
         s_state = state;
         void* p = fixes::cheats::dev::Player();  // the game's getPlayer (game thread)
         s_construct = p && scriptvm::Ready() && scriptvm::ClassName(p).find("construct") != std::string::npos;
         if (s_construct) logger::Info("Camera: riding a construct: its aim camera is the game's own");
     }
-    if (s_construct) {
+    if (s_construct && g_constructGameAim.load(std::memory_order_relaxed)) {
         g_lastAimState = 0;
         g_aimHook.call<void>(state, dt);
         NoteAim(state);
@@ -2009,6 +2010,12 @@ void SetLiftJumpGame(bool on) {
 }
 bool RailNoOffset() { return g_railNoOffset.load(std::memory_order_relaxed); }
 bool SplitKeep() { return g_splitKeepOn.load(std::memory_order_relaxed); }
+bool ConstructGameAim() { return g_constructGameAim.load(std::memory_order_relaxed); }
+void SetConstructGameAim(bool on) {
+    if (g_constructGameAim.exchange(on) != on)
+        logger::Info("Camera: riding a construct, the arm aims with {} (F2 Dev > Testing)",
+                     on ? "the game's own aim camera" : "DS2Fix's on-foot aim camera (as before the #7 fix)");
+}
 void SetSplitKeep(bool on) {
     if (g_splitKeepOn.exchange(on) != on)
         logger::Info("Camera: a Soul Splitter split / rejoin {} (F2 Dev > Testing)",
