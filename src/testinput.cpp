@@ -551,6 +551,14 @@ void InstallPad(const std::wstring& gameDir) {
 }
 
 bool Active() { return g_active.load(std::memory_order_relaxed); }
+
+bool RequestShot(uint32_t id) {
+    if (!Active()) return false;
+    std::lock_guard lock(g_shotMx);
+    if (g_shotIds.size() >= 16) return false;
+    g_shotIds.push_back(id);
+    return true;
+}
 bool Foreground() { return ForegroundNow(); }
 
 bool Send(const INPUT& in) {

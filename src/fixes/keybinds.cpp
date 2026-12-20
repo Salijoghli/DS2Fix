@@ -1297,6 +1297,8 @@ unsigned BoundContexts(int command) {
     return mask;
 }
 
+void** InputOwnerGlobal() { return g_inputOwner; }
+
 void Install() {
     uintptr_t at = memory::Resolve(patches::kKeyRemapFindConflict);
     uintptr_t set = memory::Resolve(patches::kKeyRemapSetBinding);

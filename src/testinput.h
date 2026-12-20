@@ -24,6 +24,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <string>
 
 namespace testinput {
@@ -35,6 +36,9 @@ void InstallEarly(const std::wstring& gameDir);
 void InstallPad(const std::wstring& gameDir);
 // A test session (see the top).
 bool Active();
+// Test session only: a screenshot at the next frame, saved as %LOCALAPPDATA%\DS2Fix test shots\<id>.bmp (as the
+// window message asks it; the local test tools' tracks). False outside a test session or with 16 already waiting. Any thread.
+bool RequestShot(uint32_t id);
 // The game's own window is the active (foreground) window for real.
 bool Foreground();
 // Test session only: one SendInput event into the game (see the top). Any thread. False if it was not sent (no game

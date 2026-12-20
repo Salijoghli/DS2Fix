@@ -41,7 +41,7 @@ if defined QUICK (
 
 echo.
 echo === Input check ===
-powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\inputcheck.ps1" || exit /b 1
+if exist "%ROOT%tools\inputcheck.ps1" powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\inputcheck.ps1" || exit /b 1
 
 echo.
 echo === Unit tests ===

@@ -208,7 +208,20 @@ float g_heldTime = 0;
 bool g_timeHeld = false;
 std::atomic<uint32_t> g_timeHeldFrames{0};
 
+// Time scale for local test tools (test sessions only): the game clock runs at `scale` times the wall clock from the moment it is
+// set; the offset it built up stays when it goes back to 1 (no jump back).
+std::atomic<double> g_testScale{1.0};
+double g_lastRealTime = -1, g_timeOffset = 0;
+bool g_scaleUsed = false;
+
 void OnGameTime(safetyhook::Context& ctx) {
+    {
+        const double real = ctx.xmm0.f32[0], scale = g_testScale.load(std::memory_order_relaxed);
+        if (scale != 1.0) g_scaleUsed = true;
+        if (g_scaleUsed && g_lastRealTime >= 0 && real >= g_lastRealTime) g_timeOffset += (scale - 1.0) * (real - g_lastRealTime);
+        g_lastRealTime = real;
+        if (g_scaleUsed) ctx.xmm0.f32[0] = static_cast<float>(real + g_timeOffset);
+    }
     if (!g_freezeHeld.load(std::memory_order_relaxed)) {
         g_timeHeld = false;
         return;
@@ -273,6 +286,9 @@ void LoadSettings() {
 
 bool Paused() { return g_paused; }
 void SetFreeze(bool on) { g_freezeWant = on; }
+void SetTestTimeScale(double s) { g_testScale = s > 0 && s <= 10 ? s : 1.0; }
+double TestTimeScale() { return g_testScale.load(); }
+bool TimeHooked() { return static_cast<bool>(g_timeHook); }
 bool Frozen() { return g_freezeHeld; }
 uint32_t TimeHeldFrames() { return g_timeHeldFrames.load(std::memory_order_relaxed); }
 double GameplayCap() { return g_maxFps; }

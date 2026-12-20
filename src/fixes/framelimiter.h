@@ -18,6 +18,11 @@ bool Paused();  // game paused (pause menu, radial menu, ...) as of the last fra
 // too (it runs on in the game's own pause); TimeHeldFrames counts the frames it was held (checks).
 void SetFreeze(bool on);
 bool Frozen();
+// Local test tools (test sessions): the game clock (Game +0x38, what Game::Tick hands the world) at `scale` x the wall clock
+// (0 < scale <= 10; 1 = normal). TimeHooked: the clock hook is in.
+void SetTestTimeScale(double scale);
+double TestTimeScale();
+bool TimeHooked();
 uint32_t TimeHeldFrames();
 bool Loading(); // loading screen (level load / fast travel) as of the last frame
 // loadtimes, from its tick listener: a load is under way (any loading screen). Such frames are paced at the
@@ -31,7 +36,7 @@ bool LoadActive();  // that flag (any thread)
 // Frames started since the hook was installed (counted at the start of Game::Tick, before the tick listeners run).
 // For "did X happen this frame / last frame" checks; any thread.
 uint64_t Frame();
-// Called on the game thread at the start of every frame (up to 64 listeners). Each call is timed; the slowest of a
+// Called on the game thread at the start of every frame (up to 256 listeners). Each call is timed; the slowest of a
 // frame is named by its registration site in the long frame line (diag/perf).
 void AddTickListener(void (*fn)(), std::source_location site = std::source_location::current());
 // Work for the frame limiter's wait (one callback; loadtimes). Called on the game thread instead of each 1 ms sleep

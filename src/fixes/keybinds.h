@@ -32,4 +32,6 @@ void TestRequestSave();
 unsigned Saves();
 // Bit n set: the command has its own entry for input context n.
 unsigned BoundContexts(int command);
+// The global holding the input owner (its +0x58 command map, +0x60 pad map); nullptr before Install found it.
+void** InputOwnerGlobal();
 }

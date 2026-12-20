@@ -21,6 +21,7 @@
 #include "fixes/envvolume.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "localhooks.h"
 #include "log.h"
 #include "menu/menu.h"
 #include "menu/photomode.h"
@@ -198,6 +199,7 @@ void Report(const darkenlogic::Event& e, const Meta& after, const Meta* before) 
         darkenlogic::TurnedPitch(a, b) / frames, tiles, a.cam[0], a.cam[1], a.cam[2], a.yaw, a.pitch, death, boxes,
         fixes::envvolume::Enabled() ? "on" : "off", after.engaged, after.fps);
     logger::Info("{}", line);
+    framecap::OnDarkening(e.dir, g_frame - e.before.frame, line);  // test sessions: auto frame capture, if armed
     std::lock_guard lock(g_mutex);
     g_events.push_back(line.substr(11));  // without "Darkening: "
     while (g_events.size() > kKeepEvents) g_events.pop_front();

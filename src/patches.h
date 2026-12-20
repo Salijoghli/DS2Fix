@@ -1409,6 +1409,85 @@ inline constexpr PatchSpec kScriptCallArgs{
     "48 8B C4 44 89 48 20 4C 89 40 18 48 89 50 10 48 89 48 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 68 B9 48 81 EC "
     "E8 00 00 00 48 C7 45 DF FE FF FF FF 41 8B D9 4D 8B E0 4C 8B FA 48 8B 75 77",
     0, 0xA1486C, 0};
+// Test channel (src/testchannel.cpp, test sessions only): the object lists findObjectByName searches, walked to list
+// the actors near Death. Not hooked or called; resolved only to check the offsets still match. World (kFindObjectByName):
+// levels +0x30 (array of entries, count +0x38; level = entry +0x20), its own object container +0x60. Level (0x1408C90A8,
+// findObjectByName per level): sub-levels +0x28 (array, count +0x30; sub-level = entry +0x60, its container +0x20,
+// read by 0x1408C97A0), objects +0x58 (array of WorldObject*, count +0x60). Container find (0x14096D590): a list at
+// +0xD0 of nodes {next +0, object +8}; an object's Name is its vtbl+0x58 call.
+inline constexpr PatchSpec kLevelFindObject{
+    "testchannel.levelFindObject",
+    "40 53 55 56 57 41 56 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 4C 8B F2 48 8B F9 33 DB 8B 71 30 85 F6 7E 54 44 8B C3 "
+    "48 8D 54 24 60 48 8B CF E8 ?? ?? ?? ?? 48 8B 28 48 8B 4C 24 60 48 85 C9 74 17 F0 FF 49 08 75 11 C7 41 08 AD DE AD "
+    "DE 48 8B 01 BA 01 00 00 00 FF 10 48 85 ED 74 15 49 8B D6 48 8B 4D 20 E8 ?? ?? ?? ?? 48 85 C0 0F 85 ?? ?? ?? ?? FF "
+    "C3 3B DE 7C AC 83 7F 60 00 7E 06 48 8B 5F 58 EB 02 33 DB",
+    0, 0x8C90A8, 0};
+inline constexpr PatchSpec kSubLevelGet{
+    "testchannel.subLevelGet",
+    "40 53 48 83 EC 20 48 8B DA 45 85 C0 79 06 48 83 22 00 EB 16 44 3B 41 30 7D F4 48 8B 49 28 49 63 C0 48",
+    0, 0x8C97A0, 0};
+inline constexpr PatchSpec kContainerFind{
+    "testchannel.containerFind",
+    "48 89 5C 24 08 57 48 83 EC 20 48 8B 99 D0 00 00 00 48 8B FA EB 18 48 8B 4B 08 48 8B 01 FF 50 58 48 8B C8 48 8B 07 "
+    "48 39 01 74 15 48 8B 1B 48 85 DB 75",
+    0, 0x96D590, 0};
+// Live access for in-game tests. Not hooked; called / read through these anchors.
+// The script VM: values are ref-counted objects (+8 count; vtable +8 type: 2 int, 3 float, 4 bool, 5 string, 7 object,
+// 15 name; +0x70 toString(this, std::string* out), +0x88 the object of an object value). A script object's class:
+// vtable +8 getClass; the class: vtable +0x10 name, +0x18 super class (the root class ends the chain), +0x20 isA(class),
+// +0x40 findMember(class, const Name*, Class** owner), members +0x28 (array, count +0x30; member: Name +0x10, vtable +8
+// type, +0x28 read-only, +0x58 set(member, object, Value** consumed), +0x60 get(member, Value** out, object)).
+// (ExternalInterface "A" and the call with GFx arguments: kScriptExternalA / kScriptCallArgs above.)
+// The script VM's member read (0x1401111B8, the property opcode): checked only (the class / member vtable slots above:
+// `call [rax+0x88]` object of the value, `call [rax+0x40]` findMember).
+inline constexpr PatchSpec kScriptGetProperty{
+    "gamelive.getProperty",
+    "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1 48 81 EC E8 00 00 00 48 C7 45 07 FE FF FF FF 4C 8B F1 45 33 "
+    "E4 41 8A F4 48 8D 55 6F 48 8B 49 38 E8 ?? ?? ?? ?? 90 45 8D 6C 24 01",
+    0, 0x1111B8, 0};
+// Members of a class chain copied (0x1400FEE44): the root class (`mov r15, [rip+X]` at +0x34) ends the super chain;
+// members +0x28 / count +0x30.
+inline constexpr PatchSpec kScriptMembersWalk{
+    "gamelive.membersWalk",
+    "4D 85 C9 0F 84 ?? ?? ?? ?? 48 8B C4 4C 89 40 18 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 40 48 C7 40 B8 FE FF FF "
+    "FF 48 89 58 08 4D 8B E1 48 8B FA 4C 8B E9 4C 8B 3D ?? ?? ?? ?? 4C 8B B4 24 A0 00 00 00",
+    0, 0xFEE44, 0};
+// Objects of a container by class (0x14096D6A4, World.findObjectsByClassName): the list at +0xD0 {next, object}; an
+// object that is itself a container (its class isA the class at `mov rdx, [rip+X]` +0x92) is walked too.
+inline constexpr PatchSpec kContainerByClass{
+    "gamelive.containerByClass",
+    "48 8B C4 44 88 48 20 48 89 50 10 55 56 57 48 83 EC 40 48 C7 40 D0 FE FF FF FF 48 89 58 18 41 8A C1 49 8B E8 48 8B "
+    "FA 83 64 24 20 00 48 83 22 00 83 62 08 00",
+    0, 0x96D6A4, 0};
+// A level's objects by class (0x1408C9334): sub-levels (+0x30 count), its own container +0xB0, objects +0x68 (count
+// +0x70). Checked only.
+inline constexpr PatchSpec kLevelByClass{
+    "gamelive.levelByClass",
+    "48 8B C4 48 89 50 10 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 48 C7 45 D8 FE FF FF FF 48 89 58 18 45 "
+    "8A E9 4D 8B E0 48 8B FA 48 8B D9 83 65 D0 00 48 83 22 00 83 62 08 00",
+    0, 0x8C9334, 0};
+// A WorldObject's component by class (0x14095FB78, getComponent): components +0x40 (count +0x48). Checked only.
+inline constexpr PatchSpec kComponentByClass{
+    "gamelive.componentByClass",
+    "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 30 83 64 24 20 00 83 79 48 00 49 8B E8 48 8B FA 7E 06 48 "
+    "8B 59 40",
+    0, 0x95FB78, 0};
+// Light block test: the three pushes of a light into the frame's light
+// list (zone manager +0xA0), each `call 0x1400FAD9C` with rdx -> the light pointer. A: a zone's light list (0x1409BD7AC),
+// B: a zone's second list (0x1409BD878), C: the light-mask collection of the zone update (0x1409BB778). Mid hooks on the
+// calls; skip = the instruction after the call.
+inline constexpr PatchSpec kLightPushA{
+    "gamelive.lightPushA",
+    "48 8B 0B 48 83 C3 08 48 89 4C 24 38 39 71 14 74 11 48 8D 8D A0 00 00 00 48 8D 54 24 38 E8 ?? ?? ?? ?? 48 3B DF 75 D9 48 8B 5C 24 30",
+    0x1D, 0x9BD7F7, 5};
+inline constexpr PatchSpec kLightPushB{
+    "gamelive.lightPushB",
+    "48 8B 0B 48 83 C3 08 48 89 4C 24 38 39 71 14 74 17 48 8B 01 FF 50 10 48 8D 8D A0 00 00 00 48 8D 54 24 38 E8 ?? ?? ?? ??",
+    0x23, 0x9BD8C9, 5};
+inline constexpr PatchSpec kLightPushC{
+    "gamelive.lightPushC",
+    "48 8B 0B 8B 47 10 48 83 C3 08 48 89 4D C0 39 41 14 74 1A 83 61 70 FB 48 8B 01 FF 50 10 48 8D 55 C0 48 8D 8F A0 00 00 00 E8 ?? ?? ?? ?? 49 3B DE 75 CE",
+    0x28, 0x9BBDB8, 5};
 // WorldObject::executeEvent(object, const Name* event) -> bool (script obj.executeEvent): runs the object's own script
 // handler and every listener attached to the object (VisScript AttachEventModules), as the objects' scripts do.
 // Its first call (+0x1D, E8) is the script-function call by name (0x140105480: obj, const Name* function -> true when
@@ -2328,8 +2407,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
-                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameCtor, kNameAssign,
-                                 kFindObjectByName, kScriptExternalA, kScriptCallArgs, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef,
+                                 kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameCtor, kNameAssign, kFindObjectByName, kScriptExternalA, kScriptCallArgs, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef, kLevelFindObject, kSubLevelGet, kContainerFind, kScriptGetProperty, kScriptMembersWalk, kContainerByClass, kLevelByClass, kComponentByClass, kLightPushA, kLightPushB, kLightPushC,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,

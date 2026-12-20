@@ -6,7 +6,7 @@
 //   frames before, held for kHoldSamples samples;
 // - the same step while the camera turns (up to kMaxTurnTurning degrees a frame): only when most tiles changed the
 //   same way at the shift of the old picture that matches the new one best (a turn slides the picture sideways, a lighting switch
-//   changes it everywhere at once; Vulgrim, game MCP launch 40, went dark during a pad sweep and only the way back
+//   changes it everywhere at once; Vulgrim, a test launch, went dark during a pad sweep and only the way back
 //   out was logged);
 // - a dark state: the picture stays under kStuckRatio of the area's running level for kStuckSamples samples while the
 //   camera stays within kStuckRadius of where it went dark (a drop the step checks missed, e.g. in a fast turn);

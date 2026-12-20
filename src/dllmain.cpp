@@ -8,6 +8,7 @@
 #include "diag/recent.h"
 #include "diag/traversal.h"
 #include "input.h"
+#include "localhooks.h"
 #include "testinput.h"
 #include "menu/menu.h"
 #include "menu/native.h"
@@ -203,6 +204,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
     fixes::possessedframe::Install();  // after itemhelp and shop: the movies whose item tiles it tints
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
+    testchannel::Install(g_dir);  // test sessions only, local tools; after devtools
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
     fixes::title::NoteHooksDone();  // Start in your last save picks the save once this is over
     return 0;
@@ -248,6 +250,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         d3d9hook::InstallEarly();          // Direct3DCreate9 -> CreateDevice/Reset/Present
         fixes::envvolume::InstallEarly();  // draw filter: ambient volume around the camera (before the device)
         if (testinput::Active()) fixes::drawdiff::Install();  // diagnostic draw observer (dev drawdiff), test sessions only
+        if (testinput::Active()) d3d9hook::EnableAtlasCounting();  // local test tools (test sessions): track field "atlas"
         // The shadow maps are created right after the device, possibly before InitHooks gets to it.
         d3d9hook::SetBeforeCreateDevice(&fixes::shadows::Install);
         input::InstallEarly();             // XInput; DirectInput is wrapped by the dinput8 proxy

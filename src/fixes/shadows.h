@@ -96,6 +96,20 @@ struct ZoneStats {
     unsigned lastMask;  // zone types round the camera at the last update (bit per type)
 };
 ZoneStats GetZoneStats();
+// The zones round the camera of the last zone update, each with its type (vtable +8), environment (vtable +0x40), the
+// environment's type byte (+0x102) and light mask (+0x108), and the view it was given to (r14: its +0x14 = the
+// combined type). Recorded only after SetZoneListRecording(true) (local test tools, test sessions); off for players.
+struct ZoneEntry {
+    uintptr_t zone = 0, env = 0;
+    int type = -1, envType = -1;
+    uint32_t lightMask = 0;
+};
+void SetZoneListRecording(bool on);
+// Copies up to cap entries of the last finished update; returns how many there were (-1: nothing recorded yet).
+int LastZoneList(ZoneEntry* out, int cap, uint32_t& update, uintptr_t& view, int& combined);
+// The zone manager of the last recorded update (0 before one): its zones +0x30 (count +0x38), the frame's light list
+// +0xA0 (count +0xA8), the combined type +0x18. Local test tools only.
+uintptr_t LastZoneManager();
 struct NearStats {
     uint32_t pulls;   // cascade fits whose near plane was moved
     float pullMax;    // the largest move (world units)

@@ -12,8 +12,10 @@
 #include "anisologic.h"
 #include "renderscalelogic.h"
 #include "diag/perf.h"
+#include "localhooks.h"
 #include "iat.h"
 #include "log.h"
+#include "testinput.h"
 
 namespace d3d9hook {
 namespace {
@@ -472,6 +474,7 @@ RECT ScaleFor(const RECT& r, const ScaledTag& t, unsigned w, unsigned h) {
 }
 
 HRESULT STDMETHODCALLTYPE HookSetRenderTarget(IDirect3DDevice9* device, DWORD index, IDirect3DSurface9* surface) {
+    if (framecap::Recording()) framecap::OnSetRenderTarget(device, index, surface);
     if (g_rsApplied.load(std::memory_order_relaxed) >= 100 && !g_proxy) {
         if (index == 0) t_rt0 = {};
         return g_SetRenderTarget(device, index, surface);
@@ -531,8 +534,31 @@ HRESULT STDMETHODCALLTYPE HookSetScissorRect(IDirect3DDevice9* device, const REC
     return g_SetScissorRect(device, &s);
 }
 
+// Local test tools: draws from user memory, only for the frame capture.
+using DrawUP_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, const void*, UINT);
+using DrawIndexedUP_t = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, UINT, UINT, UINT, const void*, D3DFORMAT,
+                                                    const void*, UINT);
+DrawUP_t g_DrawUP;
+DrawIndexedUP_t g_DrawIndexedUP;
+HRESULT STDMETHODCALLTYPE HookDrawUP(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, UINT count, const void* v, UINT stride) {
+    const bool fc = framecap::Recording();
+    if (fc) framecap::OnDraw(device, 2, t, 0, 0, 0, 0, count);
+    HRESULT hr = g_DrawUP(device, t, count, v, stride);
+    if (fc) framecap::AfterDraw(device);
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE HookDrawIndexedUP(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, UINT minIdx, UINT nv, UINT count,
+                                            const void* idx, D3DFORMAT f, const void* v, UINT stride) {
+    const bool fc = framecap::Recording();
+    if (fc) framecap::OnDraw(device, 3, t, 0, minIdx, nv, 0, count);
+    HRESULT hr = g_DrawIndexedUP(device, t, minIdx, nv, count, idx, f, v, stride);
+    if (fc) framecap::AfterDraw(device);
+    return hr;
+}
+
 HRESULT STDMETHODCALLTYPE HookStretchRect(IDirect3DDevice9* device, IDirect3DSurface9* src, const RECT* sr, IDirect3DSurface9* dst,
                                           const RECT* dr, D3DTEXTUREFILTERTYPE filter) {
+    if (framecap::Recording()) framecap::OnStretchRect(device, src, sr, dst, dr, static_cast<int>(filter));
     if (t_own || (g_rsApplied.load(std::memory_order_relaxed) >= 100 && !g_proxy)) return g_StretchRect(device, src, sr, dst, dr, filter);
     if (t_view > 0 && g_proxySurf && t_back) {
         if (src == t_back) src = g_proxySurf;
@@ -566,6 +592,7 @@ HRESULT STDMETHODCALLTYPE HookStretchRect(IDirect3DDevice9* device, IDirect3DSur
 }
 
 HRESULT STDMETHODCALLTYPE HookColorFill(IDirect3DDevice9* device, IDirect3DSurface9* s, const RECT* r, D3DCOLOR c) {
+    if (framecap::Recording()) framecap::OnColorFill(device, s, r, c);
     ScaledTag t;
     if (OutsideView())
         if (Twin* tw = TwinOf(device, s)) s = tw->surf;
@@ -594,6 +621,7 @@ HRESULT STDMETHODCALLTYPE HookReset(IDirect3DDevice9* device, D3DPRESENT_PARAMET
         if (g_listeners[i].onBeforeReset) g_listeners[i].onBeforeReset();
     if (g_cb.onBeforeReset) g_cb.onBeforeReset();
     diag::perf::OnBeforeReset();
+    framecap::OnBeforeReset();
     ReleaseProxy();
     ReleaseTwins();
     g_scaledCount = 0;  // the game made its targets again after the Reset
@@ -625,12 +653,15 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDirect3DDevice9* device, const RECT* src,
         for (int i = 0, n = g_listenerCount.load(); i < n; ++i)
             if (g_listeners[i].onPresent) g_listeners[i].onPresent(device);
         if (g_cb.onPresent) g_cb.onPresent(device);
+        framecap::OnPresent(device);
         diag::perf::OnPresent(device);  // GPU timing frame boundary
     }
     RECT fit;
     if (!src && !dst && g_presentDest && g_presentDest(&fit)) dst = &fit;  // back buffer smaller than the window
     diag::perf::CpuScope scope(diag::perf::kPresent);
-    return g_Present(device, src, dst, wnd, dirty);
+    HRESULT hr = g_Present(device, src, dst, wnd, dirty);
+    framecap::AfterPresent();
+    return hr;
 }
 
 HRESULT STDMETHODCALLTYPE HookEndScene(IDirect3DDevice9* device) {
@@ -642,6 +673,7 @@ HRESULT STDMETHODCALLTYPE HookEndScene(IDirect3DDevice9* device) {
 // Shadow map spans for the GPU timing (diag/perf).
 HRESULT STDMETHODCALLTYPE HookSetDepthStencil(IDirect3DDevice9* device, IDirect3DSurface9* surface) {
     diag::perf::OnSetDepthStencil(device, surface);
+    if (framecap::Recording()) framecap::OnSetDepthStencil(device, surface);
     if (g_atlasCounting) {
         D3DSURFACE_DESC d{};
         unsigned want = g_atlasSize.load(std::memory_order_relaxed);
@@ -652,6 +684,7 @@ HRESULT STDMETHODCALLTYPE HookSetDepthStencil(IDirect3DDevice9* device, IDirect3
 }
 
 HRESULT STDMETHODCALLTYPE HookClear(IDirect3DDevice9* device, DWORD n, const D3DRECT* r, DWORD flags, D3DCOLOR c, float z, DWORD st) {
+    if (framecap::Recording()) framecap::OnClear(device, n, r, flags, c, z, st);
     if (g_atlasBound) ++g_atlasClears;
     if (r && n && n <= 64 && !t_own && t_rt0.fullW) {  // render scale: rectangles in full-size pixels
         D3DRECT s[64];
@@ -670,7 +703,10 @@ HRESULT STDMETHODCALLTYPE HookDrawPrimitive(IDirect3DDevice9* device, D3DPRIMITI
     if (g_atlasBound) ++g_atlasDraws;
     if (g_drawObserver) g_drawObserver(device, 0, start, count, false);
     bool changed = g_drawBefore && g_drawBefore(device);
+    const bool fc = framecap::Recording();
+    if (fc) framecap::OnDraw(device, 0, t, 0, 0, 0, start, count);
     HRESULT hr = g_DrawPrimitive(device, t, start, count);
+    if (fc) framecap::AfterDraw(device);
     if (changed) g_drawAfter(device);
     return hr;
 }
@@ -679,7 +715,10 @@ HRESULT STDMETHODCALLTYPE HookDrawIndexedPrimitive(IDirect3DDevice9* device, D3D
     if (g_atlasBound) ++g_atlasDraws;
     if (g_drawObserver) g_drawObserver(device, base, start, count, true);
     bool changed = g_drawBefore && g_drawBefore(device);
+    const bool fc = framecap::Recording();
+    if (fc) framecap::OnDraw(device, 1, t, base, minIdx, nv, start, count);
     HRESULT hr = g_DrawIndexedPrimitive(device, t, base, minIdx, nv, start, count);
+    if (fc) framecap::AfterDraw(device);
     if (changed) g_drawAfter(device);
     return hr;
 }
@@ -836,6 +875,11 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
                 g_DrawPrimitive = reinterpret_cast<DrawPrimitive_t>(o);
             if (auto o = SwapVtable(*out, kDeviceDrawIndexedPrimitive, reinterpret_cast<void*>(&HookDrawIndexedPrimitive)))
                 g_DrawIndexedPrimitive = reinterpret_cast<DrawIndexedPrimitive_t>(o);
+        }
+        if (testinput::Active()) {  // local test tools: the frame capture
+            if (auto o = SwapVtable(*out, 83, reinterpret_cast<void*>(&HookDrawUP))) g_DrawUP = reinterpret_cast<DrawUP_t>(o);
+            if (auto o = SwapVtable(*out, 84, reinterpret_cast<void*>(&HookDrawIndexedUP)))
+                g_DrawIndexedUP = reinterpret_cast<DrawIndexedUP_t>(o);
         }
         // SetTexture / SetSamplerState: always (anisotropic filtering is switched live; at Game they pass through).
         if (auto o = SwapVtable(*out, kDeviceSetTexture, reinterpret_cast<void*>(&HookSetTexture)))

@@ -40,6 +40,7 @@
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "bosslogic.h"
@@ -121,6 +122,8 @@ std::wstring g_dir;
 std::mutex g_m;
 std::deque<std::string> g_queue;
 std::deque<std::string> g_recent;
+std::deque<std::pair<uint64_t, std::string>> g_notes;  // the toolkit's lines with serials (test channel: NotesSince)
+uint64_t g_noteSerial = 0;
 std::string g_busy;
 std::string g_whereWorld;
 float g_wherePos[3] = {};
@@ -231,6 +234,8 @@ void Note(const std::string& line, bool failed = false) {
     std::lock_guard lk(g_m);
     g_recent.push_back(line);
     while (g_recent.size() > 12) g_recent.pop_front();
+    g_notes.push_back({++g_noteSerial, line});
+    while (g_notes.size() > 200) g_notes.pop_front();
 }
 void Fail(const std::string& line) { Note(line + " FAILED", true); }
 
@@ -1334,14 +1339,9 @@ void FinishRun(const std::string& result, bool failed) {
     else if (!result.empty()) Note(result);
     std::string after = g_run.after;
     g_run = Run{};
-    {
-        std::lock_guard lk(g_m);
-        g_busy.clear();
-    }
-    if (!after.empty() && !failed) {
-        std::lock_guard lk(g_m);
-        g_queue.push_front(after);
-    }
+    std::lock_guard lk(g_m);  // one lock: Idle() never sees the gap between the end and the follow-up queued
+    g_busy.clear();
+    if (!after.empty() && !failed) g_queue.push_front(after);
 }
 
 // F2 Dev tab clicks don't queue: a click ends the running action, drops anything queued and runs its own (g_m).
@@ -1856,6 +1856,34 @@ void Stop() { RunNow(""); }
 size_t Pending() {
     std::lock_guard lk(g_m);
     return g_queue.size();
+}
+
+bool Idle() {
+    std::lock_guard lk(g_m);
+    return g_queue.empty() && g_busy.empty() && !g_nowReq;
+}
+
+bool Unqueue(const std::string& command) {
+    std::lock_guard lk(g_m);
+    for (auto it = g_queue.rbegin(); it != g_queue.rend(); ++it)
+        if (*it == command) {
+            g_queue.erase(std::next(it).base());
+            return true;
+        }
+    return false;
+}
+
+uint64_t NoteSerial() {
+    std::lock_guard lk(g_m);
+    return g_noteSerial;
+}
+
+std::vector<std::string> NotesSince(uint64_t serial) {
+    std::lock_guard lk(g_m);
+    std::vector<std::string> out;
+    for (auto& n : g_notes)
+        if (n.first > serial) out.push_back(n.second);
+    return out;
 }
 
 wherelogic::Snapshot WhereNow() {

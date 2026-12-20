@@ -22,6 +22,7 @@ std::atomic<bool> g_on{true};
 std::atomic<unsigned> g_applied{0};
 float g_lastCentre[3] = {NAN, NAN, NAN};  // render thread: the last volume logged
 int g_logged = 0;
+std::atomic<uintptr_t> g_ps{0};  // local test tools: the ambient draw's pixel shader
 
 // The ambient volumes drawn this frame with the camera inside (render thread; taken at Present by the darkening
 // detector, diag/darken.cpp).
@@ -153,6 +154,13 @@ bool Before(IDirect3DDevice9* dev) {
     DWORD stencil = 0, func = 0, write = 0, blend = 0;
     if (!States(dev, stencil, func, write, blend)) return false;  // a pure device: states not readable
     if (!envvolumelogic::IsVolumeAmbientDraw(stencil != 0, func, write, blend != 0, true)) return false;
+    {
+        IDirect3DPixelShader9* ps = nullptr;
+        if (SUCCEEDED(dev->GetPixelShader(&ps)) && ps) {
+            g_ps = reinterpret_cast<uintptr_t>(ps);
+            ps->Release();
+        }
+    }
     const float* cam = d3d9hook::PsConstant(envvolumelogic::kRegCamera);
     const float* centre = d3d9hook::PsConstant(envvolumelogic::kRegCentre);
     const float* size = d3d9hook::PsConstant(envvolumelogic::kRegSize);
@@ -273,6 +281,7 @@ void SetDoorEnabled(bool on) {
                  on ? "left out of the view's lighting" : "combined into it (the game's)");
 }
 unsigned DoorSkipped() { return g_doorSkipped.load(); }
+unsigned long long LastShader() { return g_ps.load(); }
 bool Enabled() { return g_on.load(); }
 void SetEnabled(bool on) {
     g_on = on;

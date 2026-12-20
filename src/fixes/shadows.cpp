@@ -222,10 +222,24 @@ int g_zonesNowN = 0, g_zonesPrevN = 0;
 uint32_t g_zoneLogUpdate = 0;
 
 void LogItemChanges();
+// Zone list (local test tools, test sessions): built during the update (render thread), published at the hand-over to the view.
+constexpr int kZoneListCap = 16;
+std::atomic<bool> g_zoneListOn{false};
+ZoneEntry g_zoneBuild[kZoneListCap];
+int g_zoneBuildN = 0;
+std::mutex g_zoneListMx;
+ZoneEntry g_zoneList[kZoneListCap];
+int g_zoneListN = -1;
+uint32_t g_zoneListUpdate = 0;
+uintptr_t g_zoneListView = 0;
+uintptr_t g_zoneListMgr = 0;  // the zone manager (rdi at the hand-over)
+int g_zoneListCombined = -1;
+
 void OnZoneCombineStart(SafetyHookContext&) {
     LogItemChanges();
     g_zoneMask = 0;
     g_zonesNowN = 0;
+    g_zoneBuildN = 0;
 }
 void OnZoneCombine(SafetyHookContext& ctx) {
     const uintptr_t zone = ctx.r8;
@@ -235,6 +249,15 @@ void OnZoneCombine(SafetyHookContext& ctx) {
     const int t = getType(zone);
     if (t >= 0 && t < 8) g_zoneMask |= 1u << t;
     if (g_zonesNowN < 32) g_zonesNow[g_zonesNowN++] = {zone, t};
+    if (g_zoneListOn.load(std::memory_order_relaxed) && g_zoneBuildN < kZoneListCap) {
+        ZoneEntry& e = g_zoneBuild[g_zoneBuildN++];
+        e.zone = zone;
+        e.type = t;
+        auto getEnv = *reinterpret_cast<uintptr_t (**)(uintptr_t)>(*reinterpret_cast<const uintptr_t*>(zone) + 0x40);
+        e.env = getEnv(zone);
+        e.envType = e.env ? *reinterpret_cast<const uint8_t*>(e.env + 0x102) : -1;
+        e.lightMask = e.env ? *reinterpret_cast<const uint32_t*>(e.env + 0x108) : 0;
+    }
     // Self-test diagnosis: the zones seen and their environment (vtable +0x40), first few of each kind.
     static std::atomic<int> logged{0};
     static uintptr_t seenZones[64] = {};
@@ -659,6 +682,15 @@ void OnZoneToView(SafetyHookContext& ctx) {
     g_zoneFrames.fetch_add(1, std::memory_order_relaxed);
     g_zoneLastCombined.store(combined, std::memory_order_relaxed);
     g_zoneLastMask.store(g_zoneMask, std::memory_order_relaxed);
+    if (g_zoneListOn.load(std::memory_order_relaxed)) {
+        std::lock_guard lk(g_zoneListMx);
+        std::copy(g_zoneBuild, g_zoneBuild + g_zoneBuildN, g_zoneList);
+        g_zoneListN = g_zoneBuildN;
+        g_zoneListUpdate = g_zoneFrames.load(std::memory_order_relaxed);
+        g_zoneListView = ctx.r14;
+        g_zoneListMgr = ctx.rdi;
+        g_zoneListCombined = combined;
+    }
 }
 
 // ---- near plane
@@ -957,6 +989,20 @@ std::string SetupEntriesSince(uint32_t afterSeq) {
 uintptr_t LastSetupView() {
     const uint32_t last = g_setupEntries.load(std::memory_order_acquire);
     return last ? g_entries[last % 16].view.load(std::memory_order_relaxed) : 0;
+}
+void SetZoneListRecording(bool on) { g_zoneListOn = on; }
+uintptr_t LastZoneManager() {
+    std::lock_guard lk(g_zoneListMx);
+    return g_zoneListMgr;
+}
+int LastZoneList(ZoneEntry* out, int cap, uint32_t& update, uintptr_t& view, int& combined) {
+    std::lock_guard lk(g_zoneListMx);
+    int n = std::min(cap, std::max(g_zoneListN, 0));
+    std::copy(g_zoneList, g_zoneList + n, out);
+    update = g_zoneListUpdate;
+    view = g_zoneListView;
+    combined = g_zoneListCombined;
+    return g_zoneListN;
 }
 ZoneStats GetZoneStats() {
     return {g_zoneStartHook && g_zoneCombineHook && g_zoneViewHook, g_zoneFrames.load(), g_zoneLastCombined.load(), g_zoneLastMask.load()};

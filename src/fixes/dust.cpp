@@ -1,6 +1,6 @@
 // Dust frozen in the air (see dust.h; the decision in src/dustlogic.h).
 //
-// Found 2026-12-10 with the game MCP at the user's spot (Z1_OS_06 near 16238,275,12737, on Despair): after the take-off
+// Found 2026-12-10 in a test session at a reported spot (Z1_OS_06 near 16238,275,12737, on Despair): after the take-off
 // from Death (OwnerTakeOff), dust/dust's wander behavior (dust/dustwanderbehavior, Filter e.g. OS_06_Wander_A) asks
 // getValidTargets = CrowManager.getObjectsInSphere(Filter, Owner.Position, radius). With no waypoint of that filter near
 // Death the list is empty, Behavior.Target stays null, his state goes on to TravelToTarget(Intro) and he holds the

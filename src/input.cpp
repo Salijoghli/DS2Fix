@@ -420,6 +420,7 @@ void LatchRaw(RAWINPUT* in) {
 // key (a modifier held for a combo, any key while the DS2Fix menu is open) bound the action to key 0xFF
 // ("Unknown_Key"). The handler acts only on Message WM_KEYDOWN / WM_KEYUP / WM_SYSKEYDOWN / WM_SYSKEYUP, so a
 // hidden key gets Message 0 and is skipped.
+std::atomic<uint64_t> g_riMDown{0}, g_riMUp{0};
 UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header) {
     if (IsLatch(h)) {  // a release held back from the last frame: as it was (the filters saw it then)
         UINT r = LatchRawData(h, cmd, data, size, header);
@@ -434,6 +435,10 @@ UINT WINAPI HookGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, 
         auto* in = static_cast<RAWINPUT*>(data);
         if (in->header.dwType == RIM_TYPEKEYBOARD && in->data.keyboard.VKey >= 0xFF) in->data.keyboard.Message = 0;
         if (testinput::IsFake(h) || Foreground()) LatchRaw(in);
+        if (in->header.dwType == RIM_TYPEMOUSE) {  // local test tool fields ri.mdown / ri.mup (middle button)
+            if (in->data.mouse.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN) g_riMDown.fetch_add(1);
+            if (in->data.mouse.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_UP) g_riMUp.fetch_add(1);
+        }
     }
     return r;
 }
@@ -603,7 +608,22 @@ void PollPads() {
     }
 }
 
+DWORD WINAPI HookXInputGetState2(DWORD user, XINPUT_STATE* state);
+std::atomic<uint64_t> g_xiCalls{0}, g_xiLast{0};
+// What the game was given for slot 0 (local test tool fields xi.*).
 DWORD WINAPI HookXInputGetState(DWORD user, XINPUT_STATE* state) {
+    DWORD r = HookXInputGetState2(user, state);
+    if (user == 0) {
+        XINPUT_GAMEPAD g{};
+        if (r == ERROR_SUCCESS && state) g = state->Gamepad;
+        g_xiLast = g.wButtons | static_cast<uint64_t>(g.bRightTrigger) << 16 |
+                   static_cast<uint64_t>(static_cast<uint16_t>(g.sThumbLX)) << 24 |
+                   static_cast<uint64_t>(static_cast<uint16_t>(g.sThumbLY)) << 40;
+        g_xiCalls.fetch_add(1, std::memory_order_relaxed);
+    }
+    return r;
+}
+DWORD WINAPI HookXInputGetState2(DWORD user, XINPUT_STATE* state) {
     bool fake = FakePad(user, state);  // the virtual pad (test probes) also drives the game in the background
     DWORD r = fake ? ERROR_SUCCESS : Throttled(user, [&] { return g_XInputGetState(user, state); });
     if (r == ERROR_DEVICE_NOT_CONNECTED && state) std::memset(state, 0, sizeof(*state));
@@ -641,6 +661,12 @@ PressCount KeyPresses(int vk) {
 PressCount PadPresses(int index) {
     if (index < 0 || index >= 18) return {};
     return {g_padPress[index].load(std::memory_order_relaxed), g_padKept[index].load(std::memory_order_relaxed)};
+}
+uint64_t RawMiddleDowns() { return g_riMDown.load(); }
+uint64_t RawMiddleUps() { return g_riMUp.load(); }
+XiSeen LastXi() {
+    uint64_t v = g_xiLast.load();
+    return {g_xiCalls.load(), static_cast<uint16_t>(v), static_cast<uint8_t>(v >> 16), static_cast<int16_t>(v >> 24), static_cast<int16_t>(v >> 40)};
 }
 bool IsForeground() { return Foreground(); }
 

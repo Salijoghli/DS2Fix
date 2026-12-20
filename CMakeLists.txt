@@ -199,6 +199,12 @@ add_library(DS2Fix SHARED
 target_link_libraries(DS2Fix PRIVATE ds2fix_core ds2fix_settings safetyhook imgui zlibstatic dbghelp psapi dwmapi winmm version)
 target_link_libraries(DS2Fix PRIVATE ds2fix_core safetyhook imgui dbghelp psapi dwmapi winmm windowscodecs ole32 shell32)
 set_target_properties(DS2Fix PROPERTIES OUTPUT_NAME "dinput8")
+# Local test tools: only on the developer's PC (not in the public repo); built in when their files are present.
+if(EXISTS "${CMAKE_SOURCE_DIR}/src/testchannel.cpp")
+    set(DS2FIX_LOCAL_TOOLS ON)
+    target_sources(DS2Fix PRIVATE src/testchannel.cpp src/gamelive.cpp src/framecap.cpp src/hwwatch.cpp)
+    target_compile_definitions(DS2Fix PRIVATE DS2FIX_LOCAL_TOOLS)
+endif()
 # Precompiled header: the system and library headers nearly every file includes (parsed once, not ~120 times).
 # Only headers that don't change with DS2Fix's own code, so editing a project header doesn't rebuild it.
 target_precompile_headers(DS2Fix PRIVATE
@@ -245,6 +251,10 @@ endif()
 if(DS2FIX_BUILD_TOOLS)
     add_executable(patchcheck tools/patchcheck/main.cpp)
     target_link_libraries(patchcheck PRIVATE ds2fix_core Zydis)
+    if(DS2FIX_LOCAL_TOOLS)
+        add_executable(capdiff tools/capdiff/main.cpp)
+        target_include_directories(capdiff PRIVATE src)
+    endif()
 endif()
 
 if(DS2FIX_BUILD_TESTS)
@@ -374,6 +384,10 @@ if(DS2FIX_BUILD_TESTS)
         tests/stubs.cpp)
     target_link_libraries(ds2fix_tests PRIVATE ds2fix_core ds2fix_settings doctest::doctest safetyhook zlibstatic)
     target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    if(DS2FIX_LOCAL_TOOLS)
+        target_sources(ds2fix_tests PRIVATE tests/test_testchannel.cpp tests/test_framecap.cpp tests/test_gamelive.cpp)
+        target_compile_definitions(ds2fix_tests PRIVATE DS2FIX_LOCAL_TOOLS)
+    endif()
     # The tests run in a second: built without optimisation (see DS2FIX_NO_OPTIMIZE above); the code they link from
     # ds2fix_core and ds2fix_settings is the optimised build the DLL uses. doctest and common standard headers are
     # precompiled; test_main.cpp builds doctest's runner (a define before the include), so it can't use them.

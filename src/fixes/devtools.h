@@ -103,6 +103,7 @@
 // Save guard: the first command that changes the game (anything but reads and wait) switches on
 // savebackup::SetDevGuard: from then on, for the rest of the session, the game's save writes go to a temp folder and its
 // Steam Cloud writes are dropped, so an autosave after a dev jump never replaces the real save.
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -142,4 +143,9 @@ std::string WhereLine();
 std::vector<std::string> PositionNames();
 // The world map's centre (the cursor) is known (map open now or seen).
 bool MapCursor(float& x, float& y);
+// Local test tools. Any thread.
+bool Idle();                                 // nothing queued or running
+bool Unqueue(const std::string& command);    // drops the last queued copy that has not started
+uint64_t NoteSerial();                       // the newest toolkit line's serial
+std::vector<std::string> NotesSince(uint64_t serial);  // the lines after it (the newest 200 are kept)
 }  // namespace fixes::devtools

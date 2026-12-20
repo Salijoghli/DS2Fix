@@ -125,4 +125,9 @@ PressCount KeyPresses(int vk);
 PressCount PadPresses(int index);
 // Goes up with every press counted above (one atomic to check per frame before scanning the counts). Any thread.
 uint32_t PressSerial();
+// Local test tools (test sessions): XInputGetState calls of the game for slot 0 so far and the last pad state it was given.
+struct XiSeen { uint64_t calls; uint16_t buttons; uint8_t rt; int16_t lx, ly; };
+XiSeen LastXi();
+uint64_t RawMiddleDowns();  // middle mouse button down / up events the game read (GetRawInputData)
+uint64_t RawMiddleUps();
 }  // namespace input
