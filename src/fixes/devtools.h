@@ -63,7 +63,7 @@
 //   possframe=<0|1>              the F2 Testing switch "Inventory: possessed frames in red" (runs in menus too)
 //   possct=<rm>,<gm>,<bm>[,<ro>,<go>,<bo>]  the possessed tile frame's colour transform, live (empty: built-in; menus too)
 //   transfix=<0|1>               the F2 Testing switch "Menus: hold the transition call" (and its counts)
-//   sw=<name>=<0|1>              test only: the F2 Testing switches "Middle-click split: stop first" (splitstill),
+//   sw=<name>=<0|1>              test only: the middle-click split's stop first (splitstill, on by default), the F2 Testing switches
 //                                "Captions: log sound event names" (captionlog), "Climb: / Move: stuck check per time"
 //                                (climbfix, movefix), "Rail cameras: no height/side offset" (railoffset), "Soul Splitter: keep
 //                                the camera" (splitcam), "Teleport
@@ -73,7 +73,7 @@
 //                                Splitter), splitgrip ("Split: Deathgrip target wins"), aimscale (aim target name at lock-on size), sacwarn (question before a
 //                                legendary is sacrificed), jumphold ("Jump camera: hold through jumps"), doorway ("Shadows:
 //                                zones seen through a doorway"), cubeless ("Shadows: ambient volumes without cube
-//                                maps"), volbox ("Shadows: volume round the camera as its box"), portalclip (0: the
+//                                maps"), volbox (the volume round the camera as its box, on by default), portalclip (0: the
 //                                zone behind a doorway in view is
 //                                combined with the whole frustum, not the one narrowed to the doorway; diagnosis only)
 //   envlog=<n>                   test only: log, whenever they change between frames, the ambient volumes drawn (centre,

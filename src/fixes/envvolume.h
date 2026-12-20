@@ -18,7 +18,7 @@ void SetCubelessEnabled(bool on);
 unsigned CubelessSkipped();  // draws left out so far (checks)
 // The game draws an ambient volume round the camera (its box reaching the near plane) as a screen quad that leaves
 // everything right of x = 2500 pixels dark (Forge Lands, #8); DS2Fix makes it take the box path instead (Install()).
-// F2 Testing switch until confirmed (on by default; not saved).
+// Always on (confirmed in play 2026-12-20); dev sw=volbox=0 for comparisons.
 bool BoxEnabled();
 void SetBoxEnabled(bool on);
 unsigned BoxForced();  // volumes sent down the box path so far (checks)

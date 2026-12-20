@@ -18,6 +18,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Soul Splitter: Deathgrip while split**: with Deathgrip as the gear under Soul Splitter, a Deathgrip target in reach
   while split (such as Death's stone body) now takes the gear button, as the Deathgrip mark shows; facing the other
   soul the button still rejoins.
+- **No footsteps after a split while walking**: splitting with Soul Splitter (middle click) while Death was moving left the
+  other soul walking on unseen, so footsteps kept playing while you stood still. Death now stops for a moment before the
+  split.
 - **No dark strip at the right edge** (#8): at some camera angles in a few places (for example a courtyard in the Forge
   Lands) everything right of a straight line at the right of the picture went nearly black: a few pixels on a 16:9
   screen, a large part of the picture on a wide screen. A bug of the game: the ambient light of an area around the camera

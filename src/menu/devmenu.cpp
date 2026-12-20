@@ -267,10 +267,6 @@ void Testing() {
     ImGui::SameLine();
     ImGui::TextDisabled("on: an interior seen through its doorway (or the outside from inside) doesn't switch the whole view's "
                         "lighting as the camera turns; off: the game's");
-    bool volBox = fixes::envvolume::BoxEnabled();
-    if (ImGui::Checkbox("Shadows: volume round the camera as its box", &volBox)) fixes::envvolume::SetBoxEnabled(volBox);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: no dark strip / region at the right edge near some walls (#8); off: the game's screen quad");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();
@@ -288,10 +284,6 @@ void Testing() {
     if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
     ImGui::SameLine();
     ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
-    bool splitStill = fixes::gearscroll::SplitStill();
-    if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
     bool splitGrip = fixes::gearscroll::SplitGrip();
     if (ImGui::Checkbox("Split: Deathgrip target wins", &splitGrip)) fixes::gearscroll::SetSplitGrip(splitGrip);
     ImGui::SameLine();

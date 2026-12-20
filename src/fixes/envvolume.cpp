@@ -288,7 +288,7 @@ unsigned CubelessSkipped() { return g_cubelessSkipped.load(); }
 bool BoxEnabled() { return g_boxOn.load(); }
 void SetBoxEnabled(bool on) {
     g_boxOn = on;
-    logger::Info("EnvVolume: ambient volume round the camera drawn as {} (F2 Testing)", on ? "its box" : "the game's screen quad");
+    logger::Info("EnvVolume: ambient volume round the camera drawn as {} (dev switch)", on ? "its box" : "the game's screen quad");
 }
 unsigned BoxForced() { return g_boxForced.load(); }
 

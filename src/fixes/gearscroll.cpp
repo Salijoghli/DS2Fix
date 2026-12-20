@@ -60,7 +60,8 @@
 // Suspected: the body you stop controlling keeps the last walking input and walks on off screen (steady footsteps
 // while Death stands). So the keyboard move stick of the next kStillReads player reads is answered with 0, 0
 // (keymove::HoldStill) and the split runs after that (at most 0.25 s later). Keyboard only (the pad stick isn't
-// touched). F2 Dev > Testing "Middle-click split: stop first" (off = the setter at once, as before).
+// touched). Always on (confirmed in play 2026-12-20: the footsteps no longer loop); dev `sw=splitstill=0` splits at once
+// for comparisons.
 //
 // Deathgrip targets win over Soul Splitter. In the game the gear button's contextual action has priority: with a
 // Deathgrip target in reach (the target icon is shown: grab, pull and swing points, on the ground or in the air) it
@@ -238,9 +239,9 @@ std::atomic<int> g_padSteps{0};  // pending controller steps (+ = next)
 WORD g_padLast = 0;              // XInput thread
 long g_lastWheel = 0;            // game thread
 bool g_focus = false, g_focusLogged = false;  // game thread: focus camera active, logged for this focus session
-// Split from standing (F2 Dev > Testing "Middle-click split: stop first").
+// Split from standing (always on).
 constexpr int kStillReads = 3;
-std::atomic<bool> g_splitStill{false};  // off until the user checks it
+std::atomic<bool> g_splitStill{true};
 bool g_splitPending = false;  // game thread: a split waits for the zero move stick reads
 double g_splitT = 0;
 // Gear wheel with a single focus target (F2 Dev > Testing).
@@ -1367,7 +1368,7 @@ void SetSplitGrip(bool on) {
 bool SplitStill() { return g_splitStill.load(); }
 void SetSplitStill(bool on) {
     if (g_splitStill.exchange(on) != on)
-        logger::Info("GearScroll: middle-click split {} (F2 Dev > Testing)",
+        logger::Info("GearScroll: middle-click split {} (dev switch)",
                      on ? "stops the movement first" : "at once, as before");
 }
 // Only an owner that can be read: one being taken apart is no owner for the callers either (gun.cpp's input context
