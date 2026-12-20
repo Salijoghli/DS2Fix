@@ -646,7 +646,7 @@ const char* PassReason(int pass) {
     if (pass == kHookTarget) return "Deathgrip target in reach";
     if (pass == kEnemyTarget) return "an enemy in Deathgrip's reach, Deathgrip under Soul Splitter";
     if (pass == kCarrying) return "Death carries something: the gear button throws / uses it";
-    if (pass == splitterclick::kDrop) return "the move state doesn't allow gear; dropped (Redemption is only under Soul Splitter)";
+    if (pass == splitterclick::kDrop) return "the move state doesn't allow gear: the press is dropped (Redemption is only under Soul Splitter)";
     return "the move state uses the button itself: holding, carrying, grabbing, ...";
 }
 
@@ -890,7 +890,7 @@ void Step(void* owner, int dir) {
         ShowIcon(kInstantIcon);
         if (g_underCleared) g_iconUntil = GetTickCount64() + 2000;
     } else {
-        if (mine) g_virtual = nullptr;
+        if (mine) g_virtual = nullptr, g_instantLeftT = timing::Seconds();  // before the set: the HUD sees it
         g_underCleared = false;
         bool ok = CallSetter(owner, item);
         // Back from Soul Splitter to the gear that was under it: the set changes nothing the HUD notices, and the
@@ -993,6 +993,7 @@ void Tick(void* owner, long dw, int pad, int use) {
         g_pickT = 0;
         if (g_virtual) {
             g_virtual = nullptr;
+            g_instantLeftT = timing::Seconds();
             g_underCleared = false;  // the game set the picked gear
             g_splitPending = false;
             RequestRedraw();

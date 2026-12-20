@@ -1711,7 +1711,7 @@ void ApplyGearFollowers(void* hud) {
                 static int logs = 0;
                 if (logs++ < 10)
                     logger::Info("HUD: {} {} ({})", f.name, hide ? "hidden" : "shown again",
-                                 force ? (hs.hudHidden ? "HUD hidden" : "Hide gear icon")
+                                 force ? (hs.hudHidden ? "HUD hidden" : hs.hideGearIcon ? "Hide gear icon" : "Soul Splitter shown in the gear icon")
                                        : hs.splitterInIcon ? "Soul Splitter shown in the gear icon" : "nothing hides it now");
             }
             f.hidden = hide;
