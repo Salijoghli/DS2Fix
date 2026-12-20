@@ -119,6 +119,7 @@ constexpr int kSlotCreateVisual = 0xC0, kSlotZone = 0xF0, kSlotLoad = 0x4C0, kSl
               kSlotIsLoaded = 0x4D0, kSlotName = 0x4F0;
 constexpr int kInvContainers = 0x18;   // Inventory: Container** (count at +0x20)
 constexpr int kContainerItems = 0x30;  // Container: Item** (count at +0x38)
+constexpr int kPlayerShared = 0xE18;   // Player: the player data Death and his Soul Splitter bodies share
 
 using GetDesc_t = void*(__fastcall*)(void* item);
 using VisualMgr_t = void*(__fastcall*)();
@@ -292,6 +293,15 @@ void* Player() {
     }
 }
 
+// Soul Splitter: the other soul is an object of its own with its own items, and the player data pointer (+0xE18) is
+// the one Death shares with both souls (copied onto each at its spawn). Its pieces get the look too: before, only the
+// player's did, and the soul not in control showed no hands with a gloves look set. SEH: the caller's.
+bool SameDeath(void* owner, void* player) {
+    if (!owner || !player || !memory::LooksLikeObject(owner)) return false;
+    void* data = At<void*>(player, kPlayerShared);
+    return data && At<void*>(owner, kPlayerShared) == data;
+}
+
 bool IsEquippable(void* item) {
     return item && reinterpret_cast<uintptr_t>(VFunc<void*>(item, kSlotCreateVisual)) == g_createVisual;
 }
@@ -318,7 +328,7 @@ bool DecideRaw(void* item, Decision& d) {
         void* container = At<void*>(item, kItemContainer);
         void* owner = container ? At<void*>(container, kContainerOwner) : nullptr;
         void* player = Player();
-        d.mine = !player || owner == player;
+        d.mine = !player || owner == player || SameDeath(owner, player);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         d = Decision{};
@@ -627,7 +637,6 @@ SceneRemove_t g_sceneRemove = nullptr;
 // in a scene), 4 objects hanging on his bodies (the world's attachment manager: Soul Splitter's reaper figure).
 constexpr int kKinds = 5;
 static_assert(sizeof(HideState::partsOf) / sizeof(int) == deathbodies::kMax, "HideState's per-body arrays");
-constexpr int kPlayerShared = 0xE18;   // Player: the player data Death and his Soul Splitter bodies share
 constexpr int kSharedSplitter = 0x18;  // player data: the DeathSplitter (nullptr until Soul Splitter was used)
 constexpr int kSharedSplit = 0x11;     // player data: set while split
 struct OutPart {
@@ -1092,6 +1101,10 @@ void* __fastcall DollDtorDetour(void* doll) {
     return g_dollDtorHook.call<void*>(doll);
 }
 
+// Whose inventory the scan walks (game thread): "" the body in control, else a deathbodies role name (logged).
+const char* g_scanBody = "";
+bool g_scanMarkOnly = false;  // Death's stone body: keep its records, never load its pieces again
+
 void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
     uint64_t own = At<uint64_t>(desc, kDescVisual);
     uint64_t want = WantedHash(slot, own);
@@ -1127,7 +1140,7 @@ void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
     }
     uint64_t shown = r ? r->shown : own;
     if (!shown) shown = own;
-    if (shown == want) return;
+    if (shown == want || g_scanMarkOnly) return;
     if (state != 2 || !vis) return;  // not loaded: the hooks pick the look when it loads
     if (r && r->attempted == want && r->generation == gen) return;  // tried; it didn't take
     r = GetRec(item);
@@ -1142,8 +1155,9 @@ void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
     char name[96];
     ItemName(item, name, sizeof name);
     int from = al::LookByVisual(slot, shown), to = al::LookByVisual(slot, want);
-    logger::Info("Appearance: {}: '{}' {} -> {}: re-loading the piece's visual", al::kSlots[slot].label, name,
-                 shown == own ? "own look" : LookLabel(from), want == own ? "own look" : LookLabel(to));
+    logger::Info("Appearance: {}: '{}' {} -> {}: re-loading the piece's visual{}{}", al::kSlots[slot].label, name,
+                 shown == own ? "own look" : LookLabel(from), want == own ? "own look" : LookLabel(to),
+                 *g_scanBody ? " on " : "", g_scanBody);
     VFunc<VCall_t>(item, kSlotUnload)(item);
     if (At<int>(item, kItemLoadState) != 0) {
         r->pending = false;
@@ -1172,6 +1186,30 @@ bool ScanGuarded(void* player, double now, unsigned gen, uint64_t (&owned)[al::k
             Reconcile(item, desc, slot, now, gen);
         }
     });
+}
+
+int FindBodies(void* player, void* (&out)[deathbodies::kMax], int (&role)[deathbodies::kMax], bool& split);
+
+void ScanOtherBodies(void* player, double now, unsigned gen) {
+    void* bodies[deathbodies::kMax] = {};
+    int role[deathbodies::kMax] = {};
+    bool split = false;
+    int n = FindBodies(player, bodies, role, split);
+    static int logs = 0;
+    for (int i = 1; i < n; ++i) {
+        uint64_t owned[al::kSlotCount][kOwnedWords] = {};
+        void* equipped[al::kSlotCount] = {};
+        void* equippedDesc[al::kSlotCount] = {};
+        g_scanBody = deathbodies::RoleName(role[i]);
+        g_scanMarkOnly = role[i] == deathbodies::kDeath;
+        bool ok = ScanGuarded(bodies[i], now, gen, owned, equipped, equippedDesc);
+        g_scanBody = "";
+        g_scanMarkOnly = false;
+        if (!ok && logs < 3) {
+            ++logs;
+            logger::Info("Appearance: exception while reading the inventory of {}", deathbodies::RoleName(role[i]));
+        }
+    }
 }
 
 // ---- Hide head piece ([Appearance] HideHeadPiece; game thread)
@@ -1393,6 +1431,9 @@ void OnTick() {
         if (g_missLogged++ < 3) logger::Write("Appearance: exception while reading the inventory");
         return;
     }
+    // Split by Soul Splitter: the other soul's own pieces too (its items are its own objects), and Death's stone body
+    // (his records stay, so the rejoin doesn't load his pieces again). The menu's lists come from the body in control.
+    ScanOtherBodies(player, now, gen);
     for (auto& r : g_recs)
         if (r.item && !r.seen && !r.pending) r = Record{};  // gone from the inventory (or unequipped and never shown)
     for (int s = 0; s < al::kSlotCount; ++s) {

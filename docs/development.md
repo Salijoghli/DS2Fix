@@ -1339,6 +1339,13 @@ visual again (its own unload / load, which also rebuilds the weapon's trail effe
 51 sets, 194 weapon models) come from the item descriptions in `scripts.obsp` (`src/appearancelist.h`). Details in
 `src/fixes/appearance.cpp`.
 
+Soul Splitter: each soul is an object of its own with its own items (the item records DS2Fix keeps per item object were
+dropped while split and found again at the rejoin, so every rejoin loaded Death's pieces again). Before, only the
+player's items (the soul in control) got the look; with a gloves look set, the soul not in control was drawn without
+hands. Now an item whose owner shares the player's player data pointer (+0xE18, the data Death shares with both souls)
+counts as the player's, and while split the inventory scan also walks the other soul's items (re-loads logged with
+`on the other soul`) and Death's stone body (only to keep his records: his pieces are never loaded again while split).
+
 ## How photo mode hides Death
 
 G in photo mode (`appearance::SetDeathHidden`, game thread, every frame while hidden) takes the mesh parts (static /
