@@ -41,9 +41,13 @@ bool CarryWins();
 void SetCarryWins(bool on);
 // Deathgrip enemy targets win (always on; off only for comparisons, dev sw=enemywins=0): with Deathgrip the gear under Soul Splitter and a
 // creature in its target record, the middle click / gear key go to the game (Deathgrip) instead of Soul Splitter.
-// Not while split: then the press rejoins (splitterclicklogic.h EnemyTarget).
+// Split: the press rejoins unless the record's target is something other than the soul not in control (Death's stone
+// body, a creature): then Deathgrip, as the Deathgrip mark on screen promises (F2 Dev > Testing "Split: Deathgrip
+// target wins", dev sw=splitgrip; splitterclicklogic.h EnemyTarget).
 bool EnemyWins();
 void SetEnemyWins(bool on);
+bool SplitGrip();
+void SetSplitGrip(bool on);
 // Probe: Death carries something (as of the last frame with Soul Splitter selected), and who gets the middle click
 // (splitterclick::Pass).
 bool Carrying();

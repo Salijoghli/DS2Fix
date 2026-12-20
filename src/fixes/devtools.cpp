@@ -1112,6 +1112,7 @@ void Execute(void* movie, const std::string& raw) {
         std::string name = Lower(Trim(arg.substr(0, eq)));
         bool on = eq == std::string::npos || Trim(arg.substr(eq + 1)) != "0";
         if (name == "enemywins") gearscroll::SetEnemyWins(on);
+        else if (name == "splitgrip") gearscroll::SetSplitGrip(on);
         else if (name == "aimscale") gun::SetAimTargetScaleFix(on);
         else if (name == "splitstill") gearscroll::SetSplitStill(on);
         else if (name == "captionlog") captions::SetLogEvents(on);
@@ -1138,7 +1139,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "volbox") envvolume::SetBoxEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
-        else return Fail("sw " + arg + ": enemywins, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
+        else return Fail("sw " + arg + ": enemywins, splitgrip, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
                          "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
                          "jumphold, doorway, cubeless, volbox, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));

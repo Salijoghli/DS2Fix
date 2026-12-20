@@ -388,7 +388,15 @@ log time, not at the press (it said "the move state uses the button", the state 
 per reason now. Fix: `splitterclick::EnemyTarget` ignores the record while split (the player data's split flag, +0xE18
 -> +0x11, as photo mode reads it): the press rejoins; unsplit, an enemy still wins (behind the same F2 switch). The
 probe judges split / rejoin by that flag (`gs::SplitNow`) instead of the gear owner, and names the click pass when it
-presses after the 4 s wait. In the regression launch (`splitpad`).
+presses after the 4 s wait. Then (2026-12-20) a player report: split at a spot where the Deathgrip mark showed on
+Death's stone body, the press rejoined instead of pulling. The log there: `record type 3 valid 0, Deathgrip under it 1,
+split 1`. Now, while split, the record's target object decides: types 3, 4 and 13 keep it at record +0x10 (the target
+position getter 0x140446DA8 asks that object for its position). The soul not in control (the DeathSplitter, player data
++0x18, holds the souls at +0x20 / +0x28) or no object read: rejoin, as above. Anything else (Death's stone body, a
+creature): the press goes to the game's Deathgrip (`splitterclick::EnemyTarget` with `SplitTarget`; dev `sw=splitgrip=0`
+for the old rule). The record log line names the target (`target the other soul`, `target <script class>`, `(the press
+goes to Deathgrip)`). Not found in the code: what the game itself uses to draw the Deathgrip mark (the HUD's key symbol,
+HudKeySymbol, is another control: it shows held items such as dungeon keys). In the regression launch (`splitpad`).
 
 ## Soul Splitter and the wheel follow Key Bindings (fix, 2026-12-11)
 

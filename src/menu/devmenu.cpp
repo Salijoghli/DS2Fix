@@ -292,6 +292,11 @@ void Testing() {
     if (ImGui::Checkbox("Middle-click split: stop first", &splitStill)) fixes::gearscroll::SetSplitStill(splitStill);
     ImGui::SameLine();
     ImGui::TextDisabled("on: movement is held at rest for 3 frames before middle click splits; off: splits at once");
+    bool splitGrip = fixes::gearscroll::SplitGrip();
+    if (ImGui::Checkbox("Split: Deathgrip target wins", &splitGrip)) fixes::gearscroll::SetSplitGrip(splitGrip);
+    ImGui::SameLine();
+    ImGui::TextDisabled("on: split, with Deathgrip under Soul Splitter, a Deathgrip target in reach (Death's stone body) gets "
+                        "the gear button; off: it rejoins");
     bool splitCam = fixes::camera::SplitKeep();
     if (ImGui::Checkbox("Soul Splitter: keep the camera", &splitCam)) fixes::camera::SetSplitKeep(splitCam);
     ImGui::SameLine();

@@ -70,7 +70,7 @@
 //                                Slash: lock-on target first" (tpslash); and always-on fixes off for comparisons:
 //                                shortpresses (short-press latch), dust, liftride, liftjump (lift camera ride / lift
 //                                jump without the jump hold), enemywins (Deathgrip enemy targets win over Soul
-//                                Splitter), aimscale (aim target name at lock-on size), sacwarn (question before a
+//                                Splitter), splitgrip ("Split: Deathgrip target wins"), aimscale (aim target name at lock-on size), sacwarn (question before a
 //                                legendary is sacrificed), jumphold ("Jump camera: hold through jumps"), doorway ("Shadows:
 //                                zones seen through a doorway"), cubeless ("Shadows: ambient volumes without cube
 //                                maps"), volbox ("Shadows: volume round the camera as its box"), portalclip (0: the

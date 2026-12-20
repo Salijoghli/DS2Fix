@@ -35,12 +35,20 @@ TEST_CASE("splitter click: a creature in Deathgrip's record goes to the game onl
     CHECK(Decide(1, false, false, true, false) == kTake);
 }
 
-TEST_CASE("splitter click: while split the press rejoins, whatever Deathgrip's record holds") {
-    // Seen after every split (regression launch 2026-12-11): record type 3, valid 0, Deathgrip under Soul Splitter.
+TEST_CASE("splitter click: while split the press rejoins unless the record targets something but the other soul") {
+    // Seen after every split: record type 3, valid 0, Deathgrip under Soul Splitter.
     CHECK(EnemyTarget(3, false, true, false));       // unsplit: a record target goes to Deathgrip, as before
-    CHECK_FALSE(EnemyTarget(3, false, true, true));  // split: Soul Splitter rejoins
+    CHECK_FALSE(EnemyTarget(3, false, true, true));  // split, target not read: Soul Splitter rejoins
     CHECK_FALSE(EnemyTarget(4, false, true, true));
+    CHECK_FALSE(EnemyTarget(3, false, true, true, kTargetOtherSoul));  // the other soul in view: rejoin
+    CHECK(EnemyTarget(3, false, true, true, kTargetOther));            // Death's stone body (the mark shown): Deathgrip
+    CHECK(EnemyTarget(4, false, true, true, kTargetOther));            // a creature while split: Deathgrip
+    CHECK_FALSE(EnemyTarget(3, false, true, true, kTargetOther, false));  // switch off: the rejoin as before
+    CHECK_FALSE(EnemyTarget(3, false, false, true, kTargetOther));       // another gear under Soul Splitter
+    CHECK_FALSE(EnemyTarget(0, false, true, true, kTargetOther));        // nothing in the record
+    CHECK(EnemyTarget(4, false, true, false, kTargetOtherSoul));         // unsplit: the target kind doesn't matter
     CHECK(Decide(1, false, false, true, EnemyTarget(3, false, true, true)) == kTake);
+    CHECK(Decide(1, false, false, true, EnemyTarget(3, false, true, true, kTargetOther)) == kEnemyTarget);
     CHECK(Decide(1, false, true, true, EnemyTarget(7, true, true, true)) == kHookTarget);  // a real grab point still wins
 }
 

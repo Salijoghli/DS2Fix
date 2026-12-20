@@ -25,8 +25,20 @@ enum Pass : int {
 // and clears at the rejoin (regression launches 2026-12-11: 8 splits, never unsplit), so the press that should rejoin
 // went to Deathgrip whenever the other body was in view (pad RT after Switch Forms: more than 4 s, no rejoin). While
 // split the gear button rejoins, as it did before the enemy rule.
-inline bool EnemyTarget(int recordType, bool valid, bool deathgripUnder, bool split = false) {
-    return deathgripUnder && !split && recordType != 0 && !valid;
+// What the record's target object is while split (types 3, 4 and 13 hold it at record +0x10).
+enum SplitTarget : int {
+    kTargetUnknown = 0,  // no object read (another type, or not an object)
+    kTargetOtherSoul,    // the soul not in control (the splitter's +0x20 / +0x28)
+    kTargetOther,        // anything else: Death's stone body, a creature, an object
+};
+// Split, Deathgrip under Soul Splitter and a target in the record that isn't the other soul (Death's stone body:
+// type 3, valid 0, the Deathgrip mark on screen) give the press to Deathgrip, as the mark promises (splitGrip, on by
+// default). The other soul or an unknown target leave it to the rejoin, as before. splitGrip off: never while split.
+inline bool EnemyTarget(int recordType, bool valid, bool deathgripUnder, bool split = false,
+                        int splitTarget = kTargetUnknown, bool splitGrip = true) {
+    if (!deathgripUnder || recordType == 0 || valid) return false;
+    if (!split) return true;
+    return splitGrip && splitTarget == kTargetOther;
 }
 
 // stateAllowsGear: 1 the move state allows gear, 0 it doesn't, -1 unknown. carrying: the game's isCarrying.

@@ -177,6 +177,7 @@
 #include "memory.h"
 #include "patches.h"
 #include "scriptfixlogic.h"
+#include "scriptvm.h"
 #include "timing.h"
 
 namespace fixes::gearscroll {
@@ -303,6 +304,8 @@ std::atomic<bool> g_carryWins{true};
 std::atomic<bool> g_carrying{false};  // game thread -> probe
 // Deathgrip enemy targets win over Soul Splitter when Deathgrip is the gear under it (always on; dev sw=enemywins=0).
 std::atomic<bool> g_enemyWins{true};
+// Split: a Deathgrip target other than the other soul wins over the rejoin (F2 Dev > Testing, dev sw=splitgrip).
+std::atomic<bool> g_splitGrip{true};
 std::atomic<unsigned> g_splitterClicksTotal{0};  // middle clicks that used Soul Splitter (probe)
 // The controller's gear button uses Soul Splitter.
 splitterclick::PadGear g_padGear;            // game thread (the controller state build)
@@ -534,6 +537,31 @@ bool HookRecord(void* owner, int* type, bool* valid) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
+    }
+}
+
+// The record's target object (types 3, 4 and 13 keep it at record +0x10: the target position getter 0x140446DA8 asks
+// it for its position) and what it is while split: the soul not in control (the DeathSplitter, player data +0x18, holds
+// the souls at +0x20 / +0x28) or anything else. SEH.
+constexpr int kSharedSplitter = 0x18, kRecordObject = 0x10;
+int SplitTargetOf(void* owner, int type, void** objOut) {
+    *objOut = nullptr;
+    if (!g_hookGear || (type != 3 && type != 4 && type != 13)) return splitterclick::kTargetUnknown;
+    __try {
+        auto* gear = static_cast<const char*>(g_hookGear(owner, false));
+        if (!gear) return splitterclick::kTargetUnknown;
+        void* obj = *reinterpret_cast<void* const*>(gear + g_hookTargetOff + kRecordObject);
+        if (!obj || !memory::LooksLikeObject(obj)) return splitterclick::kTargetUnknown;
+        *objOut = obj;
+        auto* shared = *reinterpret_cast<const char* const*>(static_cast<const char*>(owner) + kPlayerShared);
+        auto* splitter = shared ? *reinterpret_cast<const char* const*>(shared + kSharedSplitter) : nullptr;
+        if (splitter && memory::LooksLikeObject(splitter))
+            for (int off : {0x20, 0x28})
+                if (obj != owner && *reinterpret_cast<void* const*>(splitter + off) == obj)
+                    return splitterclick::kTargetOtherSoul;
+        return splitterclick::kTargetOther;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return splitterclick::kTargetUnknown;
     }
 }
 
@@ -1068,23 +1096,33 @@ void OnTick() {
         bool under = DeathgripUnder();
         bool split = SplitOf(owner);
         g_splitNow.store(split, std::memory_order_relaxed);
+        void* targetObj = nullptr;
+        int target = record && split ? SplitTargetOf(owner, type, &targetObj) : splitterclick::kTargetUnknown;
         bool enemy = record && g_enemyWins.load(std::memory_order_relaxed) &&
-                     splitterclick::EnemyTarget(type, valid, under, split);
+                     splitterclick::EnemyTarget(type, valid, under, split, target,
+                                                g_splitGrip.load(std::memory_order_relaxed));
         pass = splitterclick::Decide(StateAllowsGear(owner), carrying, record && type != 0 && valid,
                                      g_carryWins.load(std::memory_order_relaxed), enemy);
         // What Deathgrip's record holds while Soul Splitter is selected (the large-enemy report, 2026-12-09).
-        static int lastType = -1, logs = 0;
+        static int lastType = -1, lastTarget = -1, logs = 0;
         static bool lastValid = false, lastUnder = false, lastSplit = false;
-        if ((type != lastType || valid != lastValid || under != lastUnder || split != lastSplit) && logs < 60) {
+        if ((type != lastType || valid != lastValid || under != lastUnder || split != lastSplit ||
+             target != lastTarget) && logs < 80) {
             ++logs;
+            static constexpr const char* kTargetNames[] = {", target not read", ", target the other soul", ", target "};
+            std::string cls = target == splitterclick::kTargetOther && scriptvm::Ready() ? scriptvm::ClassName(targetObj)
+                                                                                         : std::string();
             logger::Info("GearScroll: Soul Splitter selected, Deathgrip target record type {} valid {}, Deathgrip under "
-                         "it {}, split {}",
-                         type, valid ? 1 : 0, under ? 1 : 0, split ? 1 : 0);
+                         "it {}, split {}{}{}{}",
+                         type, valid ? 1 : 0, under ? 1 : 0, split ? 1 : 0,
+                         split && type != 0 ? kTargetNames[target] : "", cls,
+                         enemy && split ? " (the press goes to Deathgrip)" : "");
         }
         lastType = type;
         lastValid = valid;
         lastUnder = under;
         lastSplit = split;
+        lastTarget = target;
     }
     if (pass != g_pass.exchange(pass) && g_virtual) {
         static int logs = 0;
@@ -1319,6 +1357,12 @@ void SetEnemyWins(bool on) {
     if (g_enemyWins.exchange(on) != on)
         logger::Info("GearScroll: with Deathgrip under Soul Splitter, an enemy in Deathgrip's reach {} (test switch)",
                      on ? "gets the middle click (Deathgrip)" : "doesn't change the middle click (Soul Splitter)");
+}
+bool SplitGrip() { return g_splitGrip.load(); }
+void SetSplitGrip(bool on) {
+    if (g_splitGrip.exchange(on) != on)
+        logger::Info("GearScroll: split, a Deathgrip target other than the other soul {} (test switch)",
+                     on ? "gets the press (Deathgrip)" : "doesn't change the press (rejoin)");
 }
 bool SplitStill() { return g_splitStill.load(); }
 void SetSplitStill(bool on) {
