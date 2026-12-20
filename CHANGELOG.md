@@ -12,6 +12,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v0.7.9
+
 ### Fixes
 - **Soul Splitter: both souls keep the chosen look**: with an armor look set in Appearance, the soul you weren't
   controlling after a split had no hands (gloves look); now the other soul's pieces get the look too.
@@ -32,8 +34,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   DS2Fix's on-foot aim camera (centred behind, narrower) had replaced it.
 - **Construct riding**: aiming a construct's arm no longer makes DS2Fix read the construct as Death (the game raised an error
   that DS2Fix caught, with a short stutter), and God mode no longer tops up the construct's health.
-- **No crash from a resolution change during a load**: a resolution change made just before a fast travel or another
-  level load could take effect during the loading screen and crash the game. It now waits until the load is over.
+- **No crash from a resolution change during or right after a load**: a resolution change made just before a fast travel or another
+  level load could take effect during the loading screen, or in the first seconds after it, and crash the game. It now
+  waits until the load is over and the area has settled (15 s).
 - **Ammo next to the gear icon on wide screens**: on screens wider than 16:9 the pistol's ammo sat far to the left of the gear icon.
   It, the overheat meter and the Soul Splitter prompt now keep the distance they have at 16:9.
 - **Menu bars reach the screen's edges on wide screens**: the black bar with the buttons and the one behind a page's title run off
