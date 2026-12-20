@@ -102,6 +102,7 @@ std::atomic<int> g_keepW{0}, g_keepH{0};
 // ---- live change
 bool g_waitLogged = false;  // game thread
 constexpr double kSettle = 0.75;    // the slider rests this long before the device is reset
+constexpr double kAfterLoad = 15.0;  // and no change sooner than this after a level load (0x1409E553F)
 constexpr double kResetWait = 5.0;  // no device reset after this long: logged
 using SetDisplayResolution_t = void(__fastcall*)(void*, int, int);
 using DisplaySetSize_t = void(__fastcall*)(void*, uint16_t, uint16_t, uint16_t, uint16_t);
@@ -570,14 +571,26 @@ void OnTick() {
             g_liveW = g_liveH = 0;
         }
     }
+    // The last frame a level load was up (also without a pending change: a change asked for soon after waits).
+    static double loadEnd = -1e9;
+    const char* win = gamestate::ActiveWindowName();
+    const bool loading = framelimiter::Loading() || (win && std::strstr(win, "loadingscreen"));
+    if (loading) loadEnd = now;
     if (g_pendW <= 0 || now - g_pendAt < kSettle || g_sentW > 0) return;
     // Not while a level loads: the game creates the new level's textures then, and a device reset in the middle of
     // that crashed it (0x1409E553F, 2026-12-18: a change asked for just before a fast travel, applied 0.7 s into its
     // loading screen). It waits for the load to end.
-    const char* win = gamestate::ActiveWindowName();
-    if (framelimiter::Loading() || (win && std::strstr(win, "loadingscreen"))) {
+    if (loading) {
         if (!g_waitLogged) logger::Info("Resolution: {}x{} waits for the level load to end", g_pendW, g_pendH);
         g_waitLogged = true;
+        return;
+    }
+    // Nor right after one: the area goes on creating its resources after the loading screen (2026-12-20, regression:
+    // a change 8 s after a fast travel's loading screen closed crashed at 0x1409E553F the same way).
+    if (now - loadEnd < kAfterLoad) {
+        static double logged = -1;
+        if (logged != loadEnd) logger::Info("Resolution: {}x{} waits until {:.0f} s after the level load", g_pendW, g_pendH, kAfterLoad);
+        logged = loadEnd;
         return;
     }
     g_waitLogged = false;
