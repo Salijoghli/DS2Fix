@@ -10,7 +10,7 @@ thread). A worker thread then writes the backup (to a `.tmp` name first, then re
 slot's newest backup, and deletes the oldest beyond the newest 20 of that slot. The same check runs for
 `_wfopen`, `CreateFileA/W` with write access, the target of `MoveFileA` / `CopyFileA` and `DeleteFileA/W` (deleting
 a slot from the menu is backed up too). Only files named `dssave<N>.dsav` count. The level is read from the save's
-header (offset 0x23, see `tools/savelevel.py`).
+header (offset 0x23).
 
 ## How enemy level scaling works
 
@@ -80,7 +80,7 @@ be unloaded first (anything outside the game exe and the system DLLs it imports,
 must be a never-destroyed object (`SafetyHookInline& h = *new SafetyHookInline;`), or the exit crashes writing to
 the unloaded module. The logger's statics live in the library init segment (`#pragma init_seg(lib)` in
 `src/log.cpp`), so they outlive every other file's, and its last one logs `DS2Fix: closed cleanly` once the
-teardown is done (`tools/exitcheck.ps1`).
+teardown is done (the exit check looks for that line).
 
 **Close hang while Steam leaderboard lookups are out** (`src/fixes/exitwait.cpp`, 2026-12-13; hang dumps of the
 videokeys / videokeys2 sessions, 2026-12-12). A close within about a second of a story video skip hung the game in its
@@ -183,19 +183,18 @@ after the patch summary), not in DllMain; so is the exe's file version (`GetFile
 Test without the other exe: an empty flag file `DS2Fix_buildtest` in the game folder at launch pretends the exe is the
 publicbeta one (Steam branch "publicbeta", `branch=<name>` sets another) and makes `memory::Resolve` report the report's
 16 patterns as missing (or the names listed in the file), so those features really don't install (log `BuildCheck: TEST
-(DS2Fix_buildtest) ...`). The Mod Settings tab tour (`tools/modmenutest.ps1`, an in-game check `modsettings`) logs every
-notice / unavailable row it shows (`Check: build row '<label>' (...): tip '...'`). With the publicbeta patterns missing
-the page's window name is unknown (it comes from itemhelp's window hooks), so the page counts as open only while the
-movie calls DS2Fix (5 s): the unattended tour stops after the first tab unless keys keep coming (a Down press every 1.5
-s does).
+(DS2Fix_buildtest) ...`). The Mod Settings tab tour (an in-game check `modsettings`) logs every notice / unavailable row
+it shows (`Check: build row '<label>' (...): tip '...'`). With the publicbeta patterns missing the page's window name is
+unknown (it comes from itemhelp's window hooks), so the page counts as open only while the movie calls DS2Fix (5 s): the
+unattended tour stops after the first tab unless keys keep coming (a Down press every 1.5 s does).
 
 ## Soul Splitter split and the camera distance (investigation 2026-12-10, measured 2026-12-13)
 
-Report (the player, 2026-12-09): when Death splits, the camera moves in closer. 2026-12-10 checked two spots only and
-called it not reproduced. Measured properly on 2026-12-13 (pre-NG+ save, 7 spots: Z1_OS_01 meadow, Z1_OS_06 crag,
+Report: when Death splits, the camera moves in closer. A first check at two spots only called it not reproduced.
+Measured properly later (a save before New Game Plus, 7 spots: Z1_OS_01 meadow, Z1_OS_06 crag,
 Z1_Twn_Rm01 courtyard, Z1_LD_Rm08 lava cave, Z2_OS_Tree, Z2_OS_08_06 cave, Z3_LD_Rm12 room; 3 splits + rejoins each,
 camera read every frame from outside the game: the StateCamera through DS2Fix's camera global, cam +0x6C FOV, +0xA0
-matrix, +0x180 state, state +0x40 desc, +0x140 focus; scripts and data in build/session/splitcam-2026-12-13):
+matrix, +0x180 state, state +0x40 desc, +0x140 focus):
 - A split gives the body you control (the new soul, spawned ~50 units beside Death) a **new PlatformCameraState**
   (one frame of FocusObjectCameraState in between). The camera stays where it was, but the focus jumps ~50 units to
   the soul, and the new state only clamps the distance to min..max. With the camera on the side the soul appears on
@@ -224,7 +223,7 @@ matrix, +0x180 state, state +0x40 desc, +0x140 focus; scripts and data in build/
   camera, rsi = +0xA0) holds the gameplay camera's FocusObjectCameraState at the last platform-camera matrix (when it
   starts within 0.3 s of the split flag changing, max 1 s), so the view doesn't turn behind Death; the new platform
   state then keeps the pre-rejoin view moved to Death.
-- Retests 2026-12-13 d / d2 / d3 (build/session/splitcam-2026-12-13d*, same 7 spots): the split now keeps the
+- Retests at the same 7 spots: the split now keeps the
   distance and pitch (switch on: meadow 200 -> 200, crag 198 -> 199, courtyard 195 -> 195, lava cave 195 -> 195, tree
   186 -> 186, cave 120 -> 120; pitch unchanged; log "kept camera target held for 49-51 frames of the game's blend").
   The rejoin keep works after the focus camera (distance and yaw before the rejoin come back), but the freeze never
@@ -232,21 +231,21 @@ matrix, +0x180 state, state +0x40 desc, +0x140 focus; scripts and data in build/
   findings: gearscroll::SplitNow lags ~0.4 s; the split flag (+0x11) is still set when the focus camera starts (it
   clears when it ends), so the flag change can't mark the rejoin; the FocusObjectCameraState holds none of the split
   bodies' pointers in its first 0x400 bytes (scan found one in 3 of 19 rejoins).
-- Static RE 2026-12-13e: FocusObjectCameraState is only 0x98 bytes (created by its desc's vtbl +0x150, 0x1401CA774;
+- Static RE: FocusObjectCameraState is only 0x98 bytes (created by its desc's vtbl +0x150, 0x1401CA774;
   vtable 0x141426568, Update vtbl +0xD0 = 0x1401CA9A4; +0x84 DistToActor, +0x88, +0x8C CloseDistToActor, +0x80
   DoCollision, +0x90 timer). It holds no target: Update reads the StateCamera's focus object, camera vtbl +0xA8
   (0x14028A580) = camera +0x170 (set by vtbl +0xA0, 0x14028D748; StateCamera vtable 0x1414552A8). The freeze now
   keys on camera +0x170 being one of Death's bodies (or the splitter) while +0x11 is set (camera.cpp SplitFocusBody).
-- Retest 2026-12-13e (build/session/splitcam-2026-12-13e, run E on + off, runs F / G on): the freeze fires on all 21
+- Retest (one run with the switch on and off, two more with it on): the freeze fires on all 21
   rejoins (camera +0x170 = Death, splitter +0x78), rejoin swing 0 deg on (off 37-178). After it, 3 of 21 rejoins
   still dropped to 1-7 units from Death for 0.22-0.25 s (crag, tree, rune door; at the tree and cave the game's own
   rejoin does it every time), sometimes from the new state's first frame, then the kept view at once. splitcam::Near
   (camera.cpp, same hook): for 0.6 s after a rejoin keep a frame within 30 units of the focus point (state +0x140)
-  keeps the last frame that wasn't (the kept pose to begin with), moved with the focus. Run G: 2 guards, rejoin
+  keeps the last frame that wasn't (the kept pose to begin with), moved with the focus. Last run, both guards: rejoin
   minimum distance >= 84 at every spot but the rune door (11, the split's own distance there), split numbers as in
-  d / d3 (meadow 200, crag 199, courtyard 195, lava cave 195, tree 187, cave 120). Switch on by default.
+  the retests (meadow 200, crag 199, courtyard 195, lava cave 195, tree 187, cave 120). Switch on by default.
 - The rejoin's focus object camera also passes through / right next to Death at walls (tree, cave: 0.1-1.2 from the
-  focus during the 0.4 s), the game's own (switch off too); shots build/shots/splitcam-2026-12-13b/tree_off0_rej*.
+  focus during the 0.4 s), the game's own (switch off too).
 
 ## How the camera editor works
 
@@ -334,17 +333,16 @@ DS2Fix took the click for Soul Splitter although the gear under it would have pu
 Deathgrip under Soul Splitter (the real active gear's radial slot) and a record type with valid clear give the click to
 the game (`kEnemyTarget`; always on since 2026-12-12, dev `sw=enemywins=0` for comparisons: at the Z2_MD2_Rm14 mummies
 on = `GhostHook - Grab`, off = split with the same type 4 record). GearScroll logs the record (type, valid, Deathgrip
-under it) on every change while Soul Splitter is selected. Seen in game 2026-12-10 (session s1210 B, `boss=samael/skip`,
-an in-game check `pull=12`): at Samael the record is type 4, valid 0, objects samael/samael + PhantomBody, the same
-values as the Swarm. It fills only while the camera faces him within Deathgrip's reach (the targeting pass looks along
-the camera) and clears within ~0.5 s when it turns away. With Deathgrip itself active, a middle click on that record
-runs `GhostHook - Grab` -> `GhostHook - Zip` (vanilla pulls to a type 4 / valid 0 creature); with Soul Splitter selected
-over Deathgrip the click now goes to the game (`kEnemyTarget`) and does the same (5 of 5 pulls zipped; 2 more were cut
-by Samael's knockback); facing away, the click splits as before. So a creature without a "grabbed" state (Samael, and by
-the same record the Swarm) is still pulled to: the zip doesn't need one. The Swarm itself wasn't reachable (its
-Z2_MD1_Rm12 encounter is done in the test save). Trade-off: with Deathgrip under Soul Splitter, the camera on any enemy
-in reach gives the click to Deathgrip, so a split then needs the camera off the enemy (or another gear under Soul
-Splitter).
+under it) on every change while Soul Splitter is selected. Seen in game (`boss=samael/skip`, an in-game check
+`pull=12`): at Samael the record is type 4, valid 0, objects samael/samael + PhantomBody, the same values as the Swarm.
+It fills only while the camera faces him within Deathgrip's reach (the targeting pass looks along the camera) and clears
+within ~0.5 s when it turns away. With Deathgrip itself active, a middle click on that record runs `GhostHook - Grab` ->
+`GhostHook - Zip` (vanilla pulls to a type 4 / valid 0 creature); with Soul Splitter selected over Deathgrip the click
+now goes to the game (`kEnemyTarget`) and does the same (5 of 5 pulls zipped; 2 more were cut by Samael's knockback);
+facing away, the click splits as before. So a creature without a "grabbed" state (Samael, and by the same record the
+Swarm) is still pulled to: the zip doesn't need one. The Swarm itself wasn't reachable (its Z2_MD1_Rm12 encounter is
+done in the test save). Trade-off: with Deathgrip under Soul Splitter, the camera on any enemy in reach gives the click
+to Deathgrip, so a split then needs the camera off the enemy (or another gear under Soul Splitter).
 
 ## Soul Splitter on the controller (fix, 2026-12-11)
 
@@ -354,7 +352,7 @@ DS2Fix keeps it as its own selection and only its middle click used it. On the p
 trigger (the pad map, input owner +0x60, vtable 0x1414419F8, builds the gear "down" byte, controller state +0x8D, from
 its layout; the game has no other pad layout), and RT went to the game: its gear-button handler is held back while
 Soul Splitter is selected (GearButtonDetour answers the state's "no gear" transition), so RT did nothing. Seen in game
-(session 2026-12-11 A, virtual pad): RT with Soul Splitter selected made no split (`splitApart` never ran) and the
+(virtual pad): RT with Soul Splitter selected made no split (`splitApart` never ran) and the
 move state briefly left one that allows gear.
 
 Fix (gearscroll.cpp `OnPadState`, an `input::AddPadStateFilter` on the XInput read): a press of RT (over
@@ -366,32 +364,31 @@ test_splitterclick). Another gear selected, menus, the horse, the aimed gun's fi
 (SplitAimTest's pad round proves it). A first try cleared the gear down byte in the player's controller state after the
 build (patches::kPlayerInputBuilt): that never saw a press (session A: no use, no pass), so the XInput filter it is; why
 the mid hook saw nothing wasn't followed up (the lock-on toggle, which uses the same hook, is still disabled). Seen in
-game (regression launch 2026-12-11, virtual pad): D-pad to Soul Splitter, RT -> `controller gear button used Soul
-Splitter`, `SplitStore: split #1`, the controlled body changed; RT again (once the state was free) rejoined (control
-back on the first body, no new split); RT with Voidwalker selected ran the game's Voidwalker states
-(PlayerVoidwalkerStateDesc, PlayerThrowVoidwalkerDesc), no split; back on Soul Splitter RT split again (#2). An RT while
-the move state kept the button went to the game (`controller gear button left to the game (the move state uses the
-button itself ...)`), and with Deathgrip under Soul Splitter an enemy in reach gave the button to Deathgrip, as for
-middle click. Holding B for 1.5 s after a pad split did **not** switch the controlled soul (same body before and after)
-and left a state that keeps the gear button for ~2 s: which pad button is "Switch Forms (Hold)" is not known here;
-untested by hand. Rejoin blocked with Deathgrip under Soul Splitter (fix, 2026-12-11, from the logs; not seen in game
-yet). Every regression launch of 2026-12-11 failed the pad round's rejoin: after holding B the next RT went to the game
-for 4+ s. The log says why: from the B hold on, `middle click goes to the game (an enemy in Deathgrip's reach, Deathgrip
-under Soul Splitter)`, the Deathgrip record `type 3 valid 0`. Type 3 (valid 0) fills 0.1-0.5 s after every split in
-those logs (8 splits, keyboard round included, there with Voidwalker under it, so harmless) and clears to 0 at every
-rejoin; never while unsplit. So the "enemy" was what Deathgrip sees of the split (the other body / the stone form in
-view), and with Deathgrip under Soul Splitter (the pad round starts on it) the rejoin press went to Deathgrip whenever
-the camera faced it: a player with Deathgrip as their gear couldn't rejoin with RT or middle click until the camera
-turned away. The B hold matters only for the camera: it is the pad's Switch Forms (the game's player changed: Cheats
-`player found`, Sacrifice `the body in control changed`, the camera's FocusObjectCameraState), which turned the view
-onto the other body; the gear owner DS2Fix captures (the last getActiveGear caller) didn't change, so the probe's "B
-didn't switch" read the wrong thing. One missed rejoin then failed the next two checks (one split behind). Also,
-`controller gear button left to the game (...)` named the reason at log time, not at the press (it said "the move state
-uses the button", the state the passed RT had just started): counted per reason now. Fix: `splitterclick::EnemyTarget`
-ignores the record while split (the player data's split flag, +0xE18 -> +0x11, as photo mode reads it): the press
-rejoins; unsplit, an enemy still wins (behind the same F2 switch). The probe judges split / rejoin by that flag
-(`gs::SplitNow`) instead of the gear owner, and names the click pass when it presses after the 4 s wait. In the
-regression launch (`splitpad`).
+game (virtual pad): D-pad to Soul Splitter, RT -> `controller gear button used Soul Splitter`, `SplitStore: split #1`,
+the controlled body changed; RT again (once the state was free) rejoined (control back on the first body, no new split);
+RT with Voidwalker selected ran the game's Voidwalker states (PlayerVoidwalkerStateDesc, PlayerThrowVoidwalkerDesc), no
+split; back on Soul Splitter RT split again (#2). An RT while the move state kept the button went to the game
+(`controller gear button left to the game (the move state uses the button itself ...)`), and with Deathgrip under Soul
+Splitter an enemy in reach gave the button to Deathgrip, as for middle click. Holding B for 1.5 s after a pad split did
+**not** switch the controlled soul (same body before and after) and left a state that keeps the gear button for ~2 s:
+which pad button is "Switch Forms (Hold)" is not known here; untested by hand. Rejoin blocked with Deathgrip under Soul
+Splitter (fix, 2026-12-11, from the logs; not seen in game yet). Every regression launch of 2026-12-11 failed the pad
+round's rejoin: after holding B the next RT went to the game for 4+ s. The log says why: from the B hold on, `middle
+click goes to the game (an enemy in Deathgrip's reach, Deathgrip under Soul Splitter)`, the Deathgrip record `type 3
+valid 0`. Type 3 (valid 0) fills 0.1-0.5 s after every split in those logs (8 splits, keyboard round included, there
+with Voidwalker under it, so harmless) and clears to 0 at every rejoin; never while unsplit. So the "enemy" was what
+Deathgrip sees of the split (the other body / the stone form in view), and with Deathgrip under Soul Splitter (the pad
+round starts on it) the rejoin press went to Deathgrip whenever the camera faced it: a player with Deathgrip as their
+gear couldn't rejoin with RT or middle click until the camera turned away. The B hold matters only for the camera: it is
+the pad's Switch Forms (the game's player changed: Cheats `player found`, Sacrifice `the body in control changed`, the
+camera's FocusObjectCameraState), which turned the view onto the other body; the gear owner DS2Fix captures (the last
+getActiveGear caller) didn't change, so the probe's "B didn't switch" read the wrong thing. One missed rejoin then
+failed the next two checks (one split behind). Also, `controller gear button left to the game (...)` named the reason at
+log time, not at the press (it said "the move state uses the button", the state the passed RT had just started): counted
+per reason now. Fix: `splitterclick::EnemyTarget` ignores the record while split (the player data's split flag, +0xE18
+-> +0x11, as photo mode reads it): the press rejoins; unsplit, an enemy still wins (behind the same F2 switch). The
+probe judges split / rejoin by that flag (`gs::SplitNow`) instead of the gear owner, and names the click pass when it
+presses after the 4 s wait. In the regression launch (`splitpad`).
 
 ## Soul Splitter and the wheel follow Key Bindings (fix, 2026-12-11)
 
@@ -423,18 +420,18 @@ splitterclick::WheelFree); with another command on it (the game's GEAR_SCROLLUP 
 game's. Always on (SplitAimTest's key round proves it). The key and
 mouse filter arrays grew to 16 / 8 (the mouse one was full).
 
-Seen in game (session kbsplit 2026-12-11 A, the player's bindings, Use Gear bound to G by the probe): the input map read
-as 0x47; middle click with Soul Splitter selected didn't split (0 uses); G split (`SplitStore: split #1`, control on the
-new body), G rejoined (control back, no new split); with the F2 switch off G did nothing (the reported 0.7 behaviour);
-GEAR_SCROLLUP put on the wheel: `the mouse wheel is bound to a game command` within 0.5 s, back on Num+: the wheel
-switched gear again; Use Gear back on middle click: middle click split and rejoined. Key round 15 ok, 0 failed. The
-other keyboard paths, same session: the gear hotkey (`[`, HOTKEY_GEAR3 with Soul Splitter in that slot) splits and
-pressed again rejoins (the game's own setter: instant use); while split the HUD shows "E Switch Forms (Hold)" (E =
-CONTEXT), and holding E 1.5 s switched the soul in control (saved positions ks1 -> ks2 -> ks1), also with DS2Fix's Soul
-Splitter selection (DS2Fix never touches CONTEXT). Caps Lock (WRATH_DISPLAY) opens the radial with gear and abilities
-(it stays open after the key is let go); picking Soul Splitter in it with the test cursor didn't select anything (the
-probe's click / hover doesn't drive the radial): untested. With `[HUD] SplitterPrompt = Hidden` (the 0.7 default) a new
-player had no hint that E switches souls: the default is Auto again.
+Seen in game (a player's key bindings, Use Gear bound to G by the probe): the input map read as 0x47; middle click with
+Soul Splitter selected didn't split (0 uses); G split (`SplitStore: split #1`, control on the new body), G rejoined
+(control back, no new split); with the F2 switch off G did nothing (the reported 0.7 behaviour); GEAR_SCROLLUP put on
+the wheel: `the mouse wheel is bound to a game command` within 0.5 s, back on Num+: the wheel switched gear again; Use
+Gear back on middle click: middle click split and rejoined. Key round 15 ok, 0 failed. The other keyboard paths, same
+launch: the gear hotkey (`[`, HOTKEY_GEAR3 with Soul Splitter in that slot) splits and pressed again rejoins (the game's
+own setter: instant use); while split the HUD shows "E Switch Forms (Hold)" (E = CONTEXT), and holding E 1.5 s switched
+the soul in control (saved positions ks1 -> ks2 -> ks1), also with DS2Fix's Soul Splitter selection (DS2Fix never
+touches CONTEXT). Caps Lock (WRATH_DISPLAY) opens the radial with gear and abilities (it stays open after the key is let
+go); picking Soul Splitter in it with the test cursor didn't select anything (the probe's click / hover doesn't drive
+the radial): untested. With `[HUD] SplitterPrompt = Hidden` (the 0.7 default) a new player had no hint that E switches
+souls: the default is Auto again.
 
 ## Deathgrip swing points at low frame rates (findings, vanilla, 2026-12-09)
 
@@ -463,8 +460,8 @@ machine data (Death's GhostHook / Traversal state lists):
   stick free he keeps the zip's heading, i.e. along the chain). The next hook is grabbed by pressing the gear button
   during the jump (the press is kept until the next hook is in reach).
 
-Measured with an in-game check (5 launches, recipe "Deathgrip swing points" in docs/test-recipes.md) on the Z2_OS_RN02a
-chain and the Z2_OS_RN06c cross, at 60, 30, 20 fps and a cap alternating 20 / 40 every 3 frames:
+Measured with an in-game check (5 launches) on the Z2_OS_RN02a chain and the Z2_OS_RN06c cross, at 60, 30, 20 fps and a
+cap alternating 20 / 40 every 3 frames:
 - the same state chain at every cap (`Grab` -> `Zip` -> `Traversal BeamNub Grab Ceiling` -> `CeilingJump` ->
   `Grab Air` -> ...), three hooks in a row at every cap; no zip ended without a grab, no wall run at a ceiling hook;
 - the zip switches to the hook grab 90-130 units before the hook at every cap (20 fps moves ~55 units a frame), so
@@ -478,8 +475,8 @@ chain and the Z2_OS_RN06c cross, at 60, 30, 20 fps and a cap alternating 20 / 40
 Not covered then: a pad, places other than these two, frame rates below 20, and the exact spots of the report (no save
 or location in it).
 
-Second pass (2026-12-10, work/lowfps2 with the new `hitch=`, `pad=`, `jumpat=` options, recipe in docs/test-recipes.md;
-5 launches): **still nothing frame-rate dependent.**
+Second pass (2026-12-10 with the new `hitch=`, `pad=`, `jumpat=` options; 5 launches): **still nothing frame-rate
+dependent.**
 - **Single long frames** (a Sleep of 100 / 300 / 500 ms on the game thread) mid-zip, right before the grab switch
   (target 167-217 units away), on the hook grab and in the CeilingJump, at 60 / 30 / 20 fps base (36 tries): the engine
   clamps dt to 0.1 s (see the climb fix), so a hitch of any length is one 0.1 s step: the zip moves exactly 110 units
@@ -535,7 +532,7 @@ Second pass (2026-12-10, work/lowfps2 with the new `hitch=`, `pad=`, `jumpat=` o
   early at high frame rates, not low ones. (Found in the third pass, below: the wall hooks of RN06c are reached by a
   vertical wall run from the pit floor under them.)
 
-### Third pass: traversal and platforming at low frame rates (2026-12-10, work/lowfps3)
+### Third pass: traversal and platforming at low frame rates (2026-12-10)
 
 Player report (same player): at 20-40 FPS Death Grip hooks send Death into a wall run or backwards / sideways, and they
 got "stuck permanently in a lot of places" (a trainer's super jump got them out). Result: **still nothing that breaks
@@ -570,8 +567,7 @@ by the shared PlayerState update 0x1406195E8 (the velocity goes to the character
 | DistanceToLedgeEdgeConditional | 0x1404BAE14 | stored hand distance (+0x1C0) vs parameter | positions | none |
 | Gravity | 0x14051E4FC | v -= gravity x scale x dt, then the move by v x dt (semi-implicit Euler) | yes, with a step error | the apex is lower by about v0 x dt / 2: measured below |
 
-**Measurements** (an in-game check movement rounds, 3 launches, recipes in docs/test-recipes.md "Traversal at low frame
-rates"):
+**Measurements** (an in-game check movement rounds, 3 launches):
 - Running jump on flat ground (Z1_OS_03 meadow, 3 tries per cap, all identical within 1 unit): apex 59 / 56 / 53 / 55
   units, distance 164 / 160 / 156 / 156, air time 0.68 / 0.67 / 0.65 / 0.65 s at 60 / 30 / 20 / alternating 20 / 40.
   One 100 / 300 / 500 ms frame (one 0.1 s step) in the rising jump: apex -4 units at 60 and 20, distance -3. Death's
@@ -601,12 +597,11 @@ rates"):
 - Not covered: a jump to a ledge grab (no ledge spot reachable by goto found; the wall run tops out in a cling here),
   a long horizontal wall run, frame rates under 20, a real pad.
 
-### Fourth pass: the player's spot, the whole RN02a section (2026-12-10, work/swingkotd)
+### Fourth pass: the player's spot, the whole RN02a section (2026-12-10)
 
 Player report (same player): every swing fails except short ones, mostly "on the swing section from when you enter the
-world of the dead, hidden at the end of the bridge" = Z2_OS_RN02a under the Z2_OS_01 path (spot and recipe in
-docs/test-recipes.md "The whole RN02a section"). 3 launches, caps 60 / 30 / 20 / alternating 20 / 40. **Not reproduced:
-the same at every cap.**
+world of the dead, hidden at the end of the bridge" = Z2_OS_RN02a under the Z2_OS_01 path. 3 launches, caps 60 / 30 / 20 / alternating 20 / 40. **Not
+reproduced: the same at every cap.**
 - Hook 4 from the air past the first pillar: 20 of 20 tries at every cap (5 per cap), state chain `Fall > Grab Air >
   Zip > Grab Ceiling > CeilingJump` everywhere. Hook 5 is never a Deathgrip target from hook 4's jump (Grab Air at
   y ~24052, 330 short of it, then `Grab Air Miss`, at every cap): corruption crystals cover it in vanilla until broken.
@@ -623,10 +618,10 @@ the same at every cap.**
 - The probe without `mash` doesn't press in the CeilingJump: the gear target record only changes on a press, so "a
   hook in reach" never shows mid-chain.
 
-## How the pole jump help works (2026-12-11, work/polejump)
+## How the pole jump help works (2026-12-11)
 
 `src/fixes/polejump.cpp`, decision in `src/polejumplogic.h` (unit tested, tests/test_polejump.cpp). What the game does
-(static, Steam v1.0 exe; found in the Deathgrip swing passes, the fifth and sixth on work/swingmcp): on a pole (Traversal PoleClimb, vertical pillars
+(static, Steam v1.0 exe; found in the fifth and sixth Deathgrip swing passes): on a pole (Traversal PoleClimb, vertical pillars
 and chains) the only jump off is `--(OnPoleClimb)-(JumpBack)`: DirectionalStickConditional (vtable 0x14148EED8,
 evaluate 0x1403602F0) direction 5 = the controller's stick quadrant (its input state +0x110) is 3, the stick's
 camera-relative world direction 135..225 degrees from Death's facing, i.e. away from the pole, with the stick past the
@@ -659,15 +654,15 @@ stick), so both get the help. F2 Dev > Testing "Pole jump: stick away + Jump jum
 jumps off" (B), dev toolkit `polejump=<A><B>` (e.g. `polejump=00`); log lines `PoleJump: ...` (first 40 presses).
 
 Checked in game (2026-12-11, two background launches, virtual pad, RN02a pillar 1 reached from the ledge by hooks 1-3,
-then climbed to z ~1290-1343 of 928-1695, camera along the chain, Death facing the pillar; state by the game MCP on a
-local test build): Jump alone -> `PoleClimb JumpBack Launch` (fed stick (0.04, -1.00) / (0.01, -1.00), facing (0, 1, 0))
-at 30 and 60 fps; stick away + Jump in the same pad write -> `PoleClimb JumpBack` (log: quadrant 3, climb blocked) at 30
-and 60 fps, where with `polejump=00` the same input gave `PoleClimb MoveUp`; stick up alone -> `MoveUp` at 30 and 60
-fps; `polejump=00` + Jump alone -> stays in `Idle` (quadrant 4 = stick at rest). The first build fed nothing: with the
-stick at rest the controller never builds its camera basis (stale stack values), hence the rendered camera's axes. Not
-checked in game: the keyboard (the test layer's keys did not reach gameplay while the virtual pad was plugged in, not
-even Space on the ground; the keyboard map fills the same controller state, so the same hooks see it), and pillar 2 /
-other poles.
+then climbed to z ~1290-1343 of 928-1695, camera along the chain, Death facing the pillar; state read every frame by
+an external test tool): Jump alone -> `PoleClimb JumpBack Launch` (fed stick (0.04, -1.00) / (0.01, -1.00), facing
+(0, 1, 0)) at 30 and 60 fps; stick away + Jump in the same pad write -> `PoleClimb JumpBack` (log: quadrant 3, climb
+blocked) at 30 and 60 fps, where with `polejump=00` the same input gave `PoleClimb MoveUp`; stick up alone ->
+`MoveUp` at 30 and 60 fps; `polejump=00` + Jump alone -> stays in `Idle` (quadrant 4 = stick at rest). The first build
+fed nothing: with the stick at rest the controller never builds its camera basis (stale stack values), hence the
+rendered camera's axes. Not checked in game: the keyboard (the test layer's keys did not reach gameplay while the
+virtual pad was plugged in, not even Space on the ground; the keyboard map fills the same controller state, so the
+same hooks see it), and pillar 2 / other poles.
 
 v0.7.2 softlock (player report, 2026-12-12: "no way to jump to the wallrun" in the intro, keyboard and controller):
 the wall run off a pole beside a wall is the game's lean: sideways stick over 0.9 in the pole update gives `Traversal
@@ -677,32 +672,30 @@ left = quadrant 3 = away). A zeroed x as well as y in the press frame: the lean 
 (pre-held stick left + Jump: `polejump=10` and `11` -> LeanLeft, Idle; `00` and `01` -> WallRunL; same camera, same
 quadrant 3). Fix: A hides only y (the climb); x stays, so a lean keeps its own Jump move. B's fed stick still hides both.
 
-Full matrix (2026-12-12, work/poletest, `tools/session/polematrix.py`: per trial Death is put on the pole by teleport,
-the move is done, the `Traversal:` states that follow are compared between `polejump=00` and `11`; results in the
-session's `polematrix.txt`). Poles: RN02a pillar 1 (`rn1`), RN02a pillar 2 (`rn2`, keyboard only), the intro Z0_CF_Rm04
-pillar (`rm04`); virtual pad in one launch, keyboard in a second (the keyboard does not reach gameplay while the virtual
-pad is plugged in: the game uses the pad map). Moves: Jump tap / held 1 s; stick alone (climb up / down, TurnL / TurnR
-around the pillar, LeanLeft / LeanRight at the intro pillar); stick + Jump in the same frame; stick first, Jump 50 ms /
-0.5 s later (the lean + Jump wall run WallRunL / WallRunR From Pole, the side jump JumpRight). Everything matched 00
-except the intended Jump alone (00 nothing -> 11 JumpBack) and stick away + Jump in the same frame on the RN02a pillars
-(00 MoveDown -> 11 JumpBack). Pairs that differed had a different raw stick (the catch faces Death 0 or 180 degrees and
-the camera drifts) and showed the game's own mapping (stick y -1 MoveUp, +1 MoveDown, sideways Turn) in both modes. One
-FAIL, fixed: stick held away **before** Jump (already climbing). A blocked the climb for 0.25 s but the JumpBack never
-came: `MoveUp > Idle > MoveUp` (a stutter) where 00 just climbed. A sweep with the block forced for any lead (dev
-`polejump=11/1000`): stick 0 ms before Jump -> JumpBack (2 of 2); 16, 18, 37, 50 ms and 0.5 s -> the climb, never a
-jump. One frame of stick already starts the climb and JumpBack is not reachable from a climb. A now acts only for a
-stick that left rest in the press frame or after it (`kLead` = 0; dev `polejump=<AB>/<ms>` sets another lead). Not
-covered: Steam Input, chains (only pillars), frame rates under 60 for the lead rule.
+Full matrix (2026-12-12; per trial Death is put on the pole by teleport, the move is done, the `Traversal:` states
+that follow are compared between `polejump=00` and `11`). Poles: RN02a pillar 1 (`rn1`), RN02a pillar 2 (`rn2`, keyboard only), the intro
+Z0_CF_Rm04 pillar (`rm04`); virtual pad in one launch, keyboard in a second (the keyboard does not reach gameplay
+while the virtual pad is plugged in: the game uses the pad map). Moves: Jump tap / held 1 s; stick alone (climb up /
+down, TurnL / TurnR around the pillar, LeanLeft / LeanRight at the intro pillar); stick + Jump in the same frame;
+stick first, Jump 50 ms / 0.5 s later (the lean + Jump wall run WallRunL / WallRunR From Pole, the side jump
+JumpRight). Everything matched 00 except the intended Jump alone (00 nothing -> 11 JumpBack) and stick away + Jump in
+the same frame on the RN02a pillars (00 MoveDown -> 11 JumpBack). Pairs that differed had a different raw stick (the
+catch faces Death 0 or 180 degrees and the camera drifts) and showed the game's own mapping (stick y -1 MoveUp, +1
+MoveDown, sideways Turn) in both modes.
+One FAIL, fixed: stick held away **before** Jump (already climbing). A blocked the climb for 0.25 s but the JumpBack
+never came: `MoveUp > Idle > MoveUp` (a stutter) where 00 just climbed. A sweep with the block forced for any lead
+(dev `polejump=11/1000`): stick 0 ms before Jump -> JumpBack (2 of 2); 16, 18, 37, 50 ms and 0.5 s -> the climb, never
+a jump. One frame of stick already starts the climb and JumpBack is not reachable from a climb. A now acts only for
+a stick that left rest in the press frame or after it (`kLead` = 0; dev `polejump=<AB>/<ms>` sets another lead).
+Not covered: Steam Input, chains (only pillars), frame rates under 60 for the lead rule.
 
-### Seventh pass: jitter, tap loss, long swings, measured per frame (2026-12-11, work/gripfps)
+### Seventh pass: jitter, tap loss, long swings, measured per frame (2026-12-11)
 
-Player report (same player, 20-40 fps with drops): "every single swing except when it's small", wall runs, Death going
-backwards. Method: the game MCP (local work/gamemcp) with a frame-time jitter on the game thread (`jitter lo=20 hi=40
-spike=<p> spikelo/spikehi=<ms>`: each frame stretched to a random 25-50 ms, spikes of 80-150 / 200 ms), per-frame tracks
-of the move state, position, heading, camera and what XInputGetState handed the game (`xi.*`), Death driven by the
-virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.py`, `swing.py`, `longswing.py`, `rm10.py`,
-`hookat.py`). Data: `build/session/gripfps/L<n>`.
-- Launch 1-2 status (2026-12-11):
+Player report (same player, 20-40 fps with drops): "every single swing except when it's small", wall runs, Death
+going backwards. Method: an external test tool with a frame-time jitter on the game thread (each frame stretched to
+a random 25-50 ms, spikes of 80-150 / 200 ms), per-frame tracks of the move state, position, heading, camera and what
+XInputGetState handed the game, Death driven by the virtual pad as a player would.
+- First two launches:
   - **Tap loss (pad)**: the game calls XInputGetState once per frame (1.0 calls / frame at 60 and 20 fps), so a press
     is seen only when it spans a frame start: at a steady 20 fps 20 ms taps 4 of 6 seen, 35 ms 5 of 6, 50 / 70 ms 6 of
     6; with 20-40 fps + 8% spikes of 80-150 ms: 50 ms 4 of 6, 80 ms 5 of 6, 120 ms 6 of 6. Every press the poll saw
@@ -720,7 +713,7 @@ virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.py`, `swing.py
   - The zip itself runs at a constant ~1100 units/s from its first frame (18 units a frame at 60, 26-110 under jitter):
     a long zip takes no bigger steps than a short one.
   - DS2Fix doesn't change the game's dt (only the test freeze / time scale); the engine clamps dt to 0.1 s.
-- Launch 3 status:
+- Third launch:
   - **Reach, read live** (`player.getActiveGear()` -> `death_ghosthook`'s PlayerGearGhostHookDesc): MaxHookDistance 600,
     MinHookDistance 10, MaxHookAngle 20, MaxHookGrabDistance 600, MaxHookGrabAngle 180, ZipMaxAllowedAngle 20,
     SwingMaxAllowedAngle 35, SwingAngleMinDistance 300, SwingLength 350, ExtendSpeed 10000, GenericGrabSpeed 3000.
@@ -736,7 +729,7 @@ virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.py`, `swing.py
     with the next hook at the same height D ahead, it is in reach (600) while (D - 375 t)^2 + dz(t)^2 < 600^2; for
     D = 900 that is 0.84-1.26 s into the swing at 60 fps and 0.85-1.22 s at 20 fps (the window 12% shorter); the
     longest reachable gap drops from about 955 to about 940 units. Small, not "every long swing".
-- Launch 4 (no virtual pad, keyboard / mouse through Raw Input): the game read every raw event (`ri.mdown` counted all
+- Fourth launch (no virtual pad, keyboard / mouse through Raw Input): the game read every raw event (`ri.mdown` counted all
   6 downs per length) and still lost short presses: middle click (the gear button) at 20 fps 10 / 20 / 35 / 60 ms ->
   4 / 3 / 4 / 6 of 6 started a Grab; Space (jump) 10 / 20 / 35 / 60 ms -> 2 / 3 / 6 / 6 of 6 jumps; 20-40 fps with
   spikes: 100 ms clicks 5 of 6. The keyboard device keeps a state byte per key (0x140752060: `+0x28[vk]`, an event 3 /
@@ -746,13 +739,13 @@ virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.py`, `swing.py
   one XInputGetState call, keyboard and mouse folded into a held state), so a press made and let go between two frame
   starts is dropped. At 20 fps that is about half of the quick taps (20-35 ms), and in a frame spike (100-150 ms) an
   ordinary 80-120 ms press. In a swing a dropped press means no `Grab Air`: Death flies on and falls. Reproduced on
-  RN02a (launch 5, 20 fps, 25 ms RT taps at a random moment in each CeilingJump): latch off 3 of 3 runs fell after
+  RN02a (20 fps, 25 ms RT taps at a random moment in each CeilingJump): latch off 3 of 3 runs fell after
   hook 1 or 2 (`KillRegion - Death ReaperSave Fall`); latch on 3 of 3 runs took hooks 1-3 and the pillar. (With the
-  taps fired right after a `state` answer, i.e. at the same point of every frame, none were lost: the loss depends on
+  taps fired right after a state read, i.e. at the same point of every frame, none were lost: the loss depends on
   where in the frame the press falls.) What this doesn't explain: the wall runs and "backwards" (the pole jump's
   design and stick-relative directions, earlier passes), and why only long swings: a quick press is lost on any
   swing, but on a short one the next hook stays in reach long enough to press again.
-- **Fix** (work/gripfps, `src/inputlatchlogic.h`, input.cpp "Short presses", always on since 2026-12-12; dev
+- **Fix** (`src/inputlatchlogic.h`, input.cpp "Short presses", always on since 2026-12-12; dev
   `sw=shortpresses=0` switches it off for comparisons): a press that starts and ends between two of the game's reads is kept for one frame.
   Raw Input: a release that arrives in the frame of its press (frame counter `framelimiter::Frame()`; auto-repeat
   keeps the first press's frame) is taken out of the event (keyboard Message 0, which the key handler skips; the
@@ -762,7 +755,7 @@ virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.py`, `swing.py
   Pad: a thread polls the slots the game reads (every 4 ms, only slots the game read successfully within 1 s) and
   notes buttons / triggers (over 30) that went down after the game's last read; the game's next read gets them as down
   once. A held button, a press the game already saw and every later release keep their timing.
-- Launch 5-6 checks (latch off / on, same session): pad 20 ms taps at 20 fps 3 / 6 -> 6 / 6 acted on; at 60 fps a
+- Checks with the latch off / on: pad 20 ms taps at 20 fps 3 / 6 -> 6 / 6 acted on; at 60 fps a
   120 ms press is 7-8 frames down either way and a 20 ms tap 1 frame either way. Raw: middle click 10 / 20 / 35 ms at
   20 fps 1 / 5 / 3 -> 6 / 6 / 6 of 6; Space 10 / 20 ms 2 / 1 -> 6 / 6; at 60 fps a 5 ms click 2 -> 6 of 6, a 120 ms
   click 6 / 6 either way; a held D key walks 118.3-118.8 units in 0.5 s either way; no key left held afterwards.
@@ -772,26 +765,26 @@ virtual pad as a player (`tools/mcp/play/` on work/gamemcp: `grip.py`, `swing.py
   (unchanged) and its Soul Splitter gear-button handling (only with Soul Splitter selected; the Deathgrip record
   holds the last hook during a chain, so presses pass). Not measured: a real long-swing route (the Rm10 hooks are not
   a straight swing; the 923-unit hook is 56 degrees off the swing line), a real pad's timing (the virtual pad's
-  `padset` from the channel thread stands in for it), keyboard / mouse with a real device.
+  set from the test tool stands in for it), keyboard / mouse with a real device.
 
-### Eighth pass: played like a person, the hook's release window (2026-12-11, work/gripwindow)
+### Eighth pass: played like a person, the hook's release window (2026-12-11)
 
-Goal: reproduce the player's wall runs and "Death going backwards" with human-like input. Method: the game MCP (local)
-driving the virtual pad like a person (`tools/mcp/play/human.py` on local/gripwindow-mcp: 80-150 ms presses after a
+Goal: reproduce the player's wall runs and "Death going backwards" with human-like input. Method: an external test
+tool driving the virtual pad like a person (80-150 ms presses after a
 180-320 ms reaction to what was on screen, the left stick held toward the next hook as seen through the camera and
 refreshed every 0.12-0.25 s with +-10 degrees of noise, the camera left alone or nudged with the right stick, a random
-start offset of the camera), per-frame tracks with the Deathgrip target's position (`grip.pos`), the stick the character
-got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripwall/L<n>`.
-- Launch 1 (24 runs, RN02a ledge -> hooks 1-3): a wall-run scan (an in-game check `scan=`) finds wall-run walls on both
-  sides of the chain (+0x8C 0.5 objects, steep faces at x about -9150 and -8070, y 22050-24700, z 1040-1890), about 540
-  units to each side of the hooks. In the runs: **no wall run; one "backwards" kind found, and it depends on frame
+start offset of the camera), per-frame tracks with the Deathgrip target's position (`grip.pos`), the stick the
+character got (+0xA00 / +0xA04) and the XInput state.
+- First launch (24 runs, RN02a ledge -> hooks 1-3): a wall-run scan (an in-game check `scan=`) finds wall-run walls on
+  both sides of the chain (+0x8C 0.5 objects, steep faces at x about -9150 and -8070, y 22050-24700, z 1040-1890), about
+  540 units to each side of the hooks. In the runs: **no wall run; one "backwards" kind found, and it depends on frame
   spikes**: Death stays in `Traversal BeamNub Grab Ceiling` for the whole 2.3 s animation instead of being released into
   the `CeilingJump` (normally 0.45 s after the grab), then `Traversal Fall` -> `Pushoff FaceAway` turns him round
   (heading 0 -> 180) and he falls backwards into the pit (`Fall From Nub Dismount`, KillRegion). Hangs: 0 of 33 grabs at
   a steady 60 / 40 / 30 / 20 fps, 4 of 21 grabs at 20-40 fps with 8% spikes of 80-200 ms (2 of 12 with the input latch
   off, 2 of 9 with it on: the latch doesn't matter). Every hang had a frame of 118-194 ms (one 0.1 s step after the
   engine's dt clamp) across 0.38-0.50 s of the grab; grabs with a 85 or 104 ms frame there were released.
-- Cause (static, confirmed in launch 3 with a debug log of every windowed transition): the release is a transition
+- Cause (static, confirmed in a later launch with a debug log of every windowed transition): the release is a transition
   with an input window. A window (CharTransitionDesc InputWindowID) has a transition frame +0x20, start +0x24, end
   +0x2C and fire frame +0x30, in 30 fps frames. The conditional update (0x14035F864) evaluates the condition until it
   is true inside [start, end] (+0x11 "seen", 0x14035F97C..0x14035F9B3); once seen it counts as true without
@@ -807,10 +800,10 @@ got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripwall/L<n>`.
   hang, 0 of 3); a steady 12 fps steps 0.419 -> 0.502 (hangs 2 of 3, 1 of 3); spikes of 100 ms or more (dt clamped to
   0.1) do it whenever they fall there. Other states use the same windows (combos, other traversal): the fix covers
   all of them.
-- First fix attempt (launch 2-3, discarded): accepting a window [start, end] stepped over in one frame let the
+- First fix attempt (discarded): accepting a window [start, end] stepped over in one frame let the
   fallback (transition 1, window 14..15) through: Death dropped off the hook (`Fall From Nub Ceiling Dismount`) in 4 of
   5 spiked crossings instead of hanging.
-- Fix (work/gripwindow, `src/fixes/animwindow.cpp`, decision in `src/animwindowlogic.h`, unit tested): two mid hooks
+- Fix (`src/fixes/animwindow.cpp`, decision in `src/animwindowlogic.h`, unit tested): two mid hooks
   in the conditional update. `animwindow.windowCheck` (0x14035F97C) notes each windowed conditional's animation time;
   `animwindow.fireCheck` (0x14035F946, the fire check of a seen conditional) compares this frame's time with the last
   frame's: stepped from before the transition frame to past the fire frame inside one frame -> the game is shown the
@@ -818,17 +811,17 @@ got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripwall/L<n>`.
   would). Nothing changes for a frame that lands in the range. F2 Dev > Testing "Moves: windows crossed in one frame
   count" (on), dev toolkit `animwindow=0|1`, log `AnimWindow: transition frames 13..15 (window 0..15) of ... stepped
   over in one frame (time 0.501, dt 0.100): taken|lost (switch off)` (first 40).
-- Launch 4 (the fix, same session switched off / on; `tools/mcp/play/window.py` on local/gripwindow-mcp): one 150 ms
+- With the fix (switched off / on in one launch): one 150 ms
   frame at 0.33-0.39 s into each grab at 30 fps: off 3 hangs in 7 grabs, on 0 in 24 (4 steps over the range caught,
   all `CeilingJump`); a steady 12 fps: off 1 hang in 3, on 0 in 4 (3 caught); human-like runs at 20-40 fps with 8%
   spikes of 80-200 ms, fix on: 0 hangs in 15 grabs (1 caught). Every caught one went into the `CeilingJump`.
-- What a player does in the hang (launch 2, fix off): stick toward either side wall, back or forward + A, + RT:
+- What a player does in the hang (fix off): stick toward either side wall, back or forward + A, + RT:
   nothing reaches the game's grab state; the hang ends the same way (`Pushoff FaceAway`, fall).
 - **Not reproduced: wall runs.** 0 wall-run states in 64 human-like runs (20 / 30 / 40 / 60 fps, 20-40 with spikes,
   latch on and off, camera off by up to 50 degrees, stick toward the next hook or straight up) and the forced hangs,
   although wall-run walls stand 540 units to both sides of the chain. "Backwards" reproduced only as the hang's
   push-off (and, from the earlier passes, the pole jump's design and camera-relative stick directions).
-- The input latch (seventh pass) doesn't matter here: hangs with it off 2 of 12, on 2 of 9 grabs (launch 1); the
+- The input latch (seventh pass) doesn't matter here: hangs with it off 2 of 12, on 2 of 9 grabs (first launch); the
   presses were ordinary (80-150 ms) and the release needs no press at all.
 
 ## Jump camera hold and Teleport Slash (reported in play, 2026-12-13)
@@ -837,7 +830,7 @@ got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripwall/L<n>`.
   puts Death at the target in one camera update. The hold took it as an air attack take-off and kept the pre-dash
   height: at a target 69 units higher (Z1_OS_RN01A 21318,156,13108) the held camera sat 53 below the game's for
   0.25 s, then the lift rule (ground touched above the take-off height) stepped it up 55 units in one frame; in the
-  user's session the release after it took 10.6 s and started 82 units / 22.5 deg off the game's camera.
+  reported session the release after it took 10.6 s and started 82 units / 22.5 deg off the game's camera.
   `jumpcam::IsTeleportName` ("teleport" in the move state name) now never starts a hold (like a roll). Retest: 4
   casts with the hold on, 0 holds, rendered = game camera. The skill only fires on the ground (12 casts with Death
   put 55-90 units up never fired), so a teleport inside a running hold isn't handled.
@@ -872,15 +865,15 @@ got (+0xA00 / +0xA04) and the XInput state. Data: `build/session/gripwall/L<n>`.
   distance). Since 2026-12-05 the zoom and FOV change are left out like on foot: the aim camera's distance and FOV are
   the riding camera's just before the aim (the game's aim camera: 150 / 55); focus height and pitch limits are the
   game's, no aim higher.
-- **Riding a construct** (#7; `camera.cpp` AimBlendDetour, `appearance.cpp` ConstructPlayer, `sacrificescript.cpp` Poll,
-  `cheats.cpp` top-up): while the construct's arm aims, the game's getPlayer returns the construct
+- **Riding a construct** (#7; `camera.cpp` AimBlendDetour, `appearance.cpp` ConstructPlayer, `sacrificescript.cpp`
+  Poll, `cheats.cpp` top-up): while the construct's arm aims, the game's getPlayer returns the construct
   (`construct_ridable/construct_ridable`, class chain `Construct_Player`, `Mount`, `Player`), not Death; the gear
   owner's mounted flag stays off. Before 2026-12-18 the aim camera got the on-foot values (log: game distance 285 ->
-  200, side 130 -> 0, FOV 65 -> 45); now an aim state whose player's class name has "construct" is left to the game. On
-  the first aim after mounting, appearance's head-piece pass (every tick) and inventory scan walked the construct as
-  Death: an access violation at exe+0xfc40c, caught, with a crash dump and a 170-180 ms frame (log: "slowest listener
-  appearance.cpp"). Appearance, the Sacrifice watcher and the god mode top-up now skip a construct player. Checked
-  2026-12-18 at 2560x1080 (MCP session gamemcp-2026-12-18-11): `goto=Z1_MD3_Rm07/17040,17728,14400`,
+  200, side 130 -> 0, FOV 65 -> 45); now an aim state whose player's class name has "construct" is left to the game.
+  On the first aim after mounting, appearance's head-piece pass (every tick) and inventory scan walked the construct
+  as Death: an access violation at exe+0xfc40c, caught, with a crash dump and a 170-180 ms frame (log: "slowest
+  listener appearance.cpp"). Appearance, the Sacrifice watcher and the god mode top-up now skip a construct player.
+  Checked at 2560x1080: `goto=Z1_MD3_Rm07/17040,17728,14400`,
   `face=16896,17728,14375`, pad B (Mount), LT: no exception, the arm fires (RT), Sacrifice is taken up again after
   getting off.
 - **Arena fights after the last wave** (`src/fixes/arena.cpp`, `arenalogic::PointSet`, unit tested): the game empties a
@@ -1058,8 +1051,8 @@ never sets the instance's skipped flag. The pre-rendered videos are Skippable sc
 keys by setting the instance's skipped flag before its update (`HandlesGameSkippable`): the game's own skip path, whose
 onSkipped their scripts handle (logged `skipped <scene> ... with the game's own skip (skip prompt hidden)`).
 
-**Keyboard in the game's own Skippable scenes** (the TODO "Story cutscene prompt", game test 2026-12-14, session
-scenechk): with both options on, those scenes keep the game's prompt routine (0x14030AF0C), and its key check misses
+**Keyboard in the game's own Skippable scenes** (game test
+2026-12-14): with both options on, those scenes keep the game's prompt routine (0x14030AF0C), and its key check misses
 keyboard presses for the show there as in DS2Fix's scenes: CS03 (`scene=Z0_CF_Rm09_Cutscene_3_Cinematic`) Enter, W,
 Enter showed nothing, a left click showed "Skip" and Enter then confirmed it; Nathaniel's spawn scene (Z3_AO_05) W, W
 nothing. Its confirm still takes any key held. Fix (always on; dev `sw=gamekeys=0` turns it off for comparisons):
@@ -1129,7 +1122,7 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    for a scene that can't be skipped).
 5. The skipping press is kept from the game (a raw keyboard filter; a left click, which skips too, by the raw mouse
    filter): while such a scene plays, the skip key's and the click's press and release never reach it.
-   **Esc pauses in every scene and never skips** (user decision 2026-12-07). Until then Esc skipped these scenes at
+   **Esc pauses in every scene and never skips** (a design decision). Until then Esc skipped these scenes at
    once (and after a skip stayed blocked until the keys held at the skip were released + 200 ms, as an Esc skip
    opened the pause menu 0.1 s later), and in the game's own Skippable scenes with the prompt shown it showed and
    confirmed the game's prompt instead of pausing (with the prompt hidden it paused, `g_nativeUntilMs`). Now Esc
@@ -1141,7 +1134,7 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    over (for the game's Skippable scenes to the `je` target, DS2Fix's scenes aren't sent into it) while Esc is down
    and 0.15 s after its release (`cutscenelogic::PromptKeptFromEsc`; Esc state from the raw keyboard filter, checked
    against the physical key for a release lost to a focus change). The scene then runs that moment as with the prompt
-   hidden, where the game opens its pause menu on Esc's release (user-confirmed with the prompt hidden). Other keys,
+   hidden, where the game opens its pause menu on Esc's release (confirmed in play with the prompt hidden). Other keys,
    the click, Enter and Space and the pad work as before.
    **The prompt's key picture.** The prompt is `_root.cinemaHelper.internal_mc` of hudcanvas.swf (the text
    `$UI.HUD.SkipCinema` next to the external image `!button_cancel-nopack`; the movie's other use of that image, the
@@ -1180,7 +1173,7 @@ point never fire, so DS2Fix doesn't use it as is (`src/fixes/cutsceneskip.cpp`):
    (the Samael boss intro, 12 s): start -> control off -> 5 s -> Death `Special - Walk Forward`; the scene's own
    VisScript event `EndWalk` at 12.0 s sets him back to `Idle - Move`. Skipped at 3.3 s, `EndWalk` fired in the
    fast-forward, the finish gave control back and 1.7 s later the walk started with nothing left to end it: Death
-   stuck in a slow scripted walk. `tools/cutscenelate.py` lists the scenes whose start chain (through those outputs)
+   stuck in a slow scripted walk. A local script over the level data lists the scenes whose start chain (through those outputs)
    sets Death's move state later than the table says; the seven where that state holds him or ends such a hold were
    raised / added (`Intro_Cine` waited until 5.3 s; now the walk's delay runs in the skip itself, see 4). As a
    safety net for any scene (`cutscenelogic::AfterSkip`), from the skip until the scene's natural end + 1 s, while
@@ -1243,20 +1236,20 @@ How the game skips a line (exe, all vanilla):
   by picking a topic (0x1403E0CF4, at 0x1403E0F54). Ending the conversation (0x1405A4DD8, also what the DialogExit
   action calls, 0x1403E03A8) clears the frames but not the flag.
 
-So a conversation that ends while the flag is set, without reaching the wheel step or a topic pick, leaves it set: in
-every later talk Space / A skips nothing until a topic wheel shows (which clears it); the interact key keeps working.
-Thane's last topic before Alya's talk was the sparring one (DLG_Z1_MAKER_WARRIOR_OPTION_FIGHT_START), whose actions are
-only `onStartDeathFight` and DialogExit: no VO line, so the early-wheel check runs once DialogExit has started (its end
-waits for the stage camera) with the outer topic list still on the stack. That fits the report: Thane's talk ended into
-the fight, Alya's intro (the next talk) didn't skip, her wheel cleared it, the talk after skipped. Not yet checked in
-game (see docs/TODO.md).
+So a conversation that ends while the flag is set, without reaching the wheel step or a topic pick, leaves it set:
+in every later talk Space / A skips nothing until a topic wheel shows (which clears it); the interact key keeps
+working. Thane's last topic before Alya's talk was the sparring one (DLG_Z1_MAKER_WARRIOR_OPTION_FIGHT_START), whose
+actions are only `onStartDeathFight` and DialogExit: no VO line, so the early-wheel check runs once DialogExit has
+started (its end waits for the stage camera) with the outer topic list still on the stack. That fits the report:
+Thane's talk ended into the fight, Alya's intro (the next talk) didn't skip, her wheel cleared it, the talk after
+skipped. Not yet checked in game.
 
-The fix (`src/fixes/dialogskip.cpp`, always on): the flag only means something while a dialog runs, so every frame (game
-thread) DS2Fix reads the manager (pointer from `dialogskip.managerRef`, the `mov rax, [rip+X]` in the onButtonUp
+The fix (`src/fixes/dialogskip.cpp`, always on): the flag only means something while a dialog runs, so every frame
+(game thread) DS2Fix reads the manager (pointer from `dialogskip.managerRef`, the `mov rax, [rip+X]` in the onButtonUp
 handler; the pattern ends on its `cmp [rax+0x38], 0`) and, once the flag has been on for 0.5 s with no dialog frames
 (+0xC0 == 0), sets it back to 0 (`dialogskiplogic::Watch`), logging `DialogSkip: ... cleared` (at most one line a
 minute, the clears in between counted). While a dialog runs it is never touched, so the early wheel works as in the
-game. Not checked in game yet (docs/TODO.md, In progress).
+game. Not checked in game yet.
 
 ## Leaving a conversation while the NPC still speaks (vanilla)
 
@@ -1487,9 +1480,8 @@ draw is the game's own (1366x768, a hair wider than 16:9, is 0.2 px apart and al
 init's values over a live resolution change (Options > Video; seen in run35 at 2560x1440 -> 1920x1200), so after one its
 markers sit where they sat at the start size, at any aspect; the fix places them for the new size, which at 16:9 and
 narrower equals the game's own init at that size (`minimaplogic::FreshGame`, unit tested). The waypoint is drawn in the
-same pass and follows. The probe switches it off for comparison. an in-game check (recipe in test-recipes.md) also reads
-each marker's place on screen through a mid hook in the base MapTileIcon HUD draw (`kMinimapIconPos`, installed only for
-the probe).
+same pass and follows. The probe switches it off for comparison. an in-game check also reads each marker's place on
+screen through a mid hook in the base MapTileIcon HUD draw (`kMinimapIconPos`, installed only for the probe).
 
 ### The minimap's place on wide screens
 
@@ -1601,8 +1593,9 @@ is drawn from the bar's solid part to the screen's edge, in a clip of its own un
 `ds2fixSides`, in the save list inside m_PageMC, above its background). The heights were measured at 2560x1080; Options and Mod
 Settings have their title 37 units lower. The self-check sees that they reach the edge, not that they line up: look at a picture.
 
-**Wide-screen self-check** (test sessions, `SelfCheck` in dialogwide.cpp): one line per movie and showing, `Menus: check '<movie>'
-2560x1080: ok`, from the background's bounds read back from the movie; tools/regress.py counts them for 17 screens.
+**Wide-screen self-check** (test sessions, `SelfCheck` in dialogwide.cpp): one line per movie and showing, `Menus: check
+'<movie>' 2560x1080: ok`, from the background's bounds read back from the movie; the regression run counts them for 17
+screens.
 
 **Pictures sized once at the start** (`resolution.cpp` ResizePictures, `smallfix::PictureSize`): 0x1401193C0 makes three square
 targets of the largest power of two not above the screen's height: app +0x210 (Death in the inventory), and the views at +0x218
@@ -1755,11 +1748,10 @@ takes it away (from `enableOmniLight(false, now)` at `0x14052447C`, the end of t
 `0x140524904`, and the actor's removal from the world `0x140519AD0`, which runs for every actor on a level unload and on
 exit): it removes the light from the scene (`0x14095EA14`), then `lock dec [light+8]` (at 0: the `0xDEADDEAD` mark and
 the deleting destructor), then **again** on the same pointer, then clears `[actor+0x258]`. So the first release frees
-the light and the second decrements freed memory. Measured with a temporary hook (session 2026-12-08, exitcrash): count
-1 before every release; right after it the freed light's count word was `0xDEADDEAC` at the exit (destroyed, then
-decremented) and `0x12A` at a level load (the memory already reused: the decrement hit someone else's data). It faults
-only when the freed light's page is gone, hence ~1 crash in 17 closes at that spot. The crash stack (+0x5248BA,
-+0x519E83) is the world removal path.
+the light and the second decrements freed memory. Measured with a temporary hook: count 1 before every release; right
+after it the freed light's count word was `0xDEADDEAC` at the exit (destroyed, then decremented) and `0x12A` at a level
+load (the memory already reused: the decrement hit someone else's data). It faults only when the freed light's page is
+gone, hence ~1 crash in 17 closes at that spot. The crash stack (+0x5248BA, +0x519E83) is the world removal path.
 
 Fix (`fixes/actorlight.cpp`, always on): a mid hook on the first release (`patches::kActorLightRelease`, `0x140524AF5`)
 jumps to the second one (`0x140524B13`) while the light's count is a live one (`smallfix::SkipFirstLightRelease`, test
@@ -1840,8 +1832,8 @@ afterwards (default 600) it logs the layout again whenever the inventory shows a
 PASS|FAIL|SKIP` sums up both parts. Nothing is saved. File content `logonly` only logs the containers. Every run also
 lists every item of every container (`Check: item <container>[<index>] <class>`, with `equipped`, `new` and `NOT SAVED`
 when the save writer's +0x314 / +0x318 fields are set) at the start and again at the end, so a report of missing items
-can be checked against what the containers hold. For a saved game without the game running, `tools/saveinventory.py`
-gives the per-category counts.
+can be checked against what the containers hold. For a saved game without the game running, a local save reader gives
+the per-category counts.
 
 ## How turning Death in the inventory works
 
@@ -1952,11 +1944,11 @@ Which looks have a head piece (sweep, 2026-12-09, all 51 shoulder looks of `appe
 Bone_Shoulder_L (Angel of Death, Ghoul, Crow, Maker, DLC F), Bone_Clavicle_L (Darksiders, Slayer D, Wanderer D),
 Bone_Spine2 (Slayer A-C, Necromancer, Wanderer B-C, DLC E, DLC G) or their own cloth / cape nodes (Necromancer A / D,
 Wanderer A / B, DLC E / G). Death's own head is merge slot `head` on Bone_Head (`death_head`, four parts): not a
-shoulder part, so it stays. Checked in game (session 2026-12-09, an in-game check sweep / catalog / watch): on / off
-live in gameplay and in the catalog's 3D Death (19 of 19 other parts in the preview, the head piece back in it when
-off), Crow and back to Abyssal, photo mode's hide and put-back, inventory opened / closed (the game puts the part back,
-it is taken out again in the same frame through the doll hooks or the next), a map load (new visual), a Soul Splitter
-split (3 bodies, 3 head pieces out, the pauldrons drawn; off / on live split) and a map load after it; no crash on exit.
+shoulder part, so it stays. Checked in game (an in-game check sweep / catalog / watch): on / off live in gameplay and in
+the catalog's 3D Death (19 of 19 other parts in the preview, the head piece back in it when off), Crow and back to
+Abyssal, photo mode's hide and put-back, inventory opened / closed (the game puts the part back, it is taken out again
+in the same frame through the doll hooks or the next), a map load (new visual), a Soul Splitter split (3 bodies, 3 head
+pieces out, the pauldrons drawn; off / on live split) and a map load after it; no crash on exit.
 
 ## How the shop popup fix works
 
@@ -2289,8 +2281,7 @@ Dead, level up, wrath full, quest updates, low health), from the PostEvent hook 
 No enemy sound names: allies, NPCs and Despair play the same footsteps and voices and a sound can't be tied to its
 creature (report 2026-12-08: "every unit says large enemy moving"). Placed world sounds get their side from Wwise
 (`AK::SoundEngine::Query::GetPosition` / `GetListenerPosition(0)`, exported; `SideOf`). `Rule::quiet`: shown once while
-the sound goes on (the heartbeat). Coverage of every sound-like name in the game data: `tools/soundcoverage.py` ->
-`docs/sound-coverage.md` (the Wwise banks are packed in media.upak, so the names are the data names with sound naming
+the sound goes on (the heartbeat). Coverage of every sound-like name in the game data was listed by a local script (the Wwise banks are packed in media.upak, so the names are the data names with sound naming
 conventions: an over-count).
 
 **Display**: `Board` (3 lines, newest at the bottom; a repeat of the same text refreshes its line; a full board drops its
@@ -2368,35 +2359,34 @@ the map outside the menus.
 nothing is written while remapping is off and the map was never changed. The raw pad isn't changed, so DS2Fix's own
 pad readers that stand for an action follow it: gearscroll's Soul Splitter filter takes the button `padbinds::GearButton()`
 names (Use gear's button while applied, else RT; `padbindslogic.h` `ButtonNow`, `Down`, `Clear`). The game's button
-prompts are text tokens, not checked against this map yet (see TODO).
+prompts are text tokens, not checked against this map yet.
 
 **The model.** 14 actions on the 14 buttons other than Start / Back, one action per button (`Valid`). DS2Fix's gear
-stepping (`gearscroll`, `[Gear] ControllerNext / ControllerPrev`, None = off by default) is a `Gear` (two `pr::Button`s,
-`kNoButton` = none): the action sitting on a gear button never reaches the game in gameplay, so its row *is* the gear
-stepping row (`StepOf`: 1 next, -1 previous; "DS2Fix: next gear"). Pressing button b for row a: `Same` (no change),
-`Taken` (another action has it: the screen asks, `Assign` swaps the two), `Menu` (Start / Back, refused) or `Trigger`
-(the swap would put a gear button on LT / RT, which gearscroll's XInput button filter can't read; refused). `Assign`
-moves the gear with the actions: a's row was a gear row -> that gear button is b now; the other action's was -> it goes
-to a's old button (next onto prev's button swaps the two gear buttons). Remapping off (2026-12-11, the player: the gear
-rows replaced the old Gear section's "Pad next / prev gear" choices and must work without the master switch, as those
-did): `Changeable` lets only the gear rows change, and the layout in use and on the screen is `Shown` =
-`GearOnly(gear)`: the game's defaults with Gear right / Gear left moved onto the gear buttons (`Assign` from the
-defaults), so the action that had the new gear button by default goes to D-pad right / left and no action is lost under
-gear stepping; everything else keeps the game's button. padbinds' tick writes the pad map whenever that layout isn't the
-default, remapping on or not. The same move is made in the player's stored `[Controller]` layout (`FollowInStored`: the
-stored action under the old gear button moves to b), so turning remapping on later keeps the gear row and hides no other
-action. A gear button no action has (Back) gets no gear row (the switch turns it off). Reset also writes None to both
-gear keys and is not greyed with remapping off. The switch (issue #4, 2026-12-16): D-pad left / right are the game's
-potions: GEAR_LEFT / GEAR_RIGHT use what ability hotkeys 4 / 6 hold (the HUD's two potion slots; the game's radial menu
-shows D-pad left on the health potion, right on the wrath potion; with the virtual pad D-pad right took a wrath potion,
-3 -> 2, with the gear buttons on None, and nothing with them on; D-pad left took a health potion with health missing,
-2026-12-17, gear buttons off and on LB + D-pad). Gear stepping sat on them by default and no row could turn it off. Now
-None is the default and the row **DS2Fix gear buttons** ("Gear buttons"; `[Gear] ControllerButtons`, since 2026-12-17 a
-Choice Off / Hold / Buttons without an ini key: `Setting::get / put`; `GearMode`) calls `padbinds::SetGear`: on =
-`TurnGearOn` (the buttons the potions are on: D-pad right / left, or the player's with remapping on; a potion on a
-trigger goes back to the D-pad first), off = `TurnGearOff` (None; with remapping off a potion that had moved with its
-gear button in the stored layout goes back to the D-pad). Since 14 actions fill the 14 buttons, each gear button always
-hides one action: the two potions, wherever the gear rows go. The `[Gear]` keys stay page-less settings (`set=` works).
+stepping (`gearscroll`, `[Gear] ControllerNext / ControllerPrev`, None = off by default) is a `Gear` (two
+`pr::Button`s, `kNoButton` = none): the action sitting on a gear button never reaches the game in gameplay, so its row
+*is* the gear stepping row (`StepOf`: 1 next, -1 previous; "DS2Fix: next gear"). Pressing button b for row a:
+`Same` (no change), `Taken` (another action has it: the screen asks, `Assign` swaps the two), `Menu` (Start / Back,
+refused) or `Trigger` (the swap would put a gear button on LT / RT, which gearscroll's XInput button filter can't
+read; refused). `Assign` moves the gear with the actions: a's row was a gear row -> that gear button is b now; the other
+action's was -> it goes to a's old button (next onto prev's button swaps the two gear buttons).
+Remapping off (the gear rows replaced the old Gear section's "Pad next / prev gear" choices and
+must work without the master switch, as those did): `Changeable` lets only the gear rows change, and the layout in use
+and on the screen is `Shown` = `GearOnly(gear)`: the game's defaults with Gear right / Gear left moved onto the gear
+buttons (`Assign` from the defaults), so the action that had the new gear button by default goes to D-pad right /
+left and no action is lost under gear stepping; everything else keeps the game's button. padbinds' tick writes the
+pad map whenever that layout isn't the default, remapping on or not. The same move is made in the player's stored
+`[Controller]` layout (`FollowInStored`: the stored action under the old gear button moves to b), so turning remapping
+on later keeps the gear row and hides no other action. A gear button no action has (Back) gets no gear row (the switch
+turns it off). Reset also writes None to both gear keys and is not greyed with remapping off.
+The switch (issue #4, 2026-12-16): D-pad left / right are the game's potions: GEAR_LEFT / GEAR_RIGHT use what ability
+hotkeys 4 / 6 hold (the HUD's two potion slots; the game's radial menu shows D-pad left on the health potion, right on
+the wrath potion; with the virtual pad D-pad right took a wrath potion, 3 -> 2, with the gear buttons on None, and
+nothing with them on; D-pad left took a health potion with health missing, 2026-12-17, gear buttons off and on LB + D-pad). Gear stepping sat on them by default and no row could turn
+it off. Now None is the default and the row **DS2Fix gear buttons** ("Gear buttons"; `[Gear] ControllerButtons`, since
+2026-12-17 a Choice Off / Hold / Buttons without an ini key: `Setting::get / put`; `GearMode`) calls `padbinds::SetGear`: on = `TurnGearOn` (the buttons the potions are on: D-pad right / left,
+or the player's with remapping on; a potion on a trigger goes back to the D-pad first), off = `TurnGearOff` (None; with
+remapping off a potion that had moved with its gear button in the stored layout goes back to the D-pad). Since 14
+actions fill the 14 buttons, each gear button always hides one action: the two potions, wherever the gear rows go. The `[Gear]` keys stay page-less settings (`set=` works).
 
 **Gear and potions together: LB + D-pad** (2026-12-17, the default, `[Gear] ControllerHold`, `gearcombologic.h`, gearscroll `OnPadCombo`).
 What the game does with these buttons (virtual pad in game, the player's state bytes, health, wrath and potion counts read
@@ -2444,14 +2434,14 @@ DS2Fix reads the raw pad (`input::ReadPad`) and takes the first press after ever
 Reserved shows a popup saying why, Taken shows "X is used by Attack. Press X again to swap" (a popup in the tooltip's
 look: a dimmer, a dark box with a light edge, the tooltip's text format at 22 px, centred on the visible stage); the
 same button again calls `padbinds::Assign` (ini written, layout stored, applied on the next game tick). Back / Esc
-cancel. The pad buttons down at the end stay blocked until released. Rows on a gear stepping button read "DS2Fix: next
-gear" / "DS2Fix: prev gear" (`modpagelogic::kGearStepText`, at most `kPadActionChars` so the text stays left of the
-icon) from the page's first draw; the popup names a gear row the same way. Rows greyed out: `padbinds::Changeable`
-(remapping off: all but the gear rows). Each row's icon shows `padbinds::Current()`'s button (with remapping off: the
-buttons the game uses). The first version of this (2026-12-11) put the screen into the Move List
-(CharacterMenu_MoveList) as a fifth category; the player preferred Mod Settings, and the game's getMoveList for that
-category crashed with controller prompts (no keyboard list: null read at `0x1401A7F69`). With a controller plugged in
-the pause menu has no Key Bindings row at all.
+cancel. The pad buttons down at the end stay blocked until released. Rows on a gear stepping button read "DS2Fix:
+next gear" / "DS2Fix: prev gear" (`modpagelogic::kGearStepText`, at most `kPadActionChars` so the text
+stays left of the icon) from the page's first draw; the popup names a gear row the same way. Rows greyed out:
+`padbinds::Changeable` (remapping off: all but the gear rows). Each row's icon shows `padbinds::Current()`'s button
+(with remapping off: the buttons the game uses). The first version of this (2026-12-11) put the
+screen into the Move List (CharacterMenu_MoveList) as a fifth category; Mod Settings was preferred, and the
+game's getMoveList for that category crashed with controller prompts (no keyboard list: null read at `0x1401A7F69`).
+With a controller plugged in the pause menu has no Key Bindings row at all.
 
 **Move guides.** The Move List's rows show moves through the game's text button replacement (scripts.obsp
 TextReplacementList: per platform package `ui_buttons_x360 / _xbox / _ps3 / _pc / _steam`, items
@@ -2464,12 +2454,12 @@ and are not rewritten (they show the game's default buttons).
 
 ## How the accessibility input options work
 
-Gate (2026-12-08): each `[Controls]` feature is disabled until checked in game (`accessinput.h`, rows greyed out, values
-read as off): `kLockOnToggleAvailable` (no controller state hook), `kHoldToMashAvailable` (no mash hook),
+Gate (2026-12-08): each `[Controls]` feature is disabled until checked in game (`accessinput.h`, rows greyed out,
+values read as off): `kLockOnToggleAvailable` (no controller state hook), `kHoldToMashAvailable` (no mash hook),
 `kAimAssistAvailable` (strength 0, AimAssist() returns at once), `kAutoRunAvailable` (no stick filter; a controller
 button's `AutoRun` counts as Same and isn't offered), `kCameraKeysAvailable` (no tick listener while auto-run is off
 too). `kRemapAvailable` (true since 2026-12-11) gates controller remapping (`[Controller]`); remapping itself is off by
-default (`[Controller] Remap = 0`) until the player confirms it: see [Controller bindings](#controller-bindings).
+default (`[Controller] Remap = 0`) until it is confirmed in play: see [Controller bindings](#controller-bindings).
 
 `src/fixes/accessinput.cpp`, decisions in `src/accessinputlogic.h` (unit tested, `tests/test_accessinput.cpp`). All off
 by default (`[Controls]`, `[Controller]`).
@@ -2561,7 +2551,7 @@ runs into such a page meanwhile faults and safetyhook's exception handler lets i
 guard is per hook only, and DS2Fix hooks from more than one thread at startup (the hook thread, and the game thread
 installing the shadow hooks from CreateDevice). Two hooks at once could each read the other's temporary protection as
 "old" and leave a shared trampoline page non-executable for good: the next thread to run a hook on it faulted and
-retried forever. That was a startup hang (2026-12-05, launch B: the game thread stopped right after creating the
+retried forever. That was a startup hang (2026-12-05: the game thread stopped right after creating the
 device, before the shadow size hook it had just installed, while the hook thread went on to the end). DS2Fix patches
 safetyhook's `trap_threads` at configure time (`cmake/safetyhook_serial.cmake`, idempotent, fails the configure if
 the function changed) so one trap runs at a time across the process.
@@ -2699,9 +2689,9 @@ dust/dustwanderbehavior). A far target makes TravelToTarget teleport him (Telepo
 then the Crow native teleportTo 0x1405549E0 moves him; `Behavior._shouldTeleport(distance)` or
 `hasForwardCollisionActor()`). **The bug**: with no waypoint of the filter near Death the list is empty, Target stays
 null, and in TravelToTarget he holds the "TakeOff Player" pose at one point in mid-air until Death comes within range of
-one (2026-12-10, Z1_OS_06 16238,275,12737 on Despair, game MCP tracks every frame: frozen 1.0 s and 1.4 s while riding
-on, over 10 s with Death stopped after 0.7 s of riding). **The fix** (src/fixes/dust.cpp, decision src/dustlogic.h, unit
-tests tests/test_dust.cpp): Dust is Death's script member `Crow` (class dust/dust, set as soon as Death is in a world);
+one (2026-12-10, Z1_OS_06 16238,275,12737 on Despair, tracked every frame: frozen 1.0 s and 1.4 s while riding on, over
+10 s with Death stopped after 0.7 s of riding). **The fix** (src/fixes/dust.cpp, decision src/dustlogic.h, unit tests
+tests/test_dust.cpp): Dust is Death's script member `Crow` (class dust/dust, set as soon as Death is in a world);
 without it, the dust/dust child of Death in the world attachment map once he perches (appearance::AttachmentPairs). A
 reference is held while Death stays in that world. Until 2026-12-12 only the perch found him, so right after a load,
 fast travel or goto (Dust frozen in TravelToTarget with a null Target: 27 s on foot, 28 s 114 units from Death on
@@ -2727,16 +2717,17 @@ movies' ExternalInterface call). Three rules:
   once (he has not let go yet). Alone this flaps: in the meadow it restarted the take-off 6 times in 2.4 s
   (OwnerTakeOff <-> ForceLandOnOwner every 0.02-0.66 s), which is why the hold above came in.
 - **Send him back** (0.7.1): TravelToTarget(Intro) with a null Target for 1 s in a row -> forceIdleOnPlayer()
-  (dust/DustPlayerForceIdleBehavior: ForceLandOnOwner, he lands on Death), once per freeze, not again within 3 s. The
-  hold then keeps him there. **The 0.7.1 loop** (the player, 2026-12-11): with only the send-back, Death moving on
-  through a stretch with no waypoint in range made Dust take off, freeze, get sent back, land and take off again.
-  Reproduced 2026-12-11 (game MCP, meadow Z1_OS_03 from 12956,-4499 running east, the 0.7.1 rule driven from the
-  channel): 4 cycles in 11 s, period ~3.0 s (landed -> OwnerTakeOff 0.11 s later -> TravelToTargetIntro with a null
-  Target -> frozen 1.0-2.6 s -> sent back). Note: a wander Target is kept across forceIdleOnPlayer, so a take-off right
-  after a send-back from a far perch flies back to that perch (3.8 km, no freeze); the freeze needs the Target to be
-  null (dropped while Death moved away). **Measured with the hold** (2026-12-11, test build, three launches, Death on
-  foot: neither the mount key nor the virtual pad's LB+RB summoned Despair in the test sessions):
-- The player's spot (Z1_OS_06; no waypoint of OS_06_Wander_A in range for x 15738..16738, y -225..275, 15 from y ~525
+  (dust/DustPlayerForceIdleBehavior: ForceLandOnOwner, he lands on Death), once per freeze, not again within 3 s.
+  The hold then keeps him there.
+**The 0.7.1 loop** (reported in play): with only the send-back, Death moving on through a stretch with no waypoint
+in range made Dust take off, freeze, get sent back, land and take off again. Reproduced (meadow
+Z1_OS_03 from 12956,-4499 running east, the 0.7.1 rule driven by a test tool): 4 cycles in 11 s, period ~3.0 s
+(landed -> OwnerTakeOff 0.11 s later -> TravelToTargetIntro with a null Target -> frozen 1.0-2.6 s -> sent back).
+Note: a wander Target is kept across forceIdleOnPlayer, so a take-off right after a send-back from a far perch flies
+back to that perch (3.8 km, no freeze); the freeze needs the Target to be null (dropped while Death moved away).
+**Measured with the hold** (test build, three launches, Death on foot: neither the mount key nor the
+virtual pad's LB+RB summoned Despair in the test sessions):
+- The reported spot (Z1_OS_06; no waypoint of OS_06_Wander_A in range for x 15738..16738, y -225..275, 15 from y ~525
   on): held, 0 take-offs, 0 freezes while Death moved 10 s (then he stuck on a rock).
 - Meadow, held -> in range (Z1_OS_03, Death running west from 14684,-4263 toward 12956,-4499): sent back after a 1.1 s
   freeze, then held 8.0 s with 0 take-offs over 1470 units of the stretch with no perch; at x ~13200 (perches in range)
@@ -2835,18 +2826,18 @@ state, logs every action and has an F2 Dev > Testing switch (on by default) unti
 
 `goto=` calls the global script object TeleportHelper's warpToMap with the region's world, spawn waypoint and load
 region (`src/devplaces_list.h`), as the world map's fast travel does, then waits for the load. A level in another world
-runs the map loader, but a warp inside Death's world (another dungeon room, the same region again) only puts the loading
-screen up while the game is paused, so a load counts when either is seen (loadtimes' own detection), or when Death moved
-more than 1000 units. On arrival he is put at a position given with the goto (always: a problem report's spot), at the
-waypoint asked for (more than 300 units off) or at the region's spawn point (more than 1500 off), and a `Where:` line
-logs where he ended up. If no load starts within 15 s, the fast travel point of that world nearest the target is used
-and Death is put at the target (`src/wherelogic.h` travel helpers, unit tested). The probe option `travelcases=1` in
-`DS2Fix_devtest` runs every kind of travel. Every command that changes the game (all but reads, `wait`, `savepos`)
-switches the save guard on first; a `DS2Fix_devtest` that changes the game switches it on at launch, before the Continue
-autosave (the Steam Cloud block is armed at the first redirected save, once Steam is up). With `listen=1` in
-`DS2Fix_devtest` the toolkit also reads a file `DS2Fix_devcmd` (same command syntax) every 0.5 s of HUD updates, deletes
-it, queues its commands and logs `Dev: DS2Fix_devcmd done (N command(s), M failure(s))` once they have run:
-`tools/session/dev.py` sends mid-session commands that way instead of clicking into the F2 overlay.
+runs the map loader, but a warp inside Death's world (another dungeon room, the same region again) only puts the
+loading screen up while the game is paused, so a load counts when either is seen (loadtimes' own detection), or when
+Death moved more than 1000 units. On arrival he is put at a position given with the goto (always: a problem report's
+spot), at the waypoint asked for (more than 300 units off) or at the region's spawn point (more than 1500 off), and a
+`Where:` line logs where he ended up. If no load starts within 15 s, the fast travel point of that world
+nearest the target is used and Death is put at the target (`src/wherelogic.h` travel helpers, unit tested). The probe
+option `travelcases=1` in `DS2Fix_devtest` runs every kind of travel. Every command that changes the game (all but reads, `wait`,
+`savepos`) switches the save guard on first; a `DS2Fix_devtest` that changes the game switches it on at launch, before
+the Continue autosave (the Steam Cloud block is armed at the first redirected save, once Steam is up). With
+`listen=1` in `DS2Fix_devtest` the toolkit also reads a file `DS2Fix_devcmd` (same command syntax) every 0.5 s of HUD
+updates, deletes it, queues its commands and logs `Dev: DS2Fix_devcmd done (N command(s), M failure(s))` once they
+have run: test scripts send mid-session commands that way instead of clicking into the F2 overlay.
 
 `set=<Section>/<Key>=<value>` changes a DS2Fix setting for the session: it looks the key up in the settings registry
 (`settings::Find`), parses the text as the setting's kind (`settings::Parse`: numbers clamped to the slider's range, a
@@ -2874,7 +2865,7 @@ update listener when the change can tear down UI; queue it for the tick.
 
 A boss is a class whose script calls `registerBoss` (the HUD's boss bar); standing in a boss's arena starts nothing,
 because the level script spawns the boss from a trigger, an event or the region's load and the boss's own script then
-registers it. `tools/devplaces.py` works out each fight of its `BOSSES` list (key, label, world, the boss's spawn point)
+registers it. A local generator script works out each fight of its `BOSSES` list (key, label, world, the boss's spawn point)
 from `media/worlds.bin` into `kBosses` / `kBossFlags` / `kBossObjectives` in `src/devplaces_list.h`: from the
 SpawnMonsterEventModule that spawns that spawn point it follows the level scripts' links backwards (module outputs,
 VisScriptCallModule -> ExternalCallModule, a cinematic's VisScriptTrack -> the CinematicModule that plays it) to the
@@ -2885,7 +2876,7 @@ hasn't; the value written is the one that takes the chain's output; the debug `*
 skipped), the flags and objectives that enable the trigger or listener, the flags the boss's death sets (named like
 dead / defeat / killed / complete / played / boss: cleared, so the arena's own load checks see an unbeaten boss), the
 first external call after the start, and a spot: the nearest waypoint outside the trigger (else beside it, away from
-the boss; near the boss for a fight that starts by itself). `python -I tools/devplaces.py --bosses` prints every
+the boss; near the boss for a fight that starts by itself), and can print every
 chain. The Crucible's flags are its progress and are left out; its boss floors start from the stage script's
 `FL_0nn_Complete` call (the floor before), Wicked K from `CR_FightKillingtonManual` (override: his platform trigger is
 off until the centre scene ran).
@@ -2994,7 +2985,7 @@ The 25 `$Item.Attributes.Legendary.*` keys: Absolution, Arcing, BheithirsFire, B
 Bloodlust, DarkTalons, Defile, Demonfire, Demonheart, Execution, Fate, GazeOfSaron, Gnomad, Grim, Hoardseeker,
 LichLightning, Lifebane, MidasTouch, MightOfSaron, Mortis, SearingVenom, Shielding, Skeletal, StaticShock.
 
-Source: `media\scripts.obsp` decoded with `tools/obspdump.py` (item packages `weapons/...`, `items/talisman_*`,
+Source: `media\scripts.obsp` decoded with a local decoder script (item packages `weapons/...`, `items/talisman_*`,
 enhancements `items/enhancement_*`), plus the strings of each item's script bytecode (method and member names).
 Every special ability row is an `ItemModifier { ModifierLabel = $Item.Attributes.SpecialAbility,
 AttributeModifier { Attribute, Value/ValueTable, DisplayedValueOverride = $Item.Attributes.Legendary.<Name> },
@@ -3152,7 +3143,7 @@ probing drawn movies; the found root is forgotten on every window switch, and dr
     handler doing the same with `MainPlayer.Level`, so it follows each level up at once; the weapons have no
     onLevelUp in their class chain (weapon_base / weaponclass_*), so they catch up with Death on the next load.
 - There is no item flag for this: it lives in the class scripts, so DS2Fix uses a list generated from scripts.obsp
-  by `tools/scalingitems.py` (bytecode pattern `this . Level = (getPlayer() | MainPlayer) . Level` in an item
+  by a local script (bytecode pattern `this . Level = (getPlayer() | MainPlayer) . Level` in an item
   package, inherited by subclasses) into `src/fixes/scalingitems_list.h`, and matches the item's script class name
   (object vtable 0x08 -> class, class vtable 0x10 -> Name) against it.
 - **Chaos Fang** is the second kind: `weapons/weapon_scythe_chaos_fang` has no template Level, `UseGeneratedLevel =
@@ -3162,8 +3153,8 @@ probing drawn movies; the found root is forgotten on every window switch, and dr
   15, `weapon_dlc_hammer_q01` (SetToDeathsLevelOnPickup) stays at its pickup level 27.
 - Possessed weapons do not scale (their level comes from feeding); no talisman scales.
 
-The list (items and classes) is in `src/fixes/scalingitems_list.h`, generated by `python tools/scalingitems.py`; the
-player-facing list is in features.md.
+The list (items and classes) is in `src/fixes/scalingitems_list.h`, generated by that script; the player-facing list is
+in features.md.
 
 ### Merchants and the other item screens
 
@@ -3434,21 +3425,22 @@ rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check.
 - **Item name tags:** in the item list entry builder hook (every item screen), for entries with `isEquipment`: the
   entry's `name` gets " (<rarity>, level too high)" (`itemhelplogic::NameWithTags`); the rarity word only when the
   entry's `container` is a weapon, armor or talisman container (`itemhelplogic::RarityContainer`: gear such as
-  Redemption is equipment with rarity 0 and showed "(Common)"; other containers logged once each). Rarity = the entry's
-  `rarity` (item+0x308, else the description's Rarity): 0..3 named after the item generator's tiers
-  `LevelRange_Rarity_Common / Enchanted / Rare / Elite` **[L]** (order not confirmed against the frame colours), 4 =
-  legendary (every legendary's Rarity) **[C]**, 5 = possessed (RarityLevels[5] carries the Possessed pickup title)
-  **[C]**. Too high = the entry's `levelRequirement` above Death's level (`leveldefer::PlayerLevel`); the inventory's
-  own red level text (`m_LevelRequirement`) is unchanged. Order of the rarity words **[C]**: every weapon's
-  `RarityLevels` in scripts.obsp lists the PickupTitles `...Common`, `...Enchanted`, `...Rare`, `...Elite`,
-  `...Legendary`, `...Possessed` in that order (index = the entry's `rarity`). The game has no localized rarity words
-  (only whole per-item PickupTitles like `$Item.Weapons.Heavy.Hammer.Rare.PickupTitle`), so the words are DS2Fix's
-  English ones; tiers 1 and 3 are shown as Uncommon and Epic (the player's choice, 2026-12-09). A name that starts with
-  the same word (any case, whole word + space: the game's "Possessed Double Scythes") loses it in front
+  Redemption is equipment with rarity 0 and showed "(Common)"; other containers logged once each). Rarity = the entry's `rarity`
+  (item+0x308, else the description's Rarity): 0..3 named after the item generator's tiers `LevelRange_Rarity_Common /
+  Enchanted / Rare / Elite` **[L]** (order not confirmed against the frame colours), 4 = legendary (every legendary's
+  Rarity) **[C]**, 5 = possessed (RarityLevels[5] carries the Possessed pickup title) **[C]**. Too high = the entry's
+  `levelRequirement` above Death's level (`leveldefer::PlayerLevel`); the inventory's own red level text
+  (`m_LevelRequirement`) is unchanged. Order of the rarity words **[C]**: every weapon's `RarityLevels` in
+  scripts.obsp lists the PickupTitles `...Common`, `...Enchanted`, `...Rare`, `...Elite`, `...Legendary`,
+  `...Possessed` in that order (index = the entry's `rarity`). The game has no localized rarity words (only whole
+  per-item PickupTitles like `$Item.Weapons.Heavy.Hammer.Rare.PickupTitle`), so the words are DS2Fix's English ones;
+  tiers 1 and 3 are shown as Uncommon and Epic (a design choice). A name that starts with the same word
+  (any case, whole word + space: the game's "Possessed Double Scythes") loses it in front
   (`itemhelplogic::DropRarityPrefix`), never a UserCustomName (`rename::CustomName`; rename not ready: nothing dropped);
   in other languages the game's names don't start with the English word, so nothing is dropped. RarityName is on by
-  default, LevelMarker off. Only the list entry's `name` changes: a renamed possessed weapon's UserCustomName
-  (item+0x358, 32 characters) is not touched, and the rename editor starts from UserCustomName, not from the shown name.
+  default, LevelMarker off. Only the list
+  entry's `name` changes: a renamed possessed weapon's UserCustomName (item+0x358, 32 characters) is not touched, and
+  the rename editor starts from UserCustomName, not from the shown name.
 - **Possessed names in red** (always on): the game colours names from
   ActorGlobals (scripts.obsp, package base/actorglobals) `ItemNameRarityColors` = Common (0.8, 0.8, 0.8), Enchanted
   (0.25, 1, 0.25), Rare (0.3, 0.6, 1), Elite (0.6, 0.25, 1), Legendary (0.93, 0.89, 0.49), Possessed (1.0, 0.89, 0.63)
@@ -3456,7 +3448,7 @@ rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check.
   `0x%02x%02x%02x` of value x 255 into the entry's `color`) and the HUD item pickup popup's title (HudItemPopup,
   itemTitleMC) both call. The red is `ItemEdgeRarityColors[5]` = (1.5, 0.25, 0.25) (ActorGlobals+0xE8, read by
   0x140717DF0 for the outline of a pickup on the ground); `ItemActorRarityColors` (+0xD8) has (1.5, 0.35, 0.25). The
-  translated pickup titles have no colour markup ("Possessed Double Scythes", session 2026-12-09). itemhelp sets the
+  translated pickup titles have no colour markup ("Possessed Double Scythes"). itemhelp sets the
   entry's `color` to "0xff3f3f" (the edge colour clamped) for rarity 5 (`itemhelplogic::EntryNameColour`); the movies
   colour the header and rows with it. The pickup popup is native and left as it is.
 - **Possessed tile frames in red** (`fixes/possessedframe.cpp`, `possessedframelogic.h`; F2 Dev > Testing "Inventory:
@@ -3508,7 +3500,7 @@ rows). Disabled 2026-12-08 until checked in game; on since the 2026-12-09 check.
   scrolling comes in at the game's size. The font: `$MenuFontLarge` is Ascender Serif (font_default.swf, DefineFont3 id
   1); the game's textWidth is its advances' plain sum at the size, without kerning (matches every width logged in the
   inventory within 1 px; unit tested). The tome (`ui_tome/tomemenu`, TomeMenu.swf, dumped 2026-12-15 with the
-  dump build: hook on Scaleform's SWF header check at 0x140A30150, rsi = the Scaleform File, branch research/dump):
+  dump build: hook on Scaleform's SWF header check at 0x140A30150, rsi = the Scaleform File, a research build):
   items have a name only in its Share view (the item picker for sending a gift; the gift view shows a gift's items as
   icons, `m_GiftItemMC.m_Item1..5`): `_root.m_PageMC.m_ShareMC.m_ItemHeader.textField`, SH_CLIK_Library's `Header`
   Label (sprite 258, character 257, `$MenuFontLarge` 24, -40..7619 twips = 382.95 px; read back in game: `_width`
@@ -3736,7 +3728,7 @@ screen-sized render target the game creates and the choice made (`PostFX: game r
 
 | Effect | Status | Notes |
 |---|---|---|
-| Ambient occlusion | Built: `[PostFX] AmbientOcclusion` (off by default), 40 % in the Ultra+ preset | Normal-oriented hemisphere test: 12 spiral samples at full resolution, radius 5 % of the view depth (a fixed size on screen, so it doesn't depend on the depth's absolute scale), normal rebuilt from the depth neighbours; each sample counts by its angle above the surface (cosine, less than 9 degrees ignored, so flat and gently curved ground stays open) and its distance, x2, at most 0.7; 4x4 rotation pattern removed by a depth-aware 4x4 blur. FOV from the frame's own camera projection (renderer+0x110, rebuilt every frame from World::GetFOV), so FOV changes, camera zooms and cutscenes apply at once (the renderer's two angles are not a square-pixel pair). Faded out from 12x to 24x the near end of the scene. Sky / cleared depth excluded (the cleared value the read-back finds, e.g. 0.9496 in the first test scene). Bright pixels (flames, lamps, glow) are spared. The graphics test (`tools/an in-game check.ps1`) checks that it finds the depth buffer, darkens 2-15 % on average (at most 10 % off the brightest 2 %, concentrated in dark detailed areas) and comes back when off. |
+| Ambient occlusion | Built: `[PostFX] AmbientOcclusion` (off by default), 40 % in the Ultra+ preset | Normal-oriented hemisphere test: 12 spiral samples at full resolution, radius 5 % of the view depth (a fixed size on screen, so it doesn't depend on the depth's absolute scale), normal rebuilt from the depth neighbours; each sample counts by its angle above the surface (cosine, less than 9 degrees ignored, so flat and gently curved ground stays open) and its distance, x2, at most 0.7; 4x4 rotation pattern removed by a depth-aware 4x4 blur. FOV from the frame's own camera projection (renderer+0x110, rebuilt every frame from World::GetFOV), so FOV changes, camera zooms and cutscenes apply at once (the renderer's two angles are not a square-pixel pair). Faded out from 12x to 24x the near end of the scene. Sky / cleared depth excluded (the cleared value the read-back finds, e.g. 0.9496 in the first test scene). Bright pixels (flames, lamps, glow) are spared. The graphics test checks that it finds the depth buffer, darkens 2-15 % on average (at most 10 % off the brightest 2 %, concentrated in dark detailed areas) and comes back when off. |
 | Contact shadows | Not built | Needs the sun direction in view space: the shadow module already reads the sun cascade light rows (`shadows::GetSunState`) and the camera matrix is known (`camera::GameView`, the cascade fit snapshot), so a screen-space ray march from each pixel towards the sun over ~30 cm is feasible next, reusing the AO pass's depth and linearisation. Best only for the sun; point lights would need each light's position. |
 | SSR (reflections) | Not built, doubtful | The post chain's target is after tone mapping and depth of field, and the game has few flat glossy surfaces; screen-space reflections would also need the material's gloss (the `NormalsBuffer` alpha holds the specular power, see `GeometryPS`), which makes it possible but the payoff small. |
 | GI-style indirect light | Not built, doubtful | A one-bounce screen-space GI on the post-tone-mapping picture brightens and bleeds colour but can't add light that isn't on screen; with the game's baked lighting it would mostly wash colours out. Lower priority than contact shadows. |
@@ -3804,7 +3796,7 @@ DirectX 9, and the file becomes the "Vulkan is off" record. Details:
 - `[Graphics] Renderer` is never written. The toast shows once (`told`), the log's `Renderer:` warning every start.
 - Not told apart: a start ended by force within the first seconds (Task Manager on a healthy start) counts as died.
 
-Game test: `tools/session/vulkanguard.py` (10 short launches).
+Game test: 10 short launches.
 
 ### The unused Direct3D 11 renderer
 
@@ -3923,7 +3915,7 @@ lines, uncapped for a few seconds: each option off / on twice, frame time and th
   state is changed ("Picture options at defaults").
 - The rest of the graphics test as before (the same AO fails and bloom / SSAO warnings as the 2026-12-13 runs).
 
-## Render scale with FSR 1 (2026-12-14, work/fsr)
+## Render scale with FSR 1 (2026-12-14)
 
 `[Graphics] RenderScale` (50-100 %, 100 = off) and `[Graphics] Upscaler` (FSR / Bilinear). Logic in
 `renderscalelogic.h` (unit tested), the D3D9 side in `d3d9hook.cpp`, the upscale in `fixes/postfx.cpp`, shaders
@@ -3987,7 +3979,7 @@ VRAM of the stand-ins (about 130 MB at 2560x1440) once the inventory has been op
 Checked again 2026-12-15 (DX9, session-2026-12-15-3, doll crop 1240,300-1800,1230 of the Inventory tab against 100 %):
 67 % FSR mean difference 0.10 of 255 (0.01 % of pixels over 24), 50 % Bilinear 0.15 (0.03 %): the same doll.
 
-## FSR 2 research (2026-12-15, work/fsr2research)
+## FSR 2 research (2026-12-15)
 
 Static research only (exe, `darksiders2.dsl`, DS2Fix code and logs); nothing built or launched. Question: what would
 temporal upscaling (AMD FSR 2, later DLSS) take on top of the render scale above. Short answer: feasible on the Vulkan
@@ -4152,7 +4144,7 @@ hook reaching every scene draw and nothing else; DXVK interop synchronisation; F
 ## How the game rolls loot (research, 2026-12-10)
 
 Read from the exe and `media/scripts.obsp` (no DS2Fix change). The loot data are `BOD` records in scripts.obsp (an
-inline-string object format that `tools/obspdump.py` doesn't parse: `<u8 flag><class string><u32 n><fields>`, strings
+inline-string object format that the decoder script doesn't parse: `<u8 flag><class string><u32 n><fields>`, strings
 `01 <hash8> <u16 len> <chars>` = new, `00 <u32 index>` = seen before; their names come from the directory after the
 name table at the file's start, which maps each record's offset to its package name). A parser for them
 (`<RE folder>\loot\bod.py`, dump `bod.txt`, the tables in `tables.txt`, the rates in `rates.py`) is in the RE folder, not
@@ -4231,7 +4223,7 @@ rows `<ModType>`, `<Chance>`, `<MinLevel>`, `<MaxLevel>`, `<LevelOffsetChance>`,
 Below level 3 / 6-10 the low tiers' entries are invalid and Type 1 hands their share to Common. Common / plain gear
 from the many fodder and soldier kills is what fills the inventory.
 
-**Data oddities (possible bugs, for the player to decide):**
+**Data oddities (possible bugs in the game's data):**
 - Chest level bands repeat: in `Loot_ChestSmall` / `Medium` / `Large` the bands 21-25, 26-28 and 29-30 are copies of
   1-9, 10-16 and 17-20. A medium chest opened at level 21-25 is 85 % Common (at 17-20: 75 % Rare), a large one 75 %
   Enchanted (at 17-20: 60 % Rare / 40 % Elite); `Loot_ChestSmall` 26-28 has no Enchanted entry. Late chests are worse
@@ -4378,10 +4370,10 @@ Option `[Loot] CutWeapons` (off by default; Mod Settings > General > Loot). Deci
   equipped the axe; the swing check failed in that run (the probe pressed the input map's command 0x0E = Tab, the gear
   radial menu; fixed to right mouse).
 - **Second launch (2026-12-11, `boss=gharn/skip`, `fight=8`)**: all five equipped with equipExclusive and swung with the
-  secondary attack (right mouse, the player's controls.dcon: mouse 0x15 in context 0); each shows in Death's hand
-  mid-swing (shots B_cutweapons_cut_<n>_swing1). The fight part did not get an enemy: the Gharn start found neither its
-  trigger nor its level script ("no boss after 12 s"), so the hits counted (claws 13, hammer 16, polearm 20, tonfa 60,
-  axe 0) are not proven to be on an enemy, and damage numbers created 0. A fight check needs another enemy source.
+  secondary attack (right mouse, the test PC's controls.dcon: mouse 0x15 in context 0); each shows in Death's hand mid-swing
+  (shots B_cutweapons_cut_<n>_swing1). The fight part did not get an enemy: the Gharn start found neither its trigger
+  nor its level script ("no boss after 12 s"), so the hits counted (claws 13, hammer 16, polearm 20, tonfa 60, axe 0)
+  are not proven to be on an enemy, and damage numbers created 0. A fight check needs another enemy source.
 
 ## Performance
 
@@ -4503,7 +4495,7 @@ the Tree of Life meadow, 10 s windows. % = of one core.
   began before a load no longer counts whole in the load's line ("other threads waited" 50 s instead of 309 s for a 4.5
   s load). an in-game check turns it on for its call site list (`calls=0`: off) and gives the game tick per window.
 
-**DS2Fix's own CPU per frame, by part (2026-12-15, work/perf2).** The CPU probe's `parts=1` (`diag::perf` part
+**DS2Fix's own CPU per frame, by part (2026-12-15).** The CPU probe's `parts=1` (`diag::perf` part
 profile: every tick / HUD update / draw listener by registration site, each HUD update step by name, ms and calls per
 frame; off otherwise) at the 60 fps cap, 2560x1440, HUD preset Compact, Minimap / BossHealth / Potions / HealthBars
 Hidden (WrathMenu Hidden by default), FOV x1.7, two spots: the snowy meadow Z1_OS_03 (12956,-4499,13042) and the
@@ -4580,7 +4572,7 @@ time at the Crag's long view (more far casters drawn): what the setting is for; 
    slowest listener gearscroll.cpp:1401 41.2 ms)`; after (6 splits, same hatch): `game work started by DS2Fix 40.0-43.1
    (Soul Splitter split / rejoin); DS2Fix 0.29-1.15 ms`, frames 52-65 ms as before (the game's).
 
-   *How the split works (read 2026-12-08, work/splitread).* splitApart (0x1404EFA08; this = the DeathSplitter) looks
+   *How the split works (read 2026-12-08).* splitApart (0x1404EFA08; this = the DeathSplitter) looks
    up the soul class's template (0x1400AAB38, by the name at the splitter desc +0x448) and builds the two souls with
    0x1404EF868 (they go to DeathSplitter +0x28 / +0x20; Death himself, turned to stone, stays at +0x18). Per soul:
    the template's vtable +0x30 instantiates it (cheap: 0.4 % of the samples), 0x1406DA3C8 hands it Death's player
@@ -4619,7 +4611,7 @@ time at the Crag's long view (more far casters drawn): what the setting is for; 
    (the hatch scene starts), rejoin, the wheel afterwards, a map load (gear, level, gilt as before) and a clean exit
    checked.
 
-   *The souls' inventories (read 2026-12-08, work/soulinv): a partial copy is not safe.* While split the game keeps the
+   *The souls' inventories (read 2026-12-08): a partial copy is not safe.* While split the game keeps the
    three bodies' equipment in step. Death's class handles an inventory's "item added" / "item removed" (the Inventory
    container calls its owner's vtable slot 0x558 from 0x1405FFC90 / 0x560 from 0x1405FFEF4; Death's 0x1406DCBC0 /
    0x1406DD008, only while split, for items whose description has +0x263 set): an item added to one body is cloned into
@@ -4651,11 +4643,11 @@ time at the Crag's long view (more far casters drawn): what the setting is for; 
    expect it). Pre-touching the ~1,000 pages: page faults are a small part (the allocator and the copy walk
    dominate).
 
-   *Every way to a smoother split, measured (2026-12-09, work/splitsmooth; nothing shipped).* A temporary profiler
+   *Every way to a smoother split, measured (2026-12-09; nothing shipped).* A temporary profiler
    build (inline hooks with rdtsc and page-fault counts on each step of the split; allocator counting in a first
    launch only, it costs ~5 ms per split; a sampler thread suspending the game thread every 0.1 ms and unwinding with
    the modules' `.pdata`) and experiment switches read at each split. Two launches at the Ivory Citadel hatch (432
-   items in 35 bags), splitstore on, ~60 splits; numbers below are launch B (no allocator counting) unless marked.
+   items in 35 bags), splitstore on, ~60 splits; numbers below are from the second launch (no allocator counting) unless marked.
    Corrections to the notes above: the record accessor 0x14011D704 has **101** static call sites (not 40; the
    caller script stopped at 40), 41 distinct ones ran in a 4-minute session, several every frame; and Death's world
    setup 0x1406D5C6C (with the store) runs inside the soul's world add 0x14095E7B4, which the soul builder 0x1404EF868
@@ -4666,7 +4658,7 @@ time at the Crag's long view (more far casters drawn): what the setting is for; 
    | Step | ms | What |
    |---|---|---|
    | Record store (once, splitstore) | 7.9-8.1 | 0x1404A19E4: three clones (Inventory, Quests, Gifts) into the app's record, the old copies freed |
-   | Inventory clone, 2 souls | 10.4-10.8 | 0x1400BD9E0, ~5.3 per soul; 16,378 allocations and ~15,400 frees per clone (launch A) |
+   | Inventory clone, 2 souls | 10.4-10.8 | 0x1400BD9E0, ~5.3 per soul; 16,378 allocations and ~15,400 frees per clone (first launch) |
    | Inventory add, 2 souls | 7.0-7.7 | addComponent 0x14095F9DC -> onAttach 0x140600E6C -> 0x1405FF6F4 -> per item 0x14066E9E4 (item attachments, some in the D3D driver) |
    | Death-class world setup without the store | 2.4-2.7 | 0x14049D5D8 (0x14053AFD8 body setup, small clones) |
    | Generic world add without the above | ~1.9 | 0x14095E7B4 (incl. 0x14049E3A4 -> 0x14053BDBC) |
@@ -4759,30 +4751,30 @@ time at the Crag's long view (more far casters drawn): what the setting is for; 
    the same kind as the clone's own walk (5.3 ms per soul, a quarter of it allocation): unmeasured, and only worth
    building if far below that.
 
-   *Step 3 done (2026-12-11, work/splitperf; game MCP launch 44): the interned-string table gets more buckets.* The
-   table (one global, pointer 0x141FF4838, built by 0x1400FA3D4): +0x00 bucket count (3,001), +0x08 buckets (int32 node
-   index, -1 empty), +0x10 node array (32-byte nodes: +0x00 next index, +0x08 uint64 key, +0x10 string, +0x18 reference
-   count with bit 31 = owned), +0x18 its size, +0x20 free list, +0x24 string count, +0x28 spinlock (0x1400C3A74 takes
-   it, `xchg` releases). Bucket = (uint32)key % count (`div dword [table]`). Every reader of the count / buckets takes
-   the lock: find 0x1400FA47C, intern 0x1400FA510 (insert 0x1400FAC54 inside it), AddRef 0x1400FA674, release
-   0x1400FA71C; the only other reader is the exit teardown 0x1400B4924 (walks the buckets, frees the array with the
-   game's free). All rip-relative references to the global were checked: they only lazily build it and pass it to those
-   functions. Fix (`fixes/stringtable.cpp`, logic `src/stringtablelogic.h`, test_stringtable): on a game-thread tick
-   (every 60 frames), when the strings outnumber the buckets, a prime-sized array (at most one string per two buckets:
-   49,157 at startup with 24,143 strings, 98,317 for the ~46,600 in play) is allocated with the game allocator
-   (0x1400C2D00, heap 1, as the constructor does; the old one freed with 0x1400C2EFC), every chain is checked (index
-   range, no loop) and relinked under the table's lock, count and array swapped. Nodes, indices and strings stay where
-   they are. Relink time under the lock: 1.1 ms at startup, 1.8-4.4 ms for 46,580 strings (once; later only if the
-   strings double). Nodes visited per lookup: 8.8 -> 1.2 (5.0 -> 1.2 at startup). Always on (its F2 switch, which
-   rebuilt 3,001 buckets live for the A/B, was removed 2026-12-12). Measured (Ivory Citadel hatch, the player's save, 60
-   FPS, `SplitStore: split #n took` = splitApart, store-after on; the switch flipped live, 5 splits per round, rounds
-   off / on / off / on / off / on / off): off 20 splits 20.2-25.2 ms, median 22.2; on 15 splits 19.2-22.7, median 20.4
-   (the last two on rounds 19.2-20.5, every off round's median 21.6-22.5). Note: the store-after baseline measured here
-   is 22.2 ms, below the 24.9-27.0 of step 1 (another day, the same place). Checked in the same launch with it on:
-   split, the character menu while split (Character page with stats), both pressure plates (the hatch scene
-   Z3_LD_Rm02_StatueDownGrate_Cine started), rejoin, splits and rejoins after a live rebuild, a travel after splits
-   (Z1_OS_06) with its autosave written (dev saves folder), no exception, clean exit. Not measured: the game-wide effect
-   outside the split (load times, frame times).
+   *Step 3 done (2026-12-11): the interned-string table gets more buckets.*
+   The table (one global, pointer 0x141FF4838, built by 0x1400FA3D4): +0x00 bucket count (3,001), +0x08 buckets
+   (int32 node index, -1 empty), +0x10 node array (32-byte nodes: +0x00 next index, +0x08 uint64 key, +0x10 string,
+   +0x18 reference count with bit 31 = owned), +0x18 its size, +0x20 free list, +0x24 string count, +0x28 spinlock
+   (0x1400C3A74 takes it, `xchg` releases). Bucket = (uint32)key % count (`div dword [table]`). Every reader of the
+   count / buckets takes the lock: find 0x1400FA47C, intern 0x1400FA510 (insert 0x1400FAC54 inside it), AddRef
+   0x1400FA674, release 0x1400FA71C; the only other reader is the exit teardown 0x1400B4924 (walks the buckets, frees
+   the array with the game's free). All rip-relative references to the global were checked: they only lazily build
+   it and pass it to those functions. Fix (`fixes/stringtable.cpp`, logic `src/stringtablelogic.h`, test_stringtable):
+   on a game-thread tick (every 60 frames), when the strings outnumber the buckets, a prime-sized array (at most one
+   string per two buckets: 49,157 at startup with 24,143 strings, 98,317 for the ~46,600 in play) is allocated with the
+   game allocator (0x1400C2D00, heap 1, as the constructor does; the old one freed with 0x1400C2EFC), every chain is
+   checked (index range, no loop) and relinked under the table's lock, count and array swapped. Nodes, indices and
+   strings stay where they are. Relink time under the lock: 1.1 ms at startup, 1.8-4.4 ms for 46,580 strings (once;
+   later only if the strings double). Nodes visited per lookup: 8.8 -> 1.2 (5.0 -> 1.2 at startup).
+   Always on (its F2 switch, which rebuilt 3,001 buckets live for the A/B, was removed 2026-12-12).
+   Measured (Ivory Citadel hatch, the same test save, 60 FPS, `SplitStore: split #n took` = splitApart, store-after on;
+   the switch flipped live, 5 splits per round, rounds off / on / off / on / off / on / off): off 20 splits 20.2-25.2 ms,
+   median 22.2; on 15 splits 19.2-22.7, median 20.4 (the last two on rounds 19.2-20.5, every off round's median
+   21.6-22.5). Note: the store-after baseline measured here is 22.2 ms, below the 24.9-27.0 of step 1 (another day,
+   the same place). Checked in the same launch with it on: split, the character menu while split (Character page
+   with stats), both pressure plates (the hatch scene Z3_LD_Rm02_StatueDownGrate_Cine started), rejoin, splits and
+   rejoins after a live rebuild, a travel after splits (Z1_OS_06) with its autosave written (dev saves folder), no
+   exception, clean exit. Not measured: the game-wide effect outside the split (load times, frame times).
 
    *Prebuilt inventory clones: can a change check make them safe? (measured 2026-12-11, two launches at the Ivory
    Citadel hatch, a local measurement build; nothing shipped).* The build: inline hooks on the game allocator
@@ -4871,23 +4863,23 @@ through, adds `from exe+<function>`); else busy code (`game code exe+<function>`
 event or lock in the game's code: the render thread sync) gets the render thread sampled as well: `render thread: <its
 name>`. The samples of a frame go into the long frame line (`waiting in: A 80%, B 20% (N samples)`); every sampled frame
 of 50 ms or more counts as a stall, named by its top entry, in the Perf line (`stalls: N, mostly in X (n), then Y (m)`
-plus the sampler's own CPU time and how long it held the main thread). First launches (2026-12-11, work/diagperf, 60 FPS
-cap, test laptop): Present runs on the game thread here (the perf line's `render thread CPU ?`), so the main thread's
-samples name the driver directly. Lines seen: `waiting in: Sleep in DS2Fix+0xc3540 from exe+0x9e40cc 88%, nvd3dumx.dll
-(graphics driver) ...` (the probe's tick sleep), `waiting in: Sleep in DS2Fix+0x98b50 from exe+0x74b4f0 100% (32
-samples)` (the Present sleep), at a travel's arrival `waiting in: d3d9.dll (Direct3D, waiting) 31%, lock / condition
-wait in exe+0xbfd650 16%, ...`, and in the Perf line `stalls: 8, ... (sampler: 106 samples, 13.65 ms, main thread held
-9.52 ms)`. Cost: nothing outside long frames (the thread wakes about once per frame to read two numbers; `stalls: 0`
-minutes show no sampler time); in a long frame ~0.09 ms of main thread hold per sample (suspend, context, stack copy),
-at most 64 samples. The first attempt crashed one closing game (an access violation in ntdll while DLLs unloaded and the
+plus the sampler's own CPU time and how long it held the main thread). First launches (2026-12-11, 60 FPS cap, test
+laptop): Present runs on the game thread here (the perf line's `render thread CPU ?`), so the main thread's samples name
+the driver directly. Lines seen: `waiting in: Sleep in DS2Fix+0xc3540 from exe+0x9e40cc 88%, nvd3dumx.dll (graphics
+driver) ...` (the probe's tick sleep), `waiting in: Sleep in DS2Fix+0x98b50 from exe+0x74b4f0 100% (32 samples)` (the
+Present sleep), at a travel's arrival `waiting in: d3d9.dll (Direct3D, waiting) 31%, lock / condition wait in
+exe+0xbfd650 16%, ...`, and in the Perf line `stalls: 8, ... (sampler: 106 samples, 13.65 ms, main thread held 9.52
+ms)`. Cost: nothing outside long frames (the thread wakes about once per frame to read two numbers; `stalls: 0` minutes
+show no sampler time); in a long frame ~0.09 ms of main thread hold per sample (suspend, context, stack copy), at most
+64 samples. The first attempt crashed one closing game (an access violation in ntdll while DLLs unloaded and the
 never-ending last frame was being sampled); since then sampling stops when the window is gone or diag::OnExit runs and
 the unwind lookup is guarded; three launches after that (one 3.5 min with travels, two short ones) closed cleanly, no
 first-chance exception at exit.
 
 ## How the faster loads work (unpacking, fast start; 2026-12-11)
 
-Where a travel's loading screen went (external thread sampler `tools/loadprof` on work/loadmcp, then in-process
-probes on a local experiment branch; 60 FPS loading cap, files in the Windows cache): a ~1.5-1.9 s stretch at the
+Where a travel's loading screen went (an external thread sampler, then in-process
+probes in an experiment build; 60 FPS loading cap, files in the Windows cache): a ~1.5-1.9 s stretch at the
 start with nothing busy, then ~3 s with the loader thread 60-75 % busy, two thirds of that in the exe's zlib 1.2.5
 inflate (0x140D30290 / inflate_fast 0x140D31D4C), then ~0.4 s for the first frames of the new area.
 
@@ -4958,7 +4950,7 @@ hangs or crashes in the 3 launches (about 75 loads). Still open: the start's ~11
 0.25 ms polls about 0.2-0.5 s; the loader's waits before the first unpack are in the same request at 0x1409F2A9F /
 0x1402C5688, not a separate counter found yet) and libdeflate (below).
 
-## Research: the high-FPS menu / loading freeze (#17, #33; 2026-12-12, work/loadfreeze)
+## Research: the high-FPS menu / loading freeze (#17, #33; 2026-12-12)
 
 What players see (Steam threads in #17): after leaving the inventory, map or pause menu, a white textured panel covers
 ~80% of the screen from the left, the game shows on the right, nothing responds; a 60-120 FPS driver cap stops it.
@@ -5019,10 +5011,9 @@ the biggest; it is the game's warp path, not DS2Fix (DS2Fix 1.1 ms in that tick)
 ## Research: shadows vanishing at some view angles, Weeping Crag (2026-12-10)
 
 Player report (2026-12-10): before Vulgrim's first serpent hole in the Weeping Crag (Z1_OS_06; `$Environment.Z1_OS6.
-TheWeepingCrag`), shadows and AO vanish and everything goes flat when looking in some directions; since the remaster's
-launch. Spot: `goto=Z1_OS_06/18694,764,13090` (Vulgrim's Z1_OS_06 spot; `tools/gfxplaces.txt` weepingcrag). `tools/an
-in-game check.ps1 -Cascades -Places <line>` now orbits there (the place's commands go into DS2Fix_devtest, the orbit
-starts after 45 s).
+TheWeepingCrag`), shadows and AO vanish and everything goes flat when looking in some directions; since the
+remaster's launch. Spot: `goto=Z1_OS_06/18694,764,13090` (Vulgrim's Z1_OS_06 spot; test place
+weepingcrag).
 
 Measured there (camera orbit by mouse look, 90 angles: 6 deg level, 12 deg 15 deg down; FOV x1.7 = the player's,
 then x1.0 live):
@@ -5040,11 +5031,10 @@ So at this spot nothing in the sun shadow path drops out with the view direction
 reproduced; no fix. Next: the player's own spots (a problem report exported at each, with a screenshot each way:
 they offered), then the same orbit at those positions; also the game's SSAO, which this orbit doesn't measure.
 
-### The user's spot, the cascade near plane and a shadow-only measure (2026-12-10, work/shadowdir)
+### A reported spot, the cascade near plane and a shadow-only measure (2026-12-10)
 
-The player's screenshots (test game, `Z1_OS_06/14970,-1754,13066`, on Despair): looking down the canyon the right-hand
-rock wall is in shade; turned right at the same spot the rock face in front is sunlit and flat. Place `shadowdir` in
-`tools/gfxplaces.txt`.
+Screenshots from a report (`Z1_OS_06/14970,-1754,13066`, on Despair): looking down the canyon the right-hand
+rock wall is in shade; turned right at the same spot the rock face in front is sunlit and flat. Test place `shadowdir`.
 
 Suspect: the sun cascade's depth range. After placing the shadow camera 20000 units sunward of the slice's centre,
 the fit (0x140821400) transforms the slice's 8 corners with an orthographic matrix (x / y scale 1/5000, z 1/40000)
@@ -5055,32 +5045,32 @@ casters on the sun side of the slice's nearest corner are culled in but would be
 near planes at the spot (sun dir 0.760, -0.307, -0.574: 35 deg up): c0 ~18300-20100 (only ~1700 units sunward of the
 slice centre), c1 14500-21800, c2 5500-25300, c3 ~480 (FOV x1.7, shadow camera fix) / 2900-20000 (FOV x1.0).
 
-New probe (an in-game check -Cascades`, hook `shadows.sunCascadeNear` at the near plane store, test only): at every
-orbit angle two more frames, the near plane pulled back to the shadow camera (0) and no caster in range (near = far: the
+New probe (hook `shadows.sunCascadeNear` at the near plane store, test only): at every orbit
+angle two more frames, the near plane pulled back to the shadow camera (0) and no caster in range (near = far: the
 frame without sun shadows). Sun shadow share = 16-px scene blocks at least 15 % / 6 luma darker than the no-caster
 frame. Launches (60 FPS, background):
-- A, on foot, FOV x1.7 then x1.0, 60 level angles (6 deg) + 30 at -15 deg: the pulled near plane changed at most
+- First, on foot, FOV x1.7 then x1.0, 60 level angles (6 deg) + 30 at -15 deg: the pulled near plane changed at most
   2.5 % of blocks (both ways, noise); sun shadow 43-100 % of the scene, neighbouring angles at most 16.5 points apart
   (the view moving from canyon floor to sunlit rock). Cascade fit covers the view at every angle (0.0 % outside).
-- B, on Despair (horse camera, pitch +12 / -3): pulled near plane at most 12.5 % "more shadow" with up to 11 % in the
-  reverse direction at the same angle (Despair's flames / idle animation): no clipping beyond the noise. Lowest share
-  8.5 % at FOV x1.0 camera yaw ~151: the camera faces a sunlit rock face (probably the view of the player's shot 3); it
-  is as bright in the rendered frame as in the no-caster frame (no sun shadow reaches it in any mode), and the shade on
-  the walls round it changes smoothly from angle to angle (no pop).
-- C, on foot, the final check: PASS at both FOVs (largest drop 21.5 points at one angle: a bush in front of the camera).
-  So at this spot the cascade near plane clips nothing (pulling it back 18000 units changes no pixel beyond noise:
-  either no caster there lies sunward of the range, or the caster pass keeps them), the cascades cover the view, the sun
-  is fixed, and no angle loses its sun shadow. The lit rock face of the player's shot 3 is lit at every angle it is in
-  view here; whether it should be shaded (the player saw it shaded from the canyon view in shots 2 / 4, maybe another
-  part of the wall) is not settled. Not reproduced, no fix; the near plane stays the game's. Open: the game's SSAO and
-  exposure (eye adaptation after looking at the sunlit wall) are not measured by the orbit; the player's other spots
-  (report exports) are still to come.
+- Second, on Despair (horse camera, pitch +12 / -3): pulled near plane at most 12.5 % "more shadow" with up to 11 % in
+  the reverse direction at the same angle (Despair's flames / idle animation): no clipping beyond the noise. Lowest
+  share 8.5 % at FOV x1.0 camera yaw ~151: the camera faces a sunlit rock face (probably the view of the report's shot
+  3); it is as bright in the rendered frame as in the no-caster frame (no sun shadow reaches it in any mode), and the
+  shade on the walls round it changes smoothly from angle to angle (no pop).
+- Third, on foot, the final check: PASS at both FOVs (largest drop 21.5 points at one angle: a bush in front of the camera).
+So at this spot the cascade near plane clips nothing (pulling it back 18000 units changes no pixel beyond noise:
+either no caster there lies sunward of the range, or the caster pass keeps them), the cascades cover the view, the sun
+is fixed, and no angle loses its sun shadow. The lit rock face of the report's shot 3 is lit at every angle it is in
+view here; whether it should be shaded (shots 2 / 4 show it shaded from the canyon view, maybe another part
+of the wall) is not settled. Not reproduced, no fix; the near plane stays the game's.
+Open: the game's SSAO and exposure (eye adaptation after looking at the sunlit wall) are not measured by the orbit;
+the player's other spots (report exports) are still to come.
 
-### The crag darkening: an ambient light volume around the camera (2026-12-11, work/gamemcp launches 13-17)
+### The crag darkening: an ambient light volume around the camera (2026-12-11)
 
-The player confirmed the darkening on the crag ride is their bug: riding Despair from Z1_OS_06/14839,-1374,13065 to
+The reported darkening on the crag ride: riding Despair from Z1_OS_06/14839,-1374,13065 to
 15400,-600 and 16145,198, the frame goes from luma ~47 to ~25 in one frame and recovers in about a second, every ride.
-Found with the game MCP's render-target pass capture and pixel shader watch (work/gamemcp, `passes`, `pswatch`):
+Found with a render-target pass capture and a pixel shader watch (external test tools):
 - no exposure jump in any shader input; the G-buffer is unchanged at the step; the first pass into the HDR target
   (A16B16G16R16F, 8 draws, one pixel shader) is ~4x darker in every channel, alpha too, and later passes carry it on;
 - its 8 draws are 4 environment (ambient) volumes, 2 draws each: an even draw marks the box (12 triangles) in the
@@ -5095,7 +5085,7 @@ hooks, SetTexture and SetPixelShaderConstantF are kept while a filter is set) fi
 stages 3 and 4, stencil on with not-equal, colour written, alpha blend) and, with c52 inside the box c103 +- c115 / 2,
 draws it with the stencil test off and puts it back after. From inside a box only its back faces are in view, one per
 pixel, so the volume covers the view once.
-First launch with the fix (2026-12-11, work/gamemcp rebased on it, one launch): crag ride, two rides each way:
+First launch with the fix: crag ride, two rides each way:
 fix on, largest one-frame drop 3.8 (50.5 -> 46.7, the same small dip in both rides, no step), the log names B
 (`EnvVolume: camera inside the ambient volume at 16733,-771,13645 (size 3500x5000x2500)`); fix off, 45.9 -> 26.0 and
 47.7 -> 25.4 in one frame at camera ~15460,-280,12867. Standing inside B after the ride: off 33.8 (the darkened state
@@ -5109,26 +5099,25 @@ unchanged by the fix: the Tri-Stone courtyard (3226,-15444,14599, 4000 cube; sho
 46 degree slow turn either way), another Tri-Stone box (2737,-12658,14313), the Tree area (-8874,56828,6328,
 15000x15000x10000), the dungeon room Z1_LD_Rm02 (7992,-43313,13771; shots 30.41 / 30.42).
 
-### Hard-edged patches from the ambient volume fix (2026-12-12, work/introshadow)
+### Hard-edged patches from the ambient volume fix (2026-12-12)
 Player report on 0.7.2 (story intro, the icy caves): a straight-edged quad on the floor around Death, lit inside and dark
 outside, changing as he moves. Z0_CF_Rm02 (pre-NG+ save, `goto=Z0_CF_Rm01` then `pos=20257,3938,-11360`): the camera is
 inside two overlapping volumes (19861,4328,-10872 size 2000x3000x2000 and 20869,4501,-10877 size 1000x3000x2000). Same
 view, fix off / stencil off (0.7.2) / stencil func ALWAYS: luma 33.7 / 30.8 / 33.5; the 0.7.2 diff against off is a
-hard-edged region over the right half (rocks darker), ALWAYS against off only Death's idle motion
-(build/shots/session-2026-12-12-2/D_r2s3_ev0..2.jpg, diff_D_r2s3.jpg). Cause: with STENCILENABLE off the ambient
+hard-edged region over the right half (rocks darker), ALWAYS against off only Death's idle motion.
+Cause: with STENCILENABLE off the ambient
 draw's ZERO ops don't run, so the box's z-fail marks stay and the next volume's ambient (stencil not-equal 0) also lands
 on this box's part of the scene. Fix: keep the stencil test on with D3DCMP_ALWAYS (the whole box draw passes, and its
-ZERO ops clear the marks as in the game); After() puts NOTEQUAL back. Re-checked 2026-12-12 (one launch, same view, fix on / off / on):
+ZERO ops clear the marks as in the game); After() puts NOTEQUAL back. Re-checked (one launch, same view, fix on / off / on):
 crag inside B (15609,-367,12966), three angles: 39.4 / 15.1 / 38.9, 34.8 / 17.6 / 34.6, 49.6 / 29.3 / 49.9 (darkening
 still prevented); Tree entrance, 10 views: on = off within the idle noise, no hard-edged region. The player's second clip (striped shadows on snowy
 rock ledges above fog) was not reached in that launch: open.
 
-### Darkening still reported at Vulgrim and the Tree: doorway zones (2026-12-11, work/shadowzone2, game MCP launches 26-35)
+### Darkening still reported at Vulgrim and the Tree: doorway zones (2026-12-11)
 
-The player's report after the crag fix: the darkening "at Vulgrim" (end of the crag ride, Z1_OS_06
-~18700,900..1300,13000; screenshots in build/session/shadow2-2026-12-11) and the Tree of Death entrance still toggling.
-Measured with the game MCP (`pswatch` of the ambient volume shader, per-draw RT averages, luma / zone mask / cube map
-tracks, `watch`):
+Reported after the crag fix: the darkening "at Vulgrim" (end of the crag ride, Z1_OS_06 ~18700,900..1300,13000)
+and the Tree of Death entrance still toggling. Measured with external test tools (a pixel shader watch of the ambient
+volume shader, per-draw RT averages, luma / zone mask / cube map tracks, a memory watch):
 
 **Tree of Death entrance** (Death at Z2_OS_Tree/-8114,53568,6260, camera ~-8040,53630,6418, view yaw -147..-115,
 pitch -46, turned with the pad): 6-10 switches per sweep, each exactly at a zone mask change 0x2 <-> 0x6. In the 0x6
@@ -5139,7 +5128,7 @@ stencil marking. How the type-2 zone joins: the zone update 0x1409BB778 marks th
 ([rbp-0x30], the camera's matrix +0x30 or its 8th argument), then the combine 0x1409BBEAC follows the doorways
 (portals, zone +0x38) **in the view frustum** (portal vtable +0x20 with the frustum at manager +0xD0) into the
 neighbour zone and combines it too (call at 0x1409BC0ED). The camera's turn brings the Tree's doorway in and out of
-view. Tried first, without effect: the lookup point moved to Death (hook after 0x1409BB8D3; `watch` showed the
+view. Tried first, without effect: the lookup point moved to Death (hook after 0x1409BB8D3; a memory watch showed the
 portal-by-distance branch 0x1409BBC9E never runs and the zone contains test 0x1409AA4A8 is a plain box test), and
 unmarking non-containing zones before the combine (0x1409BBCB4): the doorway zone is never marked, it is only
 combined through the frustum path.
@@ -5147,161 +5136,163 @@ Fix (src/fixes/envvolume.cpp `OnDoorway`, rule envvolumelogic.h `SkipDoorwayZone
 0x1409BC0CF, `test r8, r8; je` before that call): a zone behind a doorway whose type is outdoors (1) while the view so
 far is an interior (2), or the reverse, gets r8 = 0, the game's own "no zone behind it" branch. Types 0 (no sun:
 dungeon rooms behind doorways) are combined as before. F2 Testing "Shadows: zones seen through a doorway".
-Results (launch 34, same sweep): fix on 0 switches (luma 37.1..40.2, one cube pair, mask 0x2), off 8 switches (37.3 <->
-54.5); same view on / off: 37.3 (shaded) / 53.0 (flat), shots build/shots/gamemcp-2026-12-11-34/T_on_same.jpg /
-T_off_flat.jpg. Weeping Crag at the step spot: no doorway skips, the ambient volume fix still applies (camera inside B).
+Results (same sweep): fix on 0 switches (luma 37.1..40.2, one cube pair, mask 0x2), off 8 switches (37.3 <->
+54.5); same view on / off: 37.3 (shaded) / 53.0 (flat). Weeping Crag at the step spot: no doorway skips, the ambient volume fix still applies (camera inside B).
 Dungeon room Z1_LD_Rm02 (7992,-43313,13771): with the first rule (any other type) its type-0 neighbours were left out
 (view type 2 -> 1; shots 31.85 / 31.83, 1.3 % pixels differ: flames): changed to outdoor / interior only. Final
-rule (launch 35): Tree sweep 0 switches (luma 37.5..40.2, 340 skips), the dungeon room 0 skips with the mask 0x3 / type
+rule: Tree sweep 0 switches (luma 37.5..40.2, 340 skips), the dungeon room 0 skips with the mask 0x3 / type
 2 of the game (shots I6_on / I6_off 31.86 / 31.79), the crag step spot 0 skips while the ambient volume fix applies.
 
-**Vulgrim** (Z1_OS_06/18665,844,13114 and round it): no zone switch, no doorway skip, no luma step in camera sweeps. The
-camera there is 100-180 units outside volume B's x-max face (16733 + 3500 / 2 = 18483); B's ambient covers what lies
-inside B and the near-face margin test (stencil off within 400 units of the box, and the depth test reversed) changed
-nothing (per-draw output 0.0333 either way), so candidate (a) (the near plane, 20 units here: projection row vc68 /
-vc69, far ~12000) does not apply. The area right of B's face (x > 18483, Vulgrim's ground) is in no ambient volume at
-all (A ends at 9663, D at 17911, C is 150 units wide): only the sun and lights light it, which is the flat, dark look of
-the player's screenshots. Content, not a stencil or zone fault; no fix. Not reproduced: a one-frame step on the way
-there (the ride tool got stuck at 16866,450; Death has to be ridden there by hand). Open: (1) at Vulgrim launch 26 saw
-the whole environment change while Death stood still and the camera moved ~16 units (18638,872 -> 18634,884): another
-cube map pair and another volume set ({B, D} -> {A, B}), without a luma step at that angle: a zone change between two
-outdoor (type 1) zones, which the doorway fix leaves alone. (2) The darkening detector (work/diagperf) logged one step
-on foot at the crag with the inside-box fix applying: 42.5 -> 22.1, camera 15307,-705,13030 (324 units inside B's x-min
-face), yaw -19 pitch 17; not repeated. Both point at the same kind of outdoor zone hand-over; next: track the cube pair
-and volume set across such a step (pswatch s3 / d<draws>). **Darkening detector (src/diag/darken.cpp, decision in
-src/darkenlogic.h, test_darken).** So the next report of a darkening names its place and box: at every Present (before
-DS2Fix's overlay and post passes) the back buffer is StretchRect'ed (linear) to a 32x18 render target, copied to system
-memory with GetRenderTargetData and an event query 4 frames side by side in a 128x18 target and copied back once per 4
-frames with an event query behind it (3 batches in flight); a batch is read (average Rec. 709 luma per frame, 0-255)
-once its query is done, never waited for (dropped after 8 frames; a frame with every batch in flight is left out).
-Copying every frame cost 0.14 ms of GPU time (the shrink itself 0.00 ms in the perf GPU timing), hence the batches.
-`darkenlogic::Detector`: a sample one or two frames after the last one whose brightness is under 0.6x / over 1.6x of it
-(both over 6), with the camera moved at most 60 units and turned at most 4 degrees per frame, starts a candidate; it is
-logged when the next samples stay under 0.75x / over 1.33x of the level before for 8 samples (flashes don't hold)
-without a camera cut; not in the first 120 samples (~2 s) of an eligible stretch (a travel's arrival went 103 -> 42
-while settling); at most one per 10 s, 30 per run. Only in gameplay (gamestate::InGameplay, not loading / paused /
-camera editor freeze / F2 / photo mode, the rendered camera known). fixes/envvolume notes every ambient volume draw with
-the camera inside its box (with the fix on or off) and the draws it changed; the line lists the boxes of the step's
-frame (and the frame before when they differ). The last 5 go to summary.txt ("Screen darkening events"); the Perf line
-has the check's CPU per frame and the GPU line `brightness check`. **Steps while turning and dark states (2026-12-11,
-work/darken2).** Game MCP launch 40 went dark (12.2) at Vulgrim during a pad sweep and only the way out was logged, so
-the detector also reads the 32x18 tiles (Sample::tiles, filled from the same read-back) and: (1) a step whose camera
-turned over 4 but at most 15 degrees per frame (moved at most 60 units) counts when, at the shift of the old picture
-that matches the new one best (least spread of the tiles' log ratios; searched up to 0.6 tiles per degree turned + 1, at
-most 12 x 9 tiles), at least 80 % of the compared tiles (old tile >= 4, at least 120 compared) went darker than 0.75x
-(brighter than 1.33x): a turn slides the picture (the matching shift shows no change), a lighting switch changes every
-tile; the hold then allows turns up to 15 degrees per frame. (2) A dark state: a running level (moving average over ~480
-samples, from the end of the settle time, frozen while dark) and a sample under 0.4x of it starts one; logged ("stayed
-dark") when it lasts 180 samples with the camera within 400 units of where it started; over at 0.55x or when the camera
-leaves (then the level restarts there); not when a darker step already logged it. Replayed on the 56 game MCP luma
-tracks of launches 2026-12-10..11 (crag rides, Tree and Vulgrim sweeps): no dark state (the crag's dark states are
-0.42-0.6x, caught as steps); the tracks have no tiles, so the turning check is covered by the unit tests only (a sweep
-past a bright doorway halving the average in a frame: nothing; the same sweep with the light at 0.4x: logged as
-turning). Every line now has the turn per frame (yaw / pitch) and the tile share with its shift. Checked (game MCP
-launch 41, local/framecap on this, both fixes on, auto capture armed both ways, 60 FPS cap): goto
+**Vulgrim** (Z1_OS_06/18665,844,13114 and round it): no zone switch, no doorway skip, no luma step in camera sweeps.
+The camera there is 100-180 units outside volume B's x-max face (16733 + 3500 / 2 = 18483); B's ambient covers what
+lies inside B and the near-face margin test (stencil off within 400 units of the box, and the depth test reversed) changed
+nothing (per-draw output 0.0333 either way), so candidate (a) (the near plane, 20 units here: projection row
+vc68 / vc69, far ~12000) does not apply. The area right of B's face (x > 18483, Vulgrim's ground) is in no ambient
+volume at all (A ends at 9663, D at 17911, C is 150 units wide): only the sun and lights light it, which is the flat,
+dark look of the report's screenshots. Content, not a stencil or zone fault; no fix. Not reproduced: a one-frame step on
+the way there (the ride tool got stuck at 16866,450; Death has to be ridden there by hand).
+Open: (1) at Vulgrim one launch saw the whole environment change while Death stood still and the camera moved ~16 units
+(18638,872 -> 18634,884): another cube map pair and another volume set ({B, D} -> {A, B}), without a luma step at
+that angle: a zone change between two outdoor (type 1) zones, which the doorway fix leaves alone. (2) The darkening
+detector logged one step on foot at the crag with the inside-box fix applying: 42.5 -> 22.1, camera
+15307,-705,13030 (324 units inside B's x-min face), yaw -19 pitch 17; not repeated. Both point at the same kind of
+outdoor zone hand-over; next: track the cube pair and volume set across such a step.
+**Darkening detector (src/diag/darken.cpp, decision in src/darkenlogic.h, test_darken).** So the next report of a
+darkening names its place and box: at every Present (before DS2Fix's overlay and post passes) the back buffer is
+StretchRect'ed (linear) to a 32x18 render target, copied to system memory with GetRenderTargetData and an event query
+4 frames side by side in a 128x18 target and copied back once per 4 frames with an event query behind it (3 batches
+in flight); a batch is read (average Rec. 709 luma per frame, 0-255) once its query is done, never waited for (dropped
+after 8 frames; a frame with every batch in flight is left out). Copying every frame cost 0.14 ms of GPU time (the
+shrink itself 0.00 ms in the perf GPU timing), hence the batches. `darkenlogic::Detector`: a sample one or
+two frames after the last one whose brightness is under 0.6x / over 1.6x of it (both over 6), with the camera moved at
+most 60 units and turned at most 4 degrees per frame, starts a candidate; it is logged when the next samples stay under
+0.75x / over 1.33x of the level before for 8 samples (flashes don't hold) without a camera cut; not in the first 120 samples (~2 s) of an
+eligible stretch (a travel's arrival went 103 -> 42 while settling); at most one per 10 s, 30 per run. Only in gameplay (gamestate::InGameplay, not loading / paused / camera editor freeze / F2 / photo mode, the
+rendered camera known). fixes/envvolume notes every ambient volume draw with the camera inside its box (with the fix
+on or off) and the draws it changed; the line lists the boxes of the step's frame (and the frame before when they
+differ). The last 5 go to summary.txt ("Screen darkening events"); the Perf line has the check's CPU per frame and
+the GPU line `brightness check`.
+**Steps while turning and dark states (2026-12-11).** One test launch went dark (12.2) at Vulgrim
+during a pad sweep and only the way out was logged, so the detector also reads the 32x18 tiles (Sample::tiles, filled
+from the same read-back) and: (1) a step whose camera turned over 4 but at most 15 degrees per frame (moved at most 60
+units) counts when, at the shift of the old picture that matches the new one best (least spread of the tiles' log
+ratios; searched up to 0.6 tiles per degree turned + 1, at most 12 x 9 tiles), at least 80 % of the compared tiles
+(old tile >= 4, at least 120 compared) went darker than 0.75x (brighter than 1.33x): a turn slides the picture (the
+matching shift shows no change), a lighting switch changes every tile; the hold then allows turns up to 15 degrees per
+frame. (2) A dark state: a running level (moving average over ~480 samples, from the end of the settle time, frozen
+while dark) and a sample under 0.4x of it starts one; logged ("stayed dark") when it lasts 180 samples with the camera
+within 400 units of where it started; over at 0.55x or when the camera leaves (then the level restarts there); not
+when a darker step already logged it. Replayed on 56 luma tracks of earlier test launches (crag rides,
+Tree and Vulgrim sweeps): no dark state (the crag's dark states are 0.42-0.6x, caught as steps); the tracks have no
+tiles, so the turning check is covered by the unit tests only (a sweep past a bright doorway halving the average in a
+frame: nothing; the same sweep with the light at 0.4x: logged as turning). Every line now has the turn per frame (yaw
+/ pitch) and the tile share with its shift.
+Checked (both fixes on, auto capture armed both ways, 60 FPS cap): goto
 Z1_OS_06/18665,844,13114, 360-degree pad sweeps in 20-degree looks at pitch -8 / -28 / -35, the step to 18634,884 with
-six 15-degree looks, the walk to 18436,795 (the launch-40 brightening spot) with six -20-degree looks, a luma track
+six 15-degree looks, the walk to 18436,795 (the earlier brightening spot) with six -20-degree looks, a luma track
 every 2 frames (6005 rows, 210 s): no darkening line, no trigger, 15 normal captures; luma 29.5..62.2 (lowest on the
 walk to 18436), no change over 20 % within 2 frames, zone mask 0x2 throughout; the check 0.011 ms CPU per frame. The
-dark state of launch 40 did not come back. The pad looks turn at most 1.55 degrees per frame (p99 0.5), under the old
-4-degree gate, so launch 40's missed drop was probably not a turn: a fall spread over more than two frames, or one
-inside a settle / ineligible stretch; the dark state check now catches either if it stays 3 s. Checked (2026-12-11, two
-launches, 60 FPS cap, the crag walked with `walk=` from 14839,-1374 via 15400,-600 to 16145,198 and back;
-`envvolume=0|1` is the dev toolkit's switch): fix off, `Darkening: the picture went darker 45.5 -> 18.4 (x0.40) in 1
-frame and held 8 frames ... camera at 15400,-606,13020 yaw 93 pitch -0; Death: world Z1_OS_06 ... at 15314,-722,12954
-...; camera inside ambient volume(s): 16733,-771,13645 (size 3500x5000x2500); ambient volume fix off (changed 0 draw(s)
-in that frame); 61 fps` (launch A), and in launch B the way out of it, `brighter 24.8 -> 53.9 (x2.17)`, same box. Fix
-on, two walks each way: nothing, except once right after switching it on (`brighter 15.7 -> 25.2 (x1.61) in 2 frames`,
-fix changed 1 draw: probably the held dark state lifting; not seen on the repeat). Normal play (walking, turning, jumps,
-attacks), the O menu, the pause menu, two travels: no event after the settle time was added (before it: one at a
-travel's arrival). Cost per frame: CPU 0.013-0.015 ms; GPU 0.14 ms with a copy every frame (launch A), shrink only 0.00
-ms; batched (4 frames per copy, launch C): GPU 0.04 ms, CPU 0.010 ms per frame (3600 frames read, 0 dropped, 0 skipped).
-Launch C (batched build): fix off, `darker 35.5 -> 19.9 (x0.56) ... camera at 15019,-1130,13090 yaw -69 pitch -8 ...
+earlier dark state did not come back. The pad looks turn at most 1.55 degrees per frame (p99 0.5), under the
+old 4-degree gate, so the earlier missed drop was probably not a turn: a fall spread over more than two frames, or
+one inside a settle / ineligible stretch; the dark state check now catches either if it stays 3 s.
+Checked (2026-12-11, two launches, 60 FPS cap, the crag walked with `walk=` from 14839,-1374 via 15400,-600 to
+16145,198 and back; `envvolume=0|1` is the dev toolkit's switch): fix off, `Darkening: the picture went darker 45.5 ->
+18.4 (x0.40) in 1 frame and held 8 frames ... camera at 15400,-606,13020 yaw 93 pitch -0; Death: world Z1_OS_06 ...
+at 15314,-722,12954 ...; camera inside ambient volume(s): 16733,-771,13645 (size 3500x5000x2500); ambient volume fix off
+(changed 0 draw(s) in that frame); 61 fps`, and in the second launch the way out of it, `brighter 24.8 -> 53.9
+(x2.17)`, same box. Fix on, two walks each way: nothing, except once right after switching it on (`brighter 15.7 ->
+25.2 (x1.61) in 2 frames`, fix changed 1 draw: probably the held dark state lifting; not seen on the repeat). Normal play
+(walking, turning, jumps, attacks), the O menu, the pause menu, two travels: no event after the settle time was added
+(before it: one at a travel's arrival). Cost per frame: CPU 0.013-0.015 ms; GPU 0.14 ms with a copy every frame,
+shrink only 0.00 ms; batched (4 frames per copy, a later launch): GPU 0.04 ms, CPU 0.010 ms per frame (3600
+frames read, 0 dropped, 0 skipped).
+With the batched build: fix off, `darker 35.5 -> 19.9 (x0.56) ... camera at 15019,-1130,13090 yaw -69 pitch -8 ...
 camera inside ambient volume(s): 16733,-771,13645 (size 3500x5000x2500); ambient volume fix off` and `brighter 20.3 ->
 41.8` on another walk (the start spot was already dark after the arrival, so only the way out was seen). Switching the
-fix on while the frame is dark logs one `brighter` step when it first engages (seen twice: an artefact of toggling). Fix
-on, five walks: once `darker 42.5 -> 22.1 (x0.52) ... camera at 15307,-705,13030 yaw -19 pitch 17 ... box B ... fix on
-(changed 1 draw(s) in that frame)`, not seen again on the repeat with screenshots. Open: whether the fix leaves a
-darkening on foot at some camera angles (the rides showed none); the next one the detector logs says where. **The shaded
-half (2026-12-12, work/vulswitch).** The player's Vulgrim report (Z1_OS_01/19105,337,12960, strafing A / D): the
-lighting switches between a darker and a brighter look, and the detector logged nothing: the sunlit rock and the sky
-stay, so the whole picture stays above the 0.6x step and under the 80 %-of-tiles share. Each sample now also has
+fix on while the frame is dark logs one `brighter` step when it first engages (seen twice: an artefact of toggling).
+Fix on, five walks: once `darker 42.5 -> 22.1 (x0.52) ... camera at 15307,-705,13030 yaw -19 pitch 17 ... box B ...
+fix on (changed 1 draw(s) in that frame)`, not seen again on the repeat with screenshots. Open: whether the fix leaves
+a darkening on foot at some camera angles (the rides showed none); the next one the detector logs says where.
+**The shaded half (2026-12-12).** A Vulgrim report (Z1_OS_01/19105,337,12960, strafing A / D):
+the lighting switches between a darker and a brighter look, and the detector logged nothing: the sunlit rock and the
+sky stay, so the whole picture stays above the 0.6x step and under the 80 %-of-tiles share. Each sample now also has
 `shade`, the mean of the darker half of its 576 tiles (`SetShade`, the median tile as the cut), and a fourth check
 (`kShaded`): with the whole picture not stepping and the camera still (60 units, 4 degrees a frame), the shade steps
 under 0.7x / over 1/0.7 of the frame one or two before (both over 3), at least 60 % of the old picture's shaded tiles
-(at least 100 compared, at the best-matching shift) changed by 20 %+ the same way, and it holds beyond 0.8x / 1.25x for
-8 samples with the camera still. Logged as `Darkening: the picture's shaded half went darker 33.0 -> 19.8 (x0.60) ...
-(whole picture 53 -> 42) ...; 100% of 288 shaded tiles darker by 20%+ ...`. Unit tests: the step at 0.6x while strafing
-(whole picture only 0.79x), brighter too; a 3-frame dip, 0.8x, a camera cut and a slow 40-frame fade are not logged; a
-strafe sliding the sunlit edge across the picture and the doorway sweep log nothing. Not yet run in the game (no launch:
-tests were stopped). **Flash rule and the smaller shaded step (2026-12-15, work/darkdet).** The 2026-12-13 shadow hunt
-showed two gaps: the Tree switch (whole x0.85 / x0.90, shaded half x0.77 / x0.81) was under both step thresholds, and
-Earth's lightning (Z3_Earth_07, x1.8-2.7 for ~0.2-1 s) held the 8-sample hold and was logged as "brighter" steps. Replay
-tool: the hunt's 42 camsweep tracks (build/session/shadowhunt-2026-12-13/s*/hunt/*.npz, 32x18 tiles at ~20 samples a
-second, the yaw track) fed one sample per frame through `darkenlogic::Detector` (a scratch program including
-darkenlogic.h; frames numbered consecutively, real times). Old logic: 7 events, all Earth's lightning; Tree nothing.
-Changes: (1) flash rule: a candidate that held kHoldSamples is logged only when it still holds kFlashSec (1.25 s) after
-it began; coming back before that = a flash, dropped. A camera cut or a menu after the 8 samples logs it at once (can't
+(at least 100 compared, at the best-matching shift) changed by 20 %+ the same way, and it holds beyond 0.8x / 1.25x
+for 8 samples with the camera still. Logged as `Darkening: the picture's shaded half went darker 33.0 -> 19.8 (x0.60)
+... (whole picture 53 -> 42) ...; 100% of 288 shaded tiles darker by 20%+ ...`. Unit tests: the step at 0.6x while
+strafing (whole picture only 0.79x), brighter too; a 3-frame dip, 0.8x, a camera cut and a slow 40-frame fade are
+not logged; a strafe sliding the sunlit edge across the picture and the doorway sweep log nothing. Not run in the game at that
+point (checked later, below).
+**Flash rule and the smaller shaded step (2026-12-15).** The shadow hunt (below) showed two gaps: the
+Tree switch (whole x0.85 / x0.90, shaded half x0.77 / x0.81) was under both step thresholds, and Earth's lightning
+(Z3_Earth_07, x1.8-2.7 for ~0.2-1 s) held the 8-sample hold and was logged as "brighter" steps. Replay: the hunt's
+42 camera sweep tracks (32x18 tiles at ~20 samples a second, the yaw track) fed one sample per frame through `darkenlogic::Detector` (a scratch program including darkenlogic.h; frames
+numbered consecutively, real times). Old logic: 7 events, all Earth's lightning; Tree nothing. Changes:
+(1) flash rule: a candidate that held kHoldSamples is logged only when it still holds kFlashSec (1.25 s) after it
+began; coming back before that = a flash, dropped. A camera cut or a menu after the 8 samples logs it at once (can't
 wait out the time on a new view). The step's new level must also be beyond the hold ratio against the level kFlashSec
-before it (a ring of the last 256 levels), so the end of a flash (back to the level before it) isn't a step either. (2)
-the smaller shaded step (`Event::wide`): shade under 0.85x / over 1/0.85 in one or two frames, the camera still, at
-least 75 % of the shaded tiles 8 %+ changed the same way at the best shift, held beyond 0.9x / 1.11x. In the replay the
-real switches had 0.83-0.97 of the shaded tiles changed (Tree both ways, cave_cull wall x0.72, the crag's held dark
-state lifting x1.37 with envvolume off), every other one-sample shade change over 12 % 0.51-0.69. New replay: 27 events,
-all of them those switches (Tree x0.77 and x0.81 both ways, cave_cull in every run, shadowdir); Earth, Vulgrim, the
-town, Spire, DLC3, Z4 and the random outdoor spot: none. The unit tests' "x0.8 not logged" case (Vulgrim picture, every
-shaded tile x0.8) is now logged on purpose: the Tree switch was x0.81 and a uniform change of every shaded tile with the
-camera still is a lighting switch; x0.88 stays unlogged, and x0.8 on only half the shaded tiles (a shadow edge) is a
-test of its own. New tests: Tree (x0.77 / x0.81 / back x1.25), 100 s of synthetic lightning (20+ flashes x1.8-2.7, 12-60
-frames, cut or decaying ends: 0 events; fails without the flash rule), a real step right after a flash, walking into
-shade (a column a frame slides in), a held step cut by a menu. The log line now lists the ambient volume boxes of the
-step's own frame (the step is confirmed 1.25 s later) and the tile step used; the smaller step adds "the smaller step:
-most shaded tiles together". Checked (one launch, pre-NG+ save, 60 FPS, camsweep: Earth Z3_Earth_07 waypoint 3 sweeps =
-150 s with lightning, luma 44..146; Tree spot Z2_OS_Tree/-8114,53568,6260 one sweep, doorway switch off as by default):
-Earth no `Darkening:` line; Tree `the picture's shaded half went darker 30.5 -> 22.8 (x0.75) ... whole picture 62.2 ->
-53.4, the smaller step ...; 89% of 282 shaded tiles darker by 8%+` at camera yaw -152, the frame before inside one more
-ambient box (-7557,41930,4474) than the step frame; and back `brighter 26.8 -> 36.4 (x1.36) ... 79%` at yaw -38. Cost
-unchanged: darkening check 0.019 ms CPU per frame (hunt sessions 0.017-0.019).
+before it (a ring of the last 256 levels), so the end of a flash (back to the level before it) isn't a step either.
+(2) the smaller shaded step (`Event::wide`): shade under 0.85x / over 1/0.85 in one or two frames, the camera still,
+at least 75 % of the shaded tiles 8 %+ changed the same way at the best shift, held beyond 0.9x / 1.11x. In the
+replay the real switches had 0.83-0.97 of the shaded tiles changed (Tree both ways, cave_cull wall x0.72, the crag's
+held dark state lifting x1.37 with envvolume off), every other one-sample shade change over 12 % 0.51-0.69. New
+replay: 27 events, all of them those switches (Tree x0.77 and x0.81 both ways, cave_cull in every run, shadowdir);
+Earth, Vulgrim, the town, Spire, DLC3, Z4 and the random outdoor spot: none. The unit tests' "x0.8 not logged" case
+(Vulgrim picture, every shaded tile x0.8) is now logged on purpose: the Tree switch was x0.81 and a uniform change of
+every shaded tile with the camera still is a lighting switch; x0.88 stays unlogged, and x0.8 on only half the
+shaded tiles (a shadow edge) is a test of its own. New tests: Tree (x0.77 / x0.81 / back x1.25), 100 s of synthetic
+lightning (20+ flashes x1.8-2.7, 12-60 frames, cut or decaying ends: 0 events; fails without the flash rule), a real
+step right after a flash, walking into shade (a column a frame slides in), a held step cut by a menu. The log line
+now lists the ambient volume boxes of the step's own frame (the step is confirmed 1.25 s later) and the tile step
+used; the smaller step adds "the smaller step: most shaded tiles together".
+Checked (one launch, pre-NG+ save, 60 FPS, camera sweeps: Earth Z3_Earth_07 waypoint 3 sweeps = 150 s with lightning,
+luma 44..146; Tree spot Z2_OS_Tree/-8114,53568,6260 one sweep, doorway switch off as by default): Earth no
+`Darkening:` line; Tree `the picture's shaded half went darker 30.5 -> 22.8 (x0.75) ... whole picture 62.2 -> 53.4,
+the smaller step ...; 89% of 282 shaded tiles darker by 8%+` at camera yaw -152, the frame before inside one more
+ambient box (-7557,41930,4474) than the step frame; and back `brighter 26.8 -> 36.4 (x1.36) ... 79%` at yaw -38.
+Cost unchanged: darkening check 0.019 ms CPU per frame (hunt launches 0.017-0.019).
 
-### Whole sun shadow on / off: the camera's zone type (2026-12-10, user's videos, work/shadowdir)
+### Whole sun shadow on / off: the camera's zone type (2026-12-10)
 
-The player's videos (Tree of Death entrance Z2_OS_Tree/-8662,53725,6335 and Z1_OS_06): the entire sun shadow switches
-off and on in one frame. Reproduced in a test session at the Tree spot with an in-game check -Cascades -OrbitExtra
-"watch move ..."` (camera at the report's angle yaw -83 / pitch -48, turned slowly back and forth): 51 toggles in 40 s,
-luma steps of 10-12 (user: 11-13); with the camera held still (no turn) none. Per frame through every toggle: the sun
-setup runs once (one sun, intensity 0.70, shadows flag 1, it gets the view's sun slot), 4 cascade fits, ~1800-1900 draw
-calls into the sun shadow atlas, 6-7 clears: the shadow map is drawn every frame. What flips is the view's +0x14: 1 in
-every shadowed frame, 2 in every flat one (52 changes, each at a luma step). Writers (hardware write breakpoint on
-view+0x14, render thread, once per frame each): 0x1409BB888 sets 2, then 0x1409BBE25 sets [mgr+0x18] when the zone
-manager (function 0x1409BB778) found zones round the camera. 0x1409BBEAC combines the types (zone vtable +8: 0 / 1 / 2)
-of every zone containing the camera: the first zone's type, a second zone of another type makes it 2. So view+0x14 = the
-camera's zone type, 2 = "mixed / none": at the Tree entrance the orbit camera's position moves in and out of a second
-zone (its type differs) as the camera turns, and the game then renders the sun without its shadow. The sun setup only
-checks view+0x14 != 0. Not yet found: the reader that skips the sun shadow when it is 2 (a read/write breakpoint run
-crashed: the probe's handler read the watched address and recursed into a stack overflow; fixed in the probe, the dump
-is in the session folder). Follow-up (T7-T13, same spot, slow turn):
+Videos from a report (Tree of Death entrance Z2_OS_Tree/-8662,53725,6335 and Z1_OS_06): the entire sun shadow switches
+off and on in one frame. Reproduced in a test session at the Tree spot with a camera orbit and a memory watch (camera at the report's angle yaw -83 / pitch -48, turned slowly back and forth): 51 toggles in 40 s, luma
+steps of 10-12 (report: 11-13); with the camera held still (no turn) none. Per frame through every toggle: the sun
+setup runs once (one sun, intensity 0.70, shadows flag 1, it gets the view's sun slot), 4 cascade fits, ~1800-1900
+draw calls into the sun shadow atlas, 6-7 clears: the shadow map is drawn every frame. What flips is the view's
++0x14: 1 in every shadowed frame, 2 in every flat one (52 changes, each at a luma step).
+Writers (hardware write breakpoint on view+0x14, render thread, once per frame each): 0x1409BB888 sets 2, then
+0x1409BBE25 sets [mgr+0x18] when the zone manager (function 0x1409BB778) found zones round the camera. 0x1409BBEAC
+combines the types (zone vtable +8: 0 / 1 / 2) of every zone containing the camera: the first zone's type, a second
+zone of another type makes it 2. So view+0x14 = the camera's zone type, 2 = "mixed / none": at the Tree entrance the
+orbit camera's position moves in and out of a second zone (its type differs) as the camera turns, and the game then
+renders the sun without its shadow. The sun setup only checks view+0x14 != 0. Not yet found: the reader that skips the
+sun shadow when it is 2 (a read/write breakpoint run crashed: the probe's handler read the watched address and recursed
+into a stack overflow; fixed in the probe).
+Follow-up (same spot, slow turn):
 - Readers of view+0x14 in 3 frames: only the sun setup's own check (0x1407CC91E) and a copy in a system DLL
   (0x7FFF21B43E1D, memcpy of the view): nothing else reads it in place.
 - Zone types round the camera (new probe at 0x1409BBCBE / 0x1409BBEAC / 0x1409BBE25): shadowed frames have only
   outdoor zones (mask 0x2), flat ones have one more zone of type 2 (mask 0x6). The type comes from the zone
   environment's +0x102 (outdoor ones: 1; the extra zone: 2, environment id 2, light mask +0x108 = 4).
-- Tried as fixes, each with the slow turn, half the hold on / half off: the view's value forced to 1 (16 toggles on, 20
-  off), plus the manager's [mgr+0x18] (9 on, 14 off), plus that zone's environment type set to 1 (9 on, 14 off). None
-  stops it: the switch comes from the camera being inside that zone (what the zone does when the camera enters it), not
-  from the type value. No fix shipped; the probe stays (an in-game check watch logs the zone mask per frame). Next: what
-  entering the type-2 zone switches (its environment's lights, +0x98 list, and light mask +0x108 = 4: the zone update
-  clears flag 4 at light+0x70 of other zones' lights and calls their vtable +0x10, 0x1409BBD71..), e.g. the sun's own
-  light in the outdoor environment being dropped while the camera is in that zone.
+- Tried as fixes, each with the slow turn, half the hold on / half off: the view's value forced to 1 (16 toggles on,
+  20 off), plus the manager's [mgr+0x18] (9 on, 14 off), plus that zone's environment type set to 1 (9 on, 14 off).
+  None stops it: the switch comes from the camera being inside that zone (what the zone does when the camera enters
+  it), not from the type value. No fix shipped; the probe stays (it logs the zone mask per frame).
+Next: what entering the type-2 zone switches (its environment's lights, +0x98 list, and light mask +0x108 = 4: the
+zone update clears flag 4 at light+0x70 of other zones' lights and calls their vtable +0x10, 0x1409BBD71..), e.g. the
+sun's own light in the outdoor environment being dropped while the camera is in that zone.
 
-### Shadow hunt: camera sweeps at 10 spots (2026-12-13, work/shadowhunt)
+### Shadow hunt: camera sweeps at 10 spots (2026-12-13)
 
-Tool: `tools/session/camsweep.py` (per spot and switch state a 360-degree mouse turn, ~20 s, and a pitch sweep; the
-game's own picture read ~20 times a second as 32x18 tiles; screenshots at the quarter turns) and `camsweep_check.py`
-(steps between two samples, ~1 degree of turn apart). Pre-NG+ save, FOV x1.7, 60 FPS. Data:
-build/session/shadowhunt-2026-12-13 (sA..sI). Random spots: Python `random.Random(20261213)` over devplaces regions with
-a spawn point (3 outdoor, 3 dungeon, 1 town, one per world): Z1_OS_RN_5B, Z3_Earth_07 (waypoint
+Method: per spot and switch state a 360-degree mouse turn, ~20 s, and a pitch sweep; the game's own picture read ~20
+times a second as 32x18 tiles; screenshots at the quarter turns; steps checked between two samples, ~1 degree of turn
+apart. Pre-NG+ save, FOV x1.7, 60 FPS. Random spots: Python `random.Random(20261213)` over the dev toolkit's regions
+with a spawn point (3 outdoor, 3 dungeon, 1 town, one per world): Z1_OS_RN_5B, Z3_Earth_07 (waypoint
 Z3_Earth_07_Nos_Cine_WP_01), Z2_OS_08_06, Spire_Rm03, DLC3_Rm06, Z4_LD_08Pst (Z4_Boss_Repulse_Wpt_Past_C), Z2_Town
-(WP_BoneShipBegin). Results (ambient volume switch off / on, unless noted):
+(WP_BoneShipBegin).
+Results (ambient volume switch off / on, unless noted):
 - shadowdir: off = the crag's held dark state, back with a x1.31 step (shaded half x1.37) at one yaw; on = no step.
 - Tree (tree, tree2): two switches per turn in both ambient volume states (yaw ~68 darker: whole x0.85 / x0.90,
   shaded half x0.77 / x0.81; back near yaw ~315); the doorway switch on (dev `sw=doorway=1`) removes both.
@@ -5314,7 +5305,7 @@ Z3_Earth_07_Nos_Cine_WP_01), Z2_OS_08_06, Spire_Rm03, DLC3_Rm06, Z4_LD_08Pst (Z4
   FOV x1.0 / 1.35 / 1.7, draw distance 0.5 / 1 / 3 (fades and CullDistance scale with it), the doorway frustum clip
   skipped (`sw=portalclip=0`, hook shadows.zonePortalClip at 0x1409BC0B0) or the ambient volume switch. The zones
   combined (the combine 0x1409BBEAC: zone list per view update) and the ambient volumes drawn don't change at that
-  yaw (`envlog`). Open: which visual is culled there and by what (TODO).
+  yaw (`envlog`). Followed up in the next section.
 Side note: the zone combine adds an object with the box 24596,-16186,-4511 .. 29596,-11186,489 whose centre is the
 cave's ambient volume centre (c103 27096,-13686,-2011, c115 2500 each way): if that object is the volume, c115 is a
 half size and envvolumelogic::CameraInside tests a box half as wide as the volume (a guess; the test stays on the safe
@@ -5322,7 +5313,7 @@ side, but the fix may miss cameras in the outer half).
 Dev diagnostics added: `envlog=<n>` (logs changes of the ambient volumes drawn, the zones combined and the objects the
 combine adds to the view), `sw=doorway=0|1`, `sw=portalclip=0|1`.
 
-### Cave wall black-out at cave_cull (2026-12-13, work/cavecull)
+### Cave wall black-out at cave_cull (2026-12-13)
 Ten launches at Z2_OS_08_06 (pre-NG+ save, FOV x1.7, the shadow hunt's turn 100 -> 180 -> 100, the wall goes black at
 yaw ~141 and back at ~140 in every pass). Static path of mesh and light visibility, read from the exe:
 - zone update 0x1409BB778: occluder volumes from the manager's +0x50 list (WorldOccluder / WorldPlaneOccluder, item =
@@ -5334,7 +5325,7 @@ yaw ~141 and back at ~140 in every pass). Static path of mesh and light visibili
 - frame list pass 0x1409BD924: vtable +0x48 (0x14093D958: cull distance, fades -> +0x70 bit 5 = skipped), then +0x38
   (in view: mesh parts into the view's per-layer lists +0x158) or +0x40 (not in view);
 - box lights (type 13) have bounds centre +- size * 0.5 (0x1408C0A24); for two cave volumes these are c103 +- c115.
-Measured (dev `envlog`, `visin`, `objin`, `sw=occluders`, `drawdiff`, data build/session/cavecull-2026-12-13/sR1..sR10):
+Measured (dev `envlog`, `visin`, `objin`, `sw=occluders`, `drawdiff`):
 - occluders: none hide anything there;
 - the view frustum is the render camera's (near plane through c52, half-FOV 51.3 deg); the visuals it drops at that yaw
   are outside it;
@@ -5342,34 +5333,33 @@ Measured (dev `envlog`, `visin`, `objin`, `sw=occluders`, `drawdiff`, data build
   material passes every frame, and the wall still goes black; `objin=all` and both together: no change;
 - the ambient volume test with c115 as the half extent engages for the volume round the camera (28078,-11983,-2326,
   5000x2250x2500) but the wall still goes black, and it makes lava_cave darker (65 -> 58): not the cause, and c115's
-  meaning stays open. So the wall is drawn but gets no light. Found (2026-12-13, frame captures with drawlum on a local
-  game MCP build, good yaw 137 vs bad 145, capdiff; data build/session/cavecull2-2026-12-13): the light buffer pass
-  (2560x1440 A16B16G16R16F) starts with the ambient volumes, two draws each with one pixel shader (marking, then
-  ambient; alpha blend SRCALPHA / INVSRCALPHA, so the last volume drawn wins where they overlap). One volume, V (centre
-  29425,-13498,-2405, c115 2500x2500x2500), has a **1x1 2D texture (A8R8G8B8, the engine's stand-in) on stages 3 and 4**
-  where the shader samples cube maps (pDiffuseMap / pSpecularMap): its ambient comes out black with alpha = the box
-  weight. The camera (29740,-13910,-2617) is inside V. The volumes' draw order changes with the yaw: good frame 27096 /
-  V / B (28078,-11983,-2326, 5000x2250x2500) / 27370 / 29425,-10160, bad frame 27370 / B / V / 29425,-10160. Drawn
-  before B, V darkens an empty buffer (no effect); drawn after B it erases B's ambient (light buffer mean 0.0076 ->
-  0.0000 at V's ambient draw), and the wall goes black. envlog never listed V because the volume filter only looked at
-  draws with cube maps. (The shadowed spot light and its 4096 shadow pass were also missing from the first bad capture
-  but present in the later fixed one: not the cause.) Fix (envvolume.cpp, envvolumelogic.h SkipVolumeWithoutCubes,
-  test_envvolume): the volume shader is learned from the volume ambient draws with cube maps (GetPixelShader on those
-  few draws); a draw with that shader, volume states (marking or ambient), volume constants (c115.w the edge fade, 0..1)
-  and 2D textures on stages 3 and 4 is drawn with colour writes and the stencil off (both draws: no marks left for the
-  next volume). F2 Testing "Shadows: ambient volumes without cube maps", dev `sw=cubeless=0|1`, on by default. Measured
-  (same launch, picture luma, top-left third / whole): off: yaw 141 -> 142 24.5 -> 16.8 / 26.0 -> 22.2, back at 141
-  turning back (as before); on: 24.5 -> 23.1 / 25.9 -> 25.5 (the view turning), at 145 on 23.2 vs off 16.9; capture
-  fixgood vs fixbad: no pass differs in brightness. Clean spots (crag_inB, vulgrim, courtyard, lava_cave, runedoor,
-  tree; 4 yaws on / off / on): the fix never engaged there (its log line names only V's centre); on vs off within 0.5
-  luma at every yaw, lava_cave within its own lava flicker (on vs on up to 5.6). The visibility diagnostics (visin /
-  objin / sw=occluders / envlog visuals / drawdiff) are installed only in test sessions.
+  meaning stays open.
+So the wall is drawn but gets no light.
+Found (frame captures with per-draw brightness, good yaw 137 vs bad 145, compared pass by pass): the light buffer pass (2560x1440 A16B16G16R16F) starts with the ambient volumes,
+two draws each with one pixel shader (marking, then ambient; alpha blend SRCALPHA / INVSRCALPHA, so the last volume
+drawn wins where they overlap). One volume, V (centre 29425,-13498,-2405, c115 2500x2500x2500), has a **1x1 2D
+texture (A8R8G8B8, the engine's stand-in) on stages 3 and 4** where the shader samples cube maps (pDiffuseMap /
+pSpecularMap): its ambient comes out black with alpha = the box weight. The camera (29740,-13910,-2617) is inside V.
+The volumes' draw order changes with the yaw: good frame 27096 / V / B (28078,-11983,-2326, 5000x2250x2500) / 27370 /
+29425,-10160, bad frame 27370 / B / V / 29425,-10160. Drawn before B, V darkens an empty buffer (no effect); drawn
+after B it erases B's ambient (light buffer mean 0.0076 -> 0.0000 at V's ambient draw), and the wall goes black.
+envlog never listed V because the volume filter only looked at draws with cube maps. (The shadowed spot light and its
+4096 shadow pass were also missing from the first bad capture but present in the later fixed one: not the cause.)
+Fix (envvolume.cpp, envvolumelogic.h SkipVolumeWithoutCubes, test_envvolume): the volume shader is learned from the
+volume ambient draws with cube maps (GetPixelShader on those few draws); a draw with that shader, volume states
+(marking or ambient), volume constants (c115.w the edge fade, 0..1) and 2D textures on stages 3 and 4 is drawn with
+colour writes and the stencil off (both draws: no marks left for the next volume). F2 Testing "Shadows: ambient volumes
+without cube maps", dev `sw=cubeless=0|1`, on by default. Measured (same launch, picture luma, top-left third / whole):
+off: yaw 141 -> 142 24.5 -> 16.8 / 26.0 -> 22.2, back at 141 turning back (as before); on: 24.5 -> 23.1 / 25.9 -> 25.5
+(the view turning), at 145 on 23.2 vs off 16.9; capture fixgood vs fixbad: no pass differs in brightness. Clean spots
+(crag_inB, vulgrim, courtyard, lava_cave, runedoor, tree; 4 yaws on / off / on): the fix never engaged there (its log
+line names only V's centre); on vs off within 0.5 luma at every yaw, lava_cave within its own lava flicker (on vs on up to 5.6). The visibility diagnostics (visin / objin / sw=occluders / envlog
+visuals / drawdiff) are installed only in test sessions.
 
-### Shade switching at Vulgrim: c115 is the half extent (2026-12-13, work/vulshadow)
-The player's report (Z1_OS_01/19079,54,12904, camera 19187,-108,12990 yaw 124 pitch -5, doorway switch on): "shadows
-switching" while moving near Vulgrim / the Weeping Crag dungeon entrance, the darkening second. Data
-build/session/vulshadow-2026-12-13 (launches A, A2 with the local game MCP build for `track` / `framecap`; B, C, D with
-this branch). Pre-NG+ save, FOV x1.7, 60 FPS.
+### Shade switching at Vulgrim: c115 is the half extent (2026-12-13)
+Report (Z1_OS_01/19079,54,12904, camera 19187,-108,12990 yaw 124 pitch -5, doorway switch on): "shadows
+switching" while moving near Vulgrim / the Weeping Crag dungeon entrance, the darkening second.
+Pre-NG+ save, FOV x1.7, 60 FPS.
 - **Half size, settled.** The volume ambient shader (f8147a790d272e56) takes p = ProbeTrans * world (c0..c3: identity
   rotation and scale, translation -c103) and alpha = prod(1 - saturate((|p| - c115 (1 - w)) / (c115 w))), w = c115.w
   (0.1): the ambient fades out at |p| = c115, so c115 is the HALF extent. The engine's bounds for these lights (type 13,
@@ -5381,36 +5371,38 @@ this branch). Pre-NG+ save, FOV x1.7, 60 FPS.
   19057,561,13016) the drawn set hands over from {V1} to {V1, B} to {B} (and A, the small 17211 / 15487 boxes) within
   a few frames as the camera moves. The far plane is ~30000 (z = 1.000667 w - 20), so no clipping.
 - Turning at the report camera (360 deg at pitch -5, pitch -25..15, doorway on / off): no step, zone type 1 and mask 0x2
-  throughout, sun shadow flag 1 every frame (track), no zone or doorway involvement. The camera itself at the
-  handover: A2's strafe went 84 -> 48 in one frame with the camera moved 5 units, no turn (`Darkening:` line,
+  throughout, sun shadow flag 1 every frame, no zone or doorway involvement. The camera itself at the
+  handover: a strafe went 84 -> 48 in one frame with the camera moved 5 units, no turn (`Darkening:` line,
   camera inside none by the inner-half test).
-- Same view, switch toggled in place (C, handover spot, 3 pitches x 4 yaws, on / off / on): on and on identical, off
+- Same view, switch toggled in place (handover spot, 3 pitches x 4 yaws, on / off / on): on and on identical, off
   differs at 9 of 12 views by 4-20 % (shade: off 34.9-38.2 vs on 35.4-42.7, both ways: the parts the game's marking
   misses keep the volume drawn before), q0 picture: the shaded ground under the rock lit in on, dark in off. A stop-and-go
   strafe through the handover: off 3-12 % darker at every stop.
-- Sweeps (D, camsweep): handover off: one whole-picture switch (x0.84, held) at sweep yaw 230; on: none. Report spot and
-  crag_inB: no switch either way. W/A/S/D walks at the handover: no flagged step either way, on 19 % brighter
-  throughout. Fix: `CameraInside` tests the whole box (c103 +- c115). Always on; its test switch (off = the old test by
-  the inner half, used for the comparisons here) was removed 2026-12-17. Clean spots (B, 4 yaws, on / off / on):
-  crag_inB, courtyard, runedoor, tree, cave_cull and the report view: off within the on-vs-on spread (at most 0.6 luma);
-  lava_cave: the lava flickers (on vs on up to 3.1 luma, one off shot 71 vs 56 at the first yaw), its shaded half within
-  0.5 in all 12 shots. The lava_cave darkening the cave_cull work saw with a c115 test (65 -> 58) did not come back here
-  (that test was a different build and view). Also found: launch A crashed (access violation in dinput8, no dump: the
-  local game MCP build) in the dev envlog frame-list diagnostic (shadows.cpp OnFrameListItem reads item - 0xA0 to check
-  for a mesh visual; some items end there). The reads are guarded now; diagnostics only, test sessions with envlog on.
-  Open: the player's look in game (whether the switching is gone); the handover from V1 to B itself is the game's (two
-  areas' volumes with different ambient): with the switch on both are drawn whole, the remaining change at the region
-  border is the content's.
+- Camera sweeps: handover off: one whole-picture switch (x0.84, held) at sweep yaw 230; on: none. Report spot
+  and crag_inB: no switch either way. W/A/S/D walks at the handover: no flagged step either way, on 19 % brighter
+  throughout.
+Fix: `CameraInside` tests the whole box (c103 +- c115). Always on; its test switch
+(off = the old test by the inner half, used for the comparisons here) was removed 2026-12-17. Clean spots (4 yaws, on /
+off / on): crag_inB, courtyard, runedoor, tree, cave_cull and the report view: off within the on-vs-on spread (at most
+0.6 luma); lava_cave: the lava flickers (on vs on up to 3.1 luma, one off shot 71 vs 56 at the first yaw), its shaded
+half within 0.5 in all 12 shots. The lava_cave darkening the cave_cull work saw with a c115 test
+(65 -> 58) did not come back here (that test was a different build and view).
+Also found: one test launch crashed (access violation in dinput8, no dump, a test build) in the dev envlog
+frame-list diagnostic (shadows.cpp OnFrameListItem reads item - 0xA0 to check for a mesh visual; some items end
+there). The reads are guarded now; diagnostics only, test sessions with envlog on.
+The handover from V1 to B itself is the game's (two
+areas' volumes with different ambient): with the switch on both are drawn whole, the remaining change at the region
+border is the content's.
 
-### Every shadow switch at every candidate spot (2026-12-18, game MCP sessions 13-15)
-The player: try all the candidate spots with all the shadow fixes toggling; a switch that fixes one thing and breaks
-another is written down here. Data: build/session/shadowall-2026-12-18 (hunt/S1_*, S2_*, S3_*, sweep*.out, spot files).
-Pre-NG+ save, 2560x1440, FOV x1.70 (the ini's), 60 FPS. Tool: `camsweep.py` with `CAMSWEEP_PAD=0.47` (new: the turn with
-the virtual pad's right stick; mouse look didn't turn the camera in these sessions, with or without the virtual pad:
-2400 counts turned 2 deg; the stick at 0.47 turns ~10 deg/s, 0.4 ~4, 0.45 ~8, 0.5 ~77, 0.3 and below nothing). One
-360-degree turn (36 s) and a pitch sweep per spot and state; judged by `camsweep_check.py` (flags = held steps). States
-(all three switches set in each): base (doorway off, envvolume on, cubeless on: the defaults), door1 (doorway on), env0
-(envvolume off), cube0 (cubeless off); S3: the sun cascade camera fix off (MCP `fix_switch gameeye`) with doorway on.
+### Every shadow switch at every candidate spot (2026-12-18)
+All the candidate spots with every shadow fix toggled; a switch that fixes one thing and breaks another would show
+here. Pre-NG+ save, 2560x1440, FOV x1.70, 60 FPS. The camera turned with the virtual pad's right stick (mouse look
+didn't turn the camera in these launches, with or without the virtual pad: 2400 counts turned 2 deg; the stick at 0.47
+turns ~10 deg/s, 0.4 ~4, 0.45 ~8, 0.5 ~77, 0.3 and below nothing). One 360-degree turn (36 s) and a pitch sweep per
+spot and state; flagged = held steps.
+States (all three switches set in each): base (doorway off, envvolume on, cubeless on: the defaults), door1 (doorway
+on), env0 (envvolume off), cube0 (cubeless off); last: the sun cascade camera fix off with
+doorway on.
 | spot | base | door1 | env0 | cube0 | cascade fix off |
 |---|---|---|---|---|---|
 | tree | switch x0.85 (yaw 68) | clean | switch | switch | clean |
@@ -5427,54 +5419,36 @@ cave_cull base yaw 231 (a pillar), meadow door1 / cube0 x1.41 / x1.61 unflagged 
 Results: every fix removes the switch it was made for and none adds a step at another spot. The doorway switch is the
 only one off by default: on, the Tree keeps the outdoor look (sun shadows, darker: tree mean luma 56.6 vs 61.1, tree2
 77.9 vs 82.3) at every angle; off, the game switches to the brighter look without the sun's shadow at two yaws. At full
-size (tree2 yaw 0, build/tmp/tree2_crop.jpg) no shadow artifact (striping, jagged or misplaced shadows) with it on. What
-the player saw as "broken shadows" with it on (2026-12-12) is still not found; the sun cascade camera fix off made no
+size (tree2 yaw 0) no shadow artifact (striping, jagged or misplaced shadows) with it on.
+The "broken shadows" reported with it on (2026-12-12) are still not found; the sun cascade camera fix off made no
 measured difference at FOV x1.70 at these spots.
 
-### Dark strip at the right edge, Forge Lands (#8, 2026-12-20, game MCP launches A-C, work/spot1220)
-The player's reports at the #8 spot (Z1_OS_08_01, `goto=Z1_OS_08_01/28666,8068,13377`, the arched door with the Soul
-Splitter statue; 2560x1440, DirectX 9): columns x 2500-2559 near black in 4 of 7 screenshots, the edge always at x 2500.
-Data: build/session/gamemcp-2026-12-20{,-2,-3}, captures build/captures/spot-strip-bad (2560) and spot-3440 in the local
-MCP worktree.
-- Reproduced at camera yaw 46 / pitch -5 (camera 28550,7948,13461): right of x 2500 luma 4.5 against 45 left of it.
-  Live at 3440x1440 the edge stays at x 2500 (940 px dark, the #8 picture), and it stays there while the camera turns
-  (yaw 46 -> 33: the scene moved ~330 px, the edge didn't) and deeper in (29200,8600). Sunlit surfaces in the region
-  stay lit: only the ambient is missing.
-- The camera is inside two ambient volumes: A (27667,8672,14422, c115 2500x4000x2500) and B (31439,10877,14024, c115
-  3000), B only ~110 / ~70 units inside its x-min / y-min faces. A is drawn as its box (marking + ambient, DS2Fix's
-  camera-inside rule applied); B is drawn as one DrawPrimitiveUP screen quad (FVF XYZRHW|TEX1, identity
-  gWorldViewProj c62-65, the volume shader f8147a790d272e56, stencil off) through the quad helper 0x14074C4A8. Moving
-  Death 200 units so the camera leaves B: no strip. The game's SSAO off, the point-light draws: no change.
+### Dark strip at the right edge, Forge Lands (#8)
+Seen in the Forge Lands courtyard (Z1_OS_08_01, `goto=Z1_OS_08_01/28666,8068,13377`, the arched door; DirectX 9): at
+some camera angles the columns right of x 2500 went nearly black, the edge always at x 2500. On a 16:9 screen at 2560
+wide that is a 60 px strip and easy to miss; at 3440x1440 it is 940 px, a large part of the picture (#8).
+- Reproduced at camera yaw 46 / pitch -5: right of x 2500 luma 4.5 against 45 left of it. At 3440x1440 the edge stays at
+  x 2500, also while the camera turns (the scene moved ~330 px, the edge didn't) and deeper in. Sunlit surfaces in the
+  region stay lit: only the ambient light is missing.
+- The camera is inside two ambient volumes: A (27667,8672,14422) and B (31439,10877,14024), B only ~70-110 units inside
+  two of its faces. A is drawn as its box; B is drawn as one DrawPrimitiveUP screen quad (FVF XYZRHW|TEX1, identity
+  gWorldViewProj c62-65, stencil off) through the quad helper 0x14074C4A8. With the camera moved out of B: no strip.
+  The game's SSAO and the point-light draws: no change.
 - Where the game picks the quad: the volume loop 0x140766CE8 (light type 13): `test eax, eax; je` at 0x140766FBC after
-  the box's near-plane test (eax != 0: the box reaches the near plane), then the camera position ([renderer+0x18]
-  +0x130) inside the light's bounds (+0x1F0 / +0x200) -> quad (identity c62 set through [renderer+0x838], draw through
-  [renderer+0x10] vtable +0x270), outside them -> the volume left out; eax = 0 -> the box path.
-- Why the quad stops at x 2500 is not found: the viewport, scissor, render targets and depth surface are full size in
-  both captures, no clip plane is on, and every quad vertex array found in the game's memory spans the full width
-  (x up to 3439.5 at 3440). Not followed further, since the box path doesn't have it.
-- Proof (launch B, local MCP build): `poke 0x140766FBE EB` (je -> jmp: always the box path) -> strip gone at 2560 and
-  3440, back after unpoke; with the poke and DS2Fix's ambient volume fix off the area is lit too. Fix (envvolume.cpp
-  `OnVolumeQuad`, patch `envvolume.volumeQuad` at 0x140766FBC): eax = 0 at that test when the camera is inside the
-  volume's bounds (the quad case only; a box reaching the near plane with the camera outside stays left out as in the
-  game), so the volume takes the box path and the camera-inside rule draws it with the stencil test passing everywhere.
-  F2 Testing "Shadows: volume round the camera as its box", dev `sw=volbox=0|1`, on by default. Log: `EnvVolume: an
-  ambient volume round the camera drawn as its box ...` (once). Checked (launch C, this build, the player's NG+ save):
-  the spot, yaw 46: on right of x 2504 luma 48.3 (41.1 left of it), off 17.0 (41.5); 3440x1440 on: no dark region, and
-  none at three more views of a turn (C4-C6 shots); cave_cull (Z2_OS_08_06/29824,-13824,-2685) on / off: mean 28.2 /
-  28.2, mean abs diff 0.36 (Death's idle). Not checked: the other shadow spots (crag_inB, Tree, Vulgrim, lava_cave) with
-  the switch, a full camsweep.
-
-Same spot, the other items of the player's 2026-12-20 report (not settled):
-- Shadow flicker on top of the arched door while the camera turns: a slow pad turn (yaw 57 -> 33 -> 41, 78 frames,
-  build/shots/gamemcp-2026-12-20-2/track1_f*.jpg in the MCP worktree): the zone mask stays 0x2 the whole time (no
-  doorway zone joining), so the doorway switch isn't involved; the sun shadow's edges on the arch change shape from
-  frame to frame. Cascade step or DS2Fix's cascade camera fix: not compared (`fix_switch gameeye`).
-- The Soul Splitter "statue" is Death's own stone body: `gear_splitter/splitterstatue`, at the spot of the split
-  (FakeSplitDeath1 / 2 are the souls, `gear_splitter/splitdeath`). With Deathgrip selected while split, RT zipped to it
-  (`GhostHook - Grab` -> `GhostHook - Zip`, then a jump onto it). In these launches the record GearScroll logs stayed
-  type 0 while split (pad and mouse input), so which object the player's `type 3 valid 0` record held is not seen.
-- Second soul without hands: not reproduced; here the Wanderer D02 gloves weren't loaded in the zone (`... is not
-  loaded; the piece keeps its own look`), the player's log streamed them.
+  the box's near-plane test (eax != 0: the box reaches the near plane), then the camera position inside the light's
+  bounds (+0x1F0 / +0x200) -> quad, outside them -> the volume left out; eax = 0 -> the box path.
+- Why the quad stops at x 2500 is not found: the viewport, scissor, render targets and depth surface are full size, no
+  clip plane is on, and the quad's vertices span the full width (x up to 3439.5 at 3440). Not followed further, since
+  the box path doesn't have it.
+- Proof: forcing the box path at 0x140766FBE (je -> jmp) removed the strip at 2560 and 3440, and it came back when
+  undone; with that and DS2Fix's ambient volume fix off the area is lit too, so the quad path is the game's.
+Fix (envvolume.cpp `OnVolumeQuad`, patch `envvolume.volumeQuad` at 0x140766FBC): eax = 0 at that test when the camera is
+inside the volume's bounds (the quad case only; a box reaching the near plane with the camera outside stays left out as
+in the game), so the volume takes the box path and the camera-inside rule draws it everywhere. Dev `sw=volbox=0|1`.
+Log: `EnvVolume: an ambient volume round the camera drawn as its box ...` (once).
+Checked: at the spot, yaw 46, right of x 2504 luma 48.3 with the fix (41.1 left of it), 17.0 without; at 3440x1440 no
+dark region at four views of a turn; cave_cull (Z2_OS_08_06) with and without: the same mean (28.2). Not checked yet:
+the other shadow test spots with the fix.
 
 ## Research: FPS drop at the Lord of Bones throne climb
 
@@ -5551,7 +5525,7 @@ MaxFps = 120` (or 60) is the workaround.
 | # | Bug | Symptom | Sources | DS2Fix status | Cause hypothesis / notes |
 |---|---|---|---|---|---|
 | 17 | Freeze / white overlay after leaving a menu | Leaving inventory, map or pause menu freezes the game or leaves a white panel over 80% of the screen | wide (10+ threads); S/563661399292682471, S/492378806378859971, S/617710833111355939, S/654855914502976358, S/2995422855905115410, S/3034851135424730465, S/574931289648444257, S/590685961608877438, S/685240629822960994, S/685241970578388902, S/757304275016882937, S/677355325413733602 (2025-2026) | **fixed** (High-FPS menu/loading freeze: menus and loading screens held at 60 FPS, `framelimiter.cpp`) | Cause candidate (static, not reproduced at up to ~400 FPS): MenuTransitionOut defines `onDesiredUICategoryLoaded` in root frame 2, a call in the movie's first 1/30 s is lost and the window stays on the wipe's white first frame. See Research: the high-FPS menu / loading freeze; logged by `transition.cpp`, F2 "Menus: hold the transition call". |
-| 18 | Can't move after opening two menus at once | Opening a second menu as the first opens leaves the first invisible and Death frozen until restart | PCGW-DE | fixed (verified in game) | The first window stays the WindowManager's active window (+0x50, gets the input) but draws nothing. `src/fixes/menustuck.cpp`: the active window is a menu (not ui_hud/hud*) with Scaleform movie controls (its UIFlashControl children, movie +0x188) of which none drew (MovieImpl::SetViewport, every visible control every frame) for 1 s while the gameplay HUD's movie did, outside loading, scenes and videos. Closed first with the window's own script onExit (what Back / Esc calls: the game's transition back to the HUD, which loads the Hud UI category again and unpauses); popWindow (0x140232DF8) only when the window has no exit or is still hidden a second later, and only back to the HUD with its movies loaded (popWindow onto a HUD whose UI category the character menu unloaded crashed the game, session 2026-12-06-2); at most 10 closes a session; logged `MenuStuck: ...` with the window names. Which menu pair causes it is still unknown: an in-game check mode=race` tries the character + Chronicle keys at gaps of 0-250 ms (test-recipes.md). F2 Dev > Testing "Hidden menu: close it". |
+| 18 | Can't move after opening two menus at once | Opening a second menu as the first opens leaves the first invisible and Death frozen until restart | PCGW-DE | fixed (verified in game) | The first window stays the WindowManager's active window (+0x50, gets the input) but draws nothing. `src/fixes/menustuck.cpp`: the active window is a menu (not ui_hud/hud*) with Scaleform movie controls (its UIFlashControl children, movie +0x188) of which none drew (MovieImpl::SetViewport, every visible control every frame) for 1 s while the gameplay HUD's movie did, outside loading, scenes and videos. Closed first with the window's own script onExit (what Back / Esc calls: the game's transition back to the HUD, which loads the Hud UI category again and unpauses); popWindow (0x140232DF8) only when the window has no exit or is still hidden a second later, and only back to the HUD with its movies loaded (popWindow onto a HUD whose UI category the character menu unloaded crashed the game, session 2026-12-06-2); at most 10 closes a session; logged `MenuStuck: ...` with the window names. Which menu pair causes it is still unknown: an in-game check mode=race` tries the character + Chronicle keys at gaps of 0-250 ms. F2 Dev > Testing "Hidden menu: close it". |
 | 19 | Stuck at the end of the Guardian scene | After the "weapon received" screen the scene sometimes never ends | PCGW-DE, S/1471967615855310870 (objective stays) | fixed (verified in game) | The Guardian is the Heart of the Mountain boss (construct_boss, Z1_OS_03, `boss=guardian`). Its death chain (BossLoad_VSM): Cutscene 9 (Z1_OS_03_Construct_Cinema9), then Cutscene 9.1 (Z1_Boss_Corruption_Cinematic, Z1_OS_03_Cinema_9_1_VSM); only that scene's complete output runs "Cutscene9.1 Done": control back, Z1_LD_BossDead, the reward script (RewardPlayerForDefeatingBoss: objective Z1MQ6_obj4_kill_heart_of_mountain complete, quest MQ7, the Fool tarot card, autosave). A scene that never ends leaves exactly the reported state (objective stays). Every scene ends within a frame of its length, so `cutsceneskip.cpp` now finishes a main scene that still runs after 5 s at its end with no popup or menu window up (a popup resets the wait), through the skip's normal-finish path (module gets onCinematicComplete); logged `CutsceneSkip: scene ... stuck at its end`. Not reproduced: why it hangs (a popup's close event, a track waiting) is unknown; the log line "sits at its end" names the scene in a player's log. F2 Dev > Testing "Stuck scene: finish it"; an in-game check. |
 | 20 | Ultrawide minimap | Minimap icons drawn outside the minimap above 16:9 ("placed off to the right") | several; S/598514698788281455, S/572669961863164758, S/4702412621944779370 | **fixed** (`src/fixes/minimap.cpp`; verified in game) | Cause: HudMinimap's init (0x1402893C8) turns MapOffset / MapRadius / RadiusOffset into pixels for a stage scaled to the window's width (k = W / 1280, centred vertically), but the hudcanvas movie that draws the minimap is shown whole and centred (scaled to the height above 16:9). The marker pass (HudMinimap draw 0x140289688, canvas +0x1C8 / +0x1CC, ring +0x1C4 / +0x1A0) is then 4/3 too large and ~250 px right at 2560x1080, twice the size at 32:9. DS2Fix gives the draw the ShowAll values; 16:9 and narrower keep the game's (unit tests; an in-game check). |
 | 21 | Minimap shows unlocked doors as locked | Door icon stays red | none found: the cited thread S/598514698788281455 has no door post (checked 2026-12-02), a web search found no such report | not reproducible | No report to act on. How it works (scripts.obsp): the door's script (base door, updateMapTile) calls getTile().onDoorUnlocked() / onDoorLocked() on its map icon (ui_core/maptileicon_door: LockedTexture / UnlockedTexture) from setState and its init; a door unlocked while its icon doesn't exist yet would keep the icon red. Needs a save with such a door (its name from the Where line) before anything is changed. |
@@ -5565,9 +5539,9 @@ MaxFps = 120` (or 60) is the workaround.
 | 29 | Jump on Space doesn't fire while hanging from beams (French layout) | | one; S/598527550147286789 | open | Checked 2026-12-01, no layout path found: the game reads keys as RAWKEYBOARD.VKey (0x140751DA9), and Space is VK_SPACE on every layout. The layout check (0x1400BA1F8: language 0x07 German, 0x0C French) only picks the default bindings (`base/keyboardcontrols`, `base/AZERTYkeyboardcontrols`, `base/QWERTZkeyboardcontrols`, 0x14016CD94), and the three sets in scripts.obsp are identical. GAMEPLAY_JUMP = Space in input contexts 0 (on foot, beams included), 1 (no player) and 2 (mounted); context 3 (one mount class) has no jump, 4 is swimming, 6 a gun (context query 0x14016D30C). Likely the player's own bindings (ZQSD remap, a second action on Space or Z/Q in context 0) or keyboard rollover with Z/Q + Space. Needs the reporter's bindings; no DLL fix planned. |
 | 30 | Xbox One controller double inputs | | one; S/583936001036093766 | not reproducible | |
 | 31 | Controller button prompts blank | | GOG release notes 18 Nov 2016, GOG forum "blank xbox controls" | not reproducible (fixed Nov 2016) | |
-| 32 | Vine walls lock movement | Death can only jump or shuffle on vine walls (Land of the Dead) | several (about 9); S/458606877312563827, S/574931289648535800, S/565867561337577517, S/1700542332314811702, S/583935357196745501, S/583935635494319010, S/585058037498206207, S/687491161632340740, S/574933780658368858, S/807972525953823194 | **fixed** (v0.6.0, `src/fixes/climb.cpp`, F2 Dev > Testing "Climb: stuck check per time"; in-game check an in-game check pending, docs/test-recipes.md) | Cause (static): the climbing state PlayerClimb (update 0x140609F84) has a "stuck" check: while the stick is pushed (character +0xA14 > 0), a frame in which Death moved less than 1.22 units (squared 1.5) counts up +0xF4, a longer move counts down; above 10 the move direction is stored and every move within ~25 degrees of it is refused (+0x54) until the stick is released or turned. 1.22 units per frame is 73 units/s at 60 FPS but 177 at 144 FPS and 294 at 240 FPS, so a slow climb (vines) or any climb at high FPS reads as stuck after 11 frames: one step, then locked. DS2Fix scales that distance with the frame time: bit-identical to the game at 60 FPS and below, never stricter (unit tests `tests/test_climb.cpp`). The same check in the generic move states (0x14061A0A0: walking, falling, ledge grab, portal exit; 0.32 units per frame) gets the same scaling (F2 "Move: stuck check per time"). Fits the player workarounds: VSync / 60 Hz and limiting the game to CPU cores 0-1 lower the frame rate; Caps Lock / LB / RB held change the move input the check is gated on (not traced). The earlier suspect, the 0.5-unit snap (+0x263), only feeds a moving-wall smoothing and is harmless. |
+| 32 | Vine walls lock movement | Death can only jump or shuffle on vine walls (Land of the Dead) | several (about 9); S/458606877312563827, S/574931289648535800, S/565867561337577517, S/1700542332314811702, S/583935357196745501, S/583935635494319010, S/585058037498206207, S/687491161632340740, S/574933780658368858, S/807972525953823194 | **fixed** (v0.6.0, `src/fixes/climb.cpp`, F2 Dev > Testing "Climb: stuck check per time"; in-game check an in-game check pending) | Cause (static): the climbing state PlayerClimb (update 0x140609F84) has a "stuck" check: while the stick is pushed (character +0xA14 > 0), a frame in which Death moved less than 1.22 units (squared 1.5) counts up +0xF4, a longer move counts down; above 10 the move direction is stored and every move within ~25 degrees of it is refused (+0x54) until the stick is released or turned. 1.22 units per frame is 73 units/s at 60 FPS but 177 at 144 FPS and 294 at 240 FPS, so a slow climb (vines) or any climb at high FPS reads as stuck after 11 frames: one step, then locked. DS2Fix scales that distance with the frame time: bit-identical to the game at 60 FPS and below, never stricter (unit tests `tests/test_climb.cpp`). The same check in the generic move states (0x14061A0A0: walking, falling, ledge grab, portal exit; 0.32 units per frame) gets the same scaling (F2 "Move: stuck check per time"). Fits the player workarounds: VSync / 60 Hz and limiting the game to CPU cores 0-1 lower the frame rate; Caps Lock / LB / RB held change the move input the check is gated on (not traced). The earlier suspect, the 0.5-unit snap (+0x263), only feeds a moving-wall smoothing and is harmless. |
 | 33 | Climbing fails and menus freeze above ~140 FPS | | PCGW-DE notes, S/1458455461492338760 | **fixed** (climbing as #32; in-game check an in-game check pending) | Menus fixed (#17); climbing is #32's stuck check (1.22 units per frame is 170 units/s at 140 FPS, about the normal climbing speed). |
-| 34 | Ivory Citadel statue stops at the grate | The soul-split statue stops short in the two-portal room | several; S/687491795858239789, S/1744518133242475566, S/682990896046853433 | open (an in-game check, docs/test-recipes.md) | Reported fixes: VSync, 60 / 120 FPS cap, reload, charged ("boosted") portals. The puzzle is Z3_LD_Rm02: Death stands on the hatch (Z3_LD_Rm02_FloorGrate_01, Z3_LD_Rm02_SplitterTriggerRegion), splits, the two souls hold the pressure plates, the hatch opens and the statue (most likely Death's own body: the Death class builds a portal exit state named "Grabbable_Medium_PortalExit", 0x1406D5D97) drops through a floor portal and flies out of the wall portal to the grate at Z3_LD_Rm08's entrance (29517, 42141). Static pass 2026-12-02: the flight state is PlayerPortalExit (a PlayerFall; vtable 0x1415D62D0, update 0x140701E9C): it pushes the body out of the exit portal at PortalExitSpeed x portal ExitSpeed / desc ExitSpeed (dt-scaled), then falls with PlayerFall's step, whose move check (0x14061A0A0) is #32's frame-rate dependent one and is scaled by the climb fix while the stick is pushed (Death flying himself, S/1744518133242475566). No per-frame threshold found for the statue without stick input (the fall's other checks are timed or divide by dt). an in-game check logs every portal flight (speed, distance per second, stuck counter, where it stopped, closest to the grate) at the current frame rate: compare 60 and 144+ FPS, then fix what the numbers point at. |
+| 34 | Ivory Citadel statue stops at the grate | The soul-split statue stops short in the two-portal room | several; S/687491795858239789, S/1744518133242475566, S/682990896046853433 | open | Reported fixes: VSync, 60 / 120 FPS cap, reload, charged ("boosted") portals. The puzzle is Z3_LD_Rm02: Death stands on the hatch (Z3_LD_Rm02_FloorGrate_01, Z3_LD_Rm02_SplitterTriggerRegion), splits, the two souls hold the pressure plates, the hatch opens and the statue (most likely Death's own body: the Death class builds a portal exit state named "Grabbable_Medium_PortalExit", 0x1406D5D97) drops through a floor portal and flies out of the wall portal to the grate at Z3_LD_Rm08's entrance (29517, 42141). Static pass 2026-12-02: the flight state is PlayerPortalExit (a PlayerFall; vtable 0x1415D62D0, update 0x140701E9C): it pushes the body out of the exit portal at PortalExitSpeed x portal ExitSpeed / desc ExitSpeed (dt-scaled), then falls with PlayerFall's step, whose move check (0x14061A0A0) is #32's frame-rate dependent one and is scaled by the climb fix while the stick is pushed (Death flying himself, S/1744518133242475566). No per-frame threshold found for the statue without stick input (the fall's other checks are timed or divide by dt). an in-game check logs every portal flight (speed, distance per second, stuck counter, where it stopped, closest to the grate) at the current frame rate: compare 60 and 144+ FPS, then fix what the numbers point at. |
 | 35 | Port complaints | JPEG artefacts on option icons; on Windows 7 the cursor shadow stays off after exit | one; S/496881136917315780 | vanilla-design | Asset quality; the cursor shadow is a system setting the game changes. |
 
 ### Progression blockers and quests
@@ -5636,7 +5610,7 @@ MaxFps = 120` (or 60) is the workaround.
 | 75 | Light shafts broken (Crowfather's first appearance) | Beam jumps | S/496880503073603518 | fixed | The ray pass (0x140768538) radiates the rays from the sun's projected screen point (pLightPosition) and uses it whatever the clip w: beside the camera it flies off to infinity, behind it comes back mirrored, so the shafts swing round or point the wrong way. Resolution / FOV only move where that happens. DS2Fix (`postfx.cpp`, always on) projects the point itself and fades the ray shader's final multiplier (pRayParams.w) from 2 to 4 screen half-widths out, 0 behind; on screen unchanged. `[PostFX] GodRays` still turns them off. Not checked at the Crowfather scene. |
 | 76 | Blurry inventory 3D model and UI | "Completely pixelated and blurry in the Equip menu" at 1080p | S/496880503073603518 | open | The 3D Death is a PaperDoll, a View (vtable 0x1415DB718, made by createPaperDoll 0x14019E938) added to the UI scene's view list (0x1408F1DD0); views are composited through a material with `RenderTarget` / `RenderTargetFiltered` samplers (View setup around 0x1407F3400), so the doll is drawn into an off-screen target and scaled onto the menu. No fixed size in the code (no 1024 / 512 constants near the view or texture creation; the texture wrapper 0x140778A00 is reached only through vtables). The render targets the game makes at startup include six 1024x1024 A8R8G8B8 ones that don't follow the resolution (DS2Fix.log, `game render target texture`), none when the inventory opens: likely the view targets. Needed before a fix: one in-game capture of the render target and viewport the doll view draws into (d3d9hook SetRenderTarget / SetViewport while the inventory is open), then the place that sizes it. Not fixed. |
 | 77 | Flickering moss in Tri-Stone | | S/496881136927436269 | open | Z-fighting decal; not dll material without the asset. |
-| 78 | Floating props (upside-down car in the rainy city) | | reported in play | open | Prop placement in level data (TODO, low priority). |
+| 78 | Floating props (upside-down car in the rainy city) | | reported in play | open | Prop placement in level data (low priority). |
 | 79 | Redemption plays its sound but doesn't shoot | | PCGW-orig | partly | DS2Fix's own case on the horse fixed (fixed); the vanilla report is from the original game. |
 | 80 | DXVK breaks ambient occlusion | | PCGW-DE | not fixable from a dll | DXVK issue; DS2Fix's own AO works from the depth buffer. |
 | 81 | Maximum shadows cost a lot of FPS | | S/837249693974016024 | vanilla-design | Graphics presets pick sane values. |
@@ -5663,7 +5637,7 @@ MaxFps = 120` (or 60) is the workaround.
 
 ## How Teleport Slash picks its target (src/fixes/tpslash.cpp)
 
-Static research 2026-12-12 (no game launch), branch work/tpslash. The skill is the script class
+Static research 2026-12-12 (no game launch). The skill is the script class
 `death/skill_teleport_slash` (scripts.obsp, package @0x80009D; method names and bytecode strings read around it):
 
 - **onUse** takes `getOwner().getCurrentTargetActor()` and dashes to it at once if `isValidTarget(t)` (the script's
@@ -5909,7 +5883,7 @@ fallback design if writing the field were impossible; it isn't.)
   through the same save path. Object copies use the property copy slot (copies +0x358) [C], so a cloned item
   (merchant buyback, if it clones) keeps it [L]. onPickup (0x14066E54C) does not touch +0x358 [C]. Drop -> world pickup
   -> pickup again: same object expected [U, test].
-- Save format notes: tools/savelevel.py, tools/saveinventory.py (containers, items "variable length"); the item record
+- Save format notes (containers, items "variable length"); the item record
   layout above (after the class name: base item, bool, 3 x u32, string UserCustomName, string, u32 modifier count,
   modifiers).
 
@@ -5966,8 +5940,8 @@ Recommended:
    vtable). It only opens in Big Picture / on Steam Deck (returns false otherwise). Fallback when it returns false: an
    arcade-style picker in the same editor (d-pad left/right = position, up/down = character, A accept, B cancel) - optional, can come later.
    DS2Fix's ImGui (F2) has InputText but is the dev/settings overlay; not recommended for players.
-5. Native Mod Settings: one switch to show the row (or none: a fix-style always-on feature); per memory rules an F2 test
-   toggle until the player confirms it.
+5. Native Mod Settings: one switch to show the row (or none: a fix-style always-on feature); an F2
+   test toggle until it is confirmed in play.
 
 #### (5) Fonts
 
@@ -6004,9 +5978,9 @@ Still unknown, and how to find out (one combined test session, all objective -> 
    kLocalize at startup (probe), check each language's text.
 2. Name shows in: inventory header, grid tooltip/More Info, feed screen title/name, Vulgrim sell and buyback lists, HUD
    pickup popup after drop + pickup, quick menu / tome if reachable: an in-game check sets a name on the save's first
-   possessed weapon, then screenshot + read back each screen's text fields (test-ui-text rule).
+   possessed weapon, then screenshot + read back each screen's text fields.
 3. Save round trip: rename, save, back to title, load; the probe reads item+0x358 back; check the dssave bytes
-   (extend tools/saveinventory.py to print each item's UserCustomName).
+   (the save reader would need to print each item's UserCustomName).
 4. Drop and pick up, sell and buy back: same object / name kept?
 5. Long names: 40 x "W" and mixed glyphs in header, feed title (htmlText field width), HUD popup, merchant list:
    screenshots; set the width rule from them.

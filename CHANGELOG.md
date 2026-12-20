@@ -13,10 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### Fixes
-- **No dark strip at the right edge** (#8): near some walls (Forge Lands, by the Soul Splitter door) a straight-edged black
-  strip at the right of the picture (60 px at 2560 wide, a third of the picture at 3440) is lit again. A bug of the game:
-  an area's ambient light around the camera was drawn short of the right edge. (F2 Testing "Shadows: volume round the
-  camera as its box", on.)
+- **No dark strip at the right edge** (#8): at some camera angles in a few places (for example a courtyard in the Forge
+  Lands) everything right of a straight line at the right of the picture went nearly black: a few pixels on a 16:9
+  screen, a large part of the picture on a wide screen. A bug of the game: the ambient light of an area around the camera
+  was drawn short of the right edge. It now reaches the whole picture.
 - **Lights stay on after a resolution change**: changing the resolution or Fullscreen while playing put out some of the lights
   around you (such as the teal light on the roots of the Tree of Death's portal) until the area was loaded again. A bug of the game.
 - **Construct aiming** (#7): riding a construct, the arm aims with the game's own aim camera again (to the side, wider view).
@@ -510,7 +510,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   (Vulgrim's boxes); the Legacy Artifact just goes to the inventory. `[Shop] SkipFixedPopup` (on)
 - **Sacrificing a legendary asks first**, with the game's own sacrifice question (the one it shows for possessed
   weapons): the item is destroyed, and what can happen to its special ability.
-- **Dev toolkit** (for testers, F2 Dev tab): `boss=<name>` takes Death to a boss's arena and starts the fight, for 31
+- **Dev toolkit** (for testers, in the developer menu): `boss=<name>` takes Death to a boss's arena and starts the fight, for 31
   fights from the Guardian to Absalom, the DLC bosses and the Crucible's boss floors (`boss=list` lists them).
 
 ### Fixes
@@ -577,9 +577,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Possessed weapon sacrifice**: whether a special ability carried over is no longer announced (look at the weapon),
   and an ability carries over only to a possessed weapon with fewer than 4 attribute rows.
 - **Items that scale with Death's level** say just "Scales with Death's level."
-- **F2 is the developer menu** (test tools, diagnostics, Export problem report). Every player setting is on the Mod
+- **The overlay menu is the developer menu** (test tools, diagnostics, Export problem report). Every player setting is on the Mod
   Settings page; debug and tuning settings left it or were fixed (ability carry-over 10%, sound voice limit 256, 20
-  backups per save slot, aim circle 45%, photos always added to Steam). The F2 key and the per-slot look lists are set
+  backups per save slot, aim circle 45%, photos always added to Steam). The overlay's key and the per-slot look lists are set
   in `DS2Fix.ini`.
 - **Collectibles on the world map**: one switch for all types (Interface → World map → **Collectibles on map**,
   `[Collectibles] Show`); ones you already found are hidden by default (`[Collectibles] Collected`: Hide, Dim or
@@ -689,7 +689,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 **Mod Settings in the game's own menus**
 - A **Mod Settings** row in the pause menu and the title menu opens the game's Options screen with DS2Fix's
-  settings (same tabs and sections as the F2 menu, the game's own checkboxes and sliders). L2 / R2 switch tabs on a
+  settings (same tabs and sections as the overlay menu, the game's own checkboxes and sliders). L2 / R2 switch tabs on a
   controller. Long tabs scroll with the focus or the mouse wheel and show a scroll bar.
 
 **Restart from checkpoint**
@@ -700,7 +700,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   leaving a big empty gap.
 
 **Camera options**
-- F2 / Mod Settings → Controls → Camera, next to the field of view. Defaults are the game's own behaviour;
+- Overlay menu / Mod Settings → Controls → Camera, next to the field of view. Defaults are the game's own behaviour;
   cutscene and dialogue cameras are never changed.
 - Distance behind Death (`[Camera] Distance`, 1.0), height (`Height`, 0) and over-the-shoulder side offset
   (`Side`, 0).
@@ -859,7 +859,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - Cheats change your save (gilt, XP, levels and items stay).
 
 **Problem reports**
-- F2 / Mod Settings → General → Stability → **Export problem report** puts `DS2Fix_report_<date>_<time>.zip` on
+- Overlay menu / Mod Settings → General → Stability → **Export problem report** puts `DS2Fix_report_<date>_<time>.zip` on
   your Desktop (a box at the top of the screen says where): a `summary.txt` to read first, DS2Fix's logs, the newest
   crash and freeze dumps, `DS2Fix.ini` and the game's options file. Your user name, computer name and Steam id are
   removed from the text files; save games are never included. Send that zip when something goes wrong.
@@ -921,7 +921,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   DS2Fix gives it more. Refused or cut sounds are noted in `DS2Fix.log`.
 
 **Mouse pointer disappearing**
-- The pointer no longer vanishes from the game's menus after the F2 menu was open, and stays visible over the
+- The pointer no longer vanishes from the game's menus after the overlay menu was open, and stays visible over the
   game while another window is active.
 
 **Camera on lifts and elevators**
@@ -942,7 +942,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ### Improvements / changes
 
-- **F2 menu** has five tabs (Graphics, Controls, Interface, General, Cheats) with section headings, and colour
+- **Overlay menu** has five tabs (Graphics, Controls, Interface, General, Cheats) with section headings, and colour
   swatches for colour choices.
 - **Pause menu frame** fits however many rows the game shows.
 - **Title menu** moves up a little to fit the Mod Settings row.
@@ -974,7 +974,7 @@ ignored. The `DS2Fix_*test` flag files are developer probes, not features.
 - Right click on the world map places a waypoint; right click it again to remove it, or elsewhere to move it.
 - It shows on the full map and on the minimap. When it's out of range it sits on the minimap's ring, pointing the
   way, like the quest markers.
-- Colour is selectable: F2 menu → World Map → Waypoint colour (or `[Waypoint] Color` in the ini). Red by default.
+- Colour is selectable: overlay menu → World Map → Waypoint colour (or `[Waypoint] Color` in the ini). Red by default.
 
 **Menu scrolling**
 - In the game's menus (options, key bindings, quests, ...), the mouse wheel and **W / S** move up and down the
@@ -982,7 +982,7 @@ ignored. The `DS2Fix_*test` flag files are developer probes, not features.
 
 **Skip the story recap**
 - The narrated "story so far" screen shown every time a save loads is skipped; you get the normal loading screen
-  instead. Own option: F2 menu → "Skip story recap on load" (`[IntroVideos] SkipRecap`), on by default.
+  instead. Own option: overlay menu → "Skip story recap on load" (`[IntroVideos] SkipRecap`), on by default.
 
 **Changes**
 - Cutscenes always keep their original framing; the "Keep cutscene framing" FOV setting is gone.
@@ -1002,7 +1002,7 @@ ignored. The `DS2Fix_*test` flag files are developer probes, not features.
 - Soul Splitter is included: when it's selected, middle click splits, and pressing it again rejoins. It stays
   selected while you're split.
 - Controller: the next / previous gear buttons are configurable (`[Gear] ControllerNext` / `ControllerPrev`, also
-  in the F2 menu under Controls). Default D-pad right / left.
+  in the overlay menu under Controls). Default D-pad right / left.
 
 **Fixes**
 - The controller hook never installed (the game imports XInput by number), so controller features did nothing.
@@ -1019,10 +1019,10 @@ ignored. The `DS2Fix_*test` flag files are developer probes, not features.
 ## v0.1.2
 
 - **The damage numbers crash fix is always on.** It only steps in when the game is about to crash, so it is no
-  longer a setting (`[DamageNumbers]` is gone from the ini and the F2 menu).
-- **Cleaner `DS2Fix.ini`**: developer test switches removed, the header explains the F2 menu, and key names are
+  longer a setting (`[DamageNumbers]` is gone from the ini and the overlay menu).
+- **Cleaner `DS2Fix.ini`**: developer test switches removed, the header explains the overlay menu, and key names are
   listed once at the top. Old keys in your existing ini are simply ignored, but replacing it with the new one is
-  recommended (re-apply your values, or set them in the F2 menu).
+  recommended (re-apply your values, or set them in the overlay menu).
 - **README** reorganized: install and settings first, plain descriptions of every fix.
 
 ## v0.1.1
@@ -1054,6 +1054,6 @@ game folder is modified; everything is patched in memory.
 - **HUD**: hide the whole HUD (toggle key **H**) or individual parts (minimap, prompts, boss health, combo, souls,
   reticle). Move and resize the health bars, potions, top-right icon, boss health, prompts and souls counter.
 - **Skip intro logos**: straight to the title screen.
-- **In-game settings menu (F2)**: every setting, with most changes applied live and saved to `DS2Fix.ini`.
+- **In-game settings menu** (an overlay): every setting, with most changes applied live and saved to `DS2Fix.ini`.
 - **Damage-numbers crash guard + crash log**: guards a likely crash with the damage display turned on, and writes
   a log and dump if the game does crash.
