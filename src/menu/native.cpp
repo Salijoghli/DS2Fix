@@ -109,6 +109,7 @@
 #include "menu/photomode.h"
 #include "patches.h"
 #include "pauserowslogic.h"
+#include "d3d9hook.h"
 #include "popuplogic.h"
 #include "probeskiplogic.h"
 #include "timing.h"
@@ -1009,8 +1010,34 @@ bool PauseRowsLate(void* root) {
     return true;
 }
 
+// Rows after a device reset (a live resolution change with the pause menu up, 2026-12-20, 2560x720 -> 1920x1200): the
+// movie draws its five SWF row clips again but not the ones DS2Fix duplicated, although they are still there, visible,
+// with their text and in the list's renderers (read back from the movie). Hiding them for one draw and showing them
+// again brings them back, so after a reset the pause menu's draws count down: two draws to let the UI re-init finish,
+// one with the duplicated rows hidden, one with them shown.
+constexpr int kVanillaRows = 5;
+std::atomic<int> g_redrawRows{0};
+void OnBeforeReset() {
+    if (g_pauseRoot) g_redrawRows.store(4);
+}
+void RedrawRowsAfterReset(void* root) {
+    const int step = g_redrawRows.load();
+    if (step <= 0) return;
+    g_redrawRows.store(step - 1);
+    if (step > 2) return;
+    int n = 0;
+    for (int i = kVanillaRows + 1; i <= static_cast<int>(g_rows.size()) && i <= kMaxRows; ++i) {
+        double y = 0;
+        if (!gfx::GetNumber(root, (RowClip(i) + "._y").c_str(), y)) break;
+        gfx::SetBool(root, (RowClip(i) + "._visible").c_str(), step == 1);
+        ++n;
+    }
+    if (step == 1 && n) logger::Info("Native menu: {} added pause menu row(s) drawn again after a device reset", n);
+}
+
 // Every draw of a genericselection movie (game thread, before the movie is drawn).
 void SelectionDraw(void* root) {
+    if (root == g_pauseRoot) RedrawRowsAfterReset(root);
     if (root == g_pauseRoot && !pauserows::SameOpening(true, PauseMarked(root))) {
         // A new movie at the address of the last opening's (its calls into the movie, which would have said so, were
         // not seen): that opening is over, its rows don't belong to this list.
@@ -1570,6 +1597,7 @@ void ArmTestRestart() { g_armRestart = true; }
 uintptr_t ActiveSaveSlotFunction() { return g_activeSlotFn; }
 
 void Install(const std::wstring& gameDir) {
+    d3d9hook::AddListener(nullptr, &OnBeforeReset);
     std::wstring flag = gameDir + L"DS2Fix_pausetest";
     if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
         g_testFlag = flag;

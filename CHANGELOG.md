@@ -12,6 +12,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+- **Pause menu after a resolution change**: changing the resolution while the pause menu is open no longer leaves out its
+  last rows (Mod Settings and Quit Game); every row is drawn again at the new size.
+
 ## v0.7.9
 
 ### Fixes

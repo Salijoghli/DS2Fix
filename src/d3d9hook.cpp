@@ -170,6 +170,27 @@ bool g_atlasCounting = false;
 std::atomic<unsigned> g_atlasSize{0};
 bool g_atlasBound = false;
 int g_atlasDraws = 0, g_atlasClears = 0, g_atlasBinds = 0;
+// Test only (test channel atlasskip / psskip, graphics bisects): sun shadow atlas draws left out, by their index in the
+// frame's atlas draws [from, to) or by the bound pixel shader. Render thread reads, any thread writes (plain atomics).
+std::atomic<int> g_skipFrom{0}, g_skipTo{0};
+std::atomic<uintptr_t> g_skipPs[8];
+std::atomic<int> g_skipPsN{0};
+std::atomic<uint32_t> g_skipped{0};
+bool SkipAtlasDraw(IDirect3DDevice9* device) {
+    const int i = g_atlasDraws - 1;
+    bool skip = i >= g_skipFrom.load(std::memory_order_relaxed) && i < g_skipTo.load(std::memory_order_relaxed);
+    if (!skip) {
+        if (const int n = g_skipPsN.load(std::memory_order_relaxed)) {
+            IDirect3DPixelShader9* ps = nullptr;
+            if (SUCCEEDED(device->GetPixelShader(&ps)) && ps) {
+                for (int k = 0; k < n && !skip; ++k) skip = reinterpret_cast<uintptr_t>(ps) == g_skipPs[k].load(std::memory_order_relaxed);
+                ps->Release();
+            }
+        }
+    }
+    if (skip) g_skipped.fetch_add(1, std::memory_order_relaxed);
+    return skip;
+}
 std::atomic<int> g_pubDraws{0}, g_pubClears{0}, g_pubBinds{0};
 std::atomic<unsigned long long> g_pubFrame{0};
 Direct3DCreate9_t g_Direct3DCreate9;
@@ -701,6 +722,7 @@ HRESULT STDMETHODCALLTYPE HookClear(IDirect3DDevice9* device, DWORD n, const D3D
 }
 HRESULT STDMETHODCALLTYPE HookDrawPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, UINT start, UINT count) {
     if (g_atlasBound) ++g_atlasDraws;
+    if (g_atlasBound && SkipAtlasDraw(device)) return D3D_OK;
     if (g_drawObserver) g_drawObserver(device, 0, start, count, false);
     bool changed = g_drawBefore && g_drawBefore(device);
     const bool fc = framecap::Recording();
@@ -713,6 +735,7 @@ HRESULT STDMETHODCALLTYPE HookDrawPrimitive(IDirect3DDevice9* device, D3DPRIMITI
 HRESULT STDMETHODCALLTYPE HookDrawIndexedPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT nv,
                                                    UINT start, UINT count) {
     if (g_atlasBound) ++g_atlasDraws;
+    if (g_atlasBound && SkipAtlasDraw(device)) return D3D_OK;
     if (g_drawObserver) g_drawObserver(device, base, start, count, true);
     bool changed = g_drawBefore && g_drawBefore(device);
     const bool fc = framecap::Recording();
@@ -987,6 +1010,16 @@ void AddListener(void (*onPresent)(IDirect3DDevice9*), void (*onBeforeReset)()) 
     g_listenerCount.fetch_add(1);  // published after the slot is written
 }
 void EnableAtlasCounting() { g_atlasCounting = true; }
+void SetAtlasSkip(int from, int to) {
+    g_skipFrom.store(from);
+    g_skipTo.store(to);
+}
+void SetPsSkip(const uintptr_t* list, int n) {
+    n = std::clamp(n, 0, 8);
+    for (int i = 0; i < n; ++i) g_skipPs[i].store(list[i]);
+    g_skipPsN.store(n);
+}
+uint32_t PsSkipped() { return g_skipped.load(); }
 void SetDrawFilter(bool (*before)(IDirect3DDevice9*), void (*after)(IDirect3DDevice9*)) {
     g_drawAfter = after;
     g_drawBefore = before;

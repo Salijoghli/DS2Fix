@@ -1540,6 +1540,18 @@ merchant and navigation bar movies), nor do the other character menu pages. The 
 change it. `res=` at launch doesn't hold a 21:9 size under borderless (the back buffer stays the monitor's), so 21:9 is
 tested by the live change.
 
+### Pause menu rows after a resolution change while it is open (2026-12-20)
+
+Changing the resolution with the pause menu up (dev `res=` through a DS2Fix_devcmd file, 2560x720 -> 1920x1200) left
+only the five rows of the SWF's own row clips on screen; Mod Settings and Quit Game, which sit in the row clips DS2Fix
+duplicates (m_Renderer6 / 7), were not drawn, the frame kept its seven-row height. Read back from the movie in that
+state: both clips there, `_visible` 1, `_alpha` 100, their text set, the list with 7 renderers and 7 items, rowCount 7.
+Hiding them for one draw and showing them again brought them back. So after a device reset (d3d9hook before-reset
+listener) the pause menu's draws count down (menu/native.cpp RedrawRowsAfterReset): two draws for the UI re-init, one
+with the added rows hidden, one with them shown (log: "Native menu: N added pause menu row(s) drawn again after a
+device reset"). Seen in game: all seven rows at 1920x1200 and back at 2560x1440. The title menu's duplicated row was
+not checked.
+
 ### The pause menu on wide screens (issue #5)
 
 The pause menu and the other lists (window `ui_core/genericselection`) have a fixed `Size` in scripts.obsp, where the
@@ -5080,6 +5092,41 @@ view here; whether it should be shaded (shots 2 / 4 show it shaded from the cany
 of the wall) is not settled. Not reproduced, no fix; the near plane stays the game's.
 Open: the game's SSAO and exposure (eye adaptation after looking at the sunlit wall) are not measured by the orbit;
 the player's other spots (report exports) are still to come.
+
+### Sun cascade snapping, split and depth range at the Forge Lands courtyard door (2026-12-20)
+
+Reported: a shadow flickering on the arch over a door in the Forge Lands courtyard (region Z1_OS_08_01, the door
+Z1_OS_08_Door_PortElev_04 at 29536,8064,13376) while the camera turns. Measured per frame while turning (cascade fit
+snapshot, 4096 shadow maps):
+
+- **Width:** each cascade's width stays fixed while the camera turns (3476 / 12195 / 32604 / 83913 units: the bounding
+  sphere's diameter).
+- **Texel snapping:** the game already snaps. The fit (0x140821B1F..0x140821B95) takes width = 2 x radius, asks the
+  renderer for a resolution (vtable +0x78 = 0x140747434, `mov eax, 0x400`: always 1024) and rounds the light view's x / y
+  translation to width / 1024. At 4096 that is a step of 4 texels, so the texel grid stays put. The shadow camera's
+  position as stored (light +0x70) moves a few units per frame; that is the snapped position.
+- **Split:** the split distances are (far - near) x fractions on the sun light (0x141FF54F0 +0x2C / +0x30 / +0x34 = 0.05
+  / 0.15 / 0.39, far +0x38 = 20000), read in the sun setup at 0x1407CCB28: splits 999, 2997, 7792. The door is 830-1010
+  units in front of the camera at that spot, on the first split. Moving the split live (fraction 0.02 / 0.05 / 0.10)
+  changes the arch's shadow edges by up to about 10 pixels (6850 / 3127 pixels differ by more than 40 against 42 between
+  two plain pictures); no large change.
+- **Depth range:** the depth range changes with every degree of the turn: the first cascade 2741 -> 1636 units, the
+  second 8189 -> 4556 in one turn. The sun shadow map is R32F. The shadow pass writes the light z as a 0..1 fraction of
+  that range + 0.001 + 0.075 x slope (pixel constants c92), so its bias in world units is the range / 1000 and changes
+  frame to frame. The sun shader (gSunSampler, 32 taps) adds no bias of its own. The vertex shader clamps z (`max`), so
+  casters in front of the near plane are flattened onto it rather than dropped. Pulling the near plane back changes the
+  arch (8128 pixels).
+- **SSAO:** the game's SSAO off makes no difference: the jagged lower edge of the lintel's own shadow changes from frame to
+  frame with it on and off, so it is the sun shadow.
+
+**Steady depth range** (tried, removed): each cascade given its bounding sphere's depth range (centre depth -+
+radius) so the range and the bias stay fixed as the camera turns. Measured: the ranges did stay fixed, but no visible
+change at the door, and the wedge described below did not change with it; the code was taken out again.
+
+**Not found:** the flicker itself was not reproduced as a clear jump at the door. The one brightness step on record from
+the report's session (13:19, darkening detector: the shaded half 27.3 -> 33.9 in 2 frames, camera at 29125,8911,13474
+yaw -99, inside the ambient volume 29360,8726,13738, size 500x250x2500) did not come back. Sweeps from yaw -114 to -47
+with the camera within 30 units of that place: no detector trigger, no luma step over 1.5.
 
 ### The crag darkening: an ambient light volume around the camera (2026-12-11)
 

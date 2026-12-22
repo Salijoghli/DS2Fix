@@ -75,6 +75,12 @@ void SetRenderTargetTextureListener(void (*fn)(IDirect3DTexture9* tex, unsigned 
 // and clears made while a square depth surface of `atlasSize` (the sun cascades' shadow atlas) is bound. Hooks
 // DrawPrimitive / DrawIndexedPrimitive / Clear on the device only when enabled.
 void EnableAtlasCounting();
+// Test only (graphics bisects; needs atlas counting and SetAtlasSize): sun shadow atlas draws left out, by their index
+// in the frame's atlas draws [from, to) (from = to: none) or by the bound pixel shader (up to 8; n = 0: none).
+// PsSkipped counts the draws left out so far.
+void SetAtlasSkip(int from, int to);
+void SetPsSkip(const uintptr_t* list, int n);
+uint32_t PsSkipped();
 // Draw filter for fixes (one; set before the device exists): `before` runs ahead of every DrawPrimitive /
 // DrawIndexedPrimitive on the render thread and returns true when it changed device state, then `after` runs once the
 // draw is made to put it back. Setting it also keeps the textures bound per stage and the pixel shader constants.
