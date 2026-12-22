@@ -21,6 +21,12 @@
 // The default choice of that row ([Gear] ControllerHold) keeps the potions on their buttons: while the Wrath button (LB)
 // is held they step gear (gearscroll OnPadCombo, gearcombologic.h), by action, so it follows the layout too.
 //
+// The game's prompts name a button by a fixed icon per action, whatever the map says. Two hooks put in the icon of the
+// button the action is on: kButtonTextIcon for icons in texts ("Switch Forms", the Move List), everywhere: these tokens
+// stand for gameplay actions (on a keyboard the game shows the action's key), a menu's own buttons are pictures; and
+// kButtonPicture for the HUD's pictures ("B" over Talk). The HUD asks for both when it loads: at a level load and each time a
+// menu closes, so a change in Mod Settings shows once back in the game.
+//
 // Old keys: before this [Controller] had one key per button (A, B, ..., DPadRight) naming what the game gets for it (a
 // raw remap that never left "being designed"). At load, when none of the action keys is in DS2Fix.ini and the old keys
 // form a rearrangement of the action buttons, they are converted once (padbindslogic.h ConvertOld) and written as
@@ -30,15 +36,20 @@
 
 #include <windows.h>
 
+#include <safetyhook.hpp>
+
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <string>
 
 #include "config.h"
 #include "fixes/accessinput.h"
+#include "fixes/cutsceneskip.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
+#include "fixes/itemhelp.h"
 #include "fixes/keybinds.h"
 #include "log.h"
 #include "memory.h"
@@ -207,6 +218,43 @@ void OnTick() {
                      n, want ? Describe(l) : std::string("menus / off"));
     if (n < 0 && logs++ < 40) logger::Info("PadBinds: the game's pad map couldn't be written");
 }
+
+// ---- the game's button prompts (see the top)
+constexpr int kItemAction = 0x20;  // both replacement items: the GameplayAction's Name (0 = none)
+using NameCtor_t = void*(__fastcall*)(void* out, const char* text, bool add);
+SafetyHookMid g_textHook, g_pictureHook;
+uint64_t g_pictureNames[pr::kCount] = {};  // the pictures' Names; made at first use, kept
+bool g_pictureNamesMade = false;
+std::atomic<unsigned> g_iconLogs{0};
+
+void OnTextIcon(safetyhook::Context& ctx) {
+    if (!ctx.rbx || !*reinterpret_cast<const uint64_t*>(ctx.rdi + kItemAction)) return;
+    const char* icon = reinterpret_cast<const char*>(ctx.rbx);
+    const int d = pb::IconButton(icon, std::strlen(icon));
+    const int b = pb::ShownFor(Current(), d);
+    if (b == d) return;
+    ctx.rbx = reinterpret_cast<uintptr_t>(pr::kIcons[b]);
+    if (g_iconLogs.fetch_add(1) < 20) logger::Info("PadBinds: prompt shows {} instead of {}", pr::kLabels[b], pr::kLabels[d]);
+}
+
+void OnPicture(safetyhook::Context& ctx) {
+    if (Current().IsDefault()) return;
+    char file[128] = "";
+    if (!cutsceneskip::ImageFileOnStack(ctx.rsp, file, sizeof file)) return;
+    static thread_local pb::HudPictures hud;
+    if (!hud.Follows(file, *reinterpret_cast<const uint64_t*>(ctx.rdi + kItemAction) != 0)) return;  // a menu's button
+    static const auto ctor = reinterpret_cast<NameCtor_t>(memory::Resolve(patches::kNameCtor));
+    if (!ctor) return;
+    const int d = pb::ImageButton(itemhelp::NameString(reinterpret_cast<const void*>(ctx.r8)));
+    const int b = pb::ShownFor(Current(), d);
+    if (b == d) return;
+    if (!g_pictureNamesMade) {
+        for (int i = 0; i < pr::kCount; ++i) ctor(&g_pictureNames[i], pb::kImageNames[i], true);
+        g_pictureNamesMade = true;
+    }
+    ctx.r8 = reinterpret_cast<uintptr_t>(&g_pictureNames[b]);
+    if (g_iconLogs.fetch_add(1) < 20) logger::Info("PadBinds: {} shows {} instead of {}", file, pr::kLabels[b], pr::kLabels[d]);
+}
 }  // namespace
 
 bool On() { return g_on.load(std::memory_order_relaxed); }
@@ -321,7 +369,12 @@ void Install() {
     g_padBuild = memory::Resolve(patches::kPadStateBuild);
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     framelimiter::AddTickListener(&OnTick);
-    logger::Info("PadBinds: installed (pad map build {})", g_padBuild ? "found" : "NOT found");
+    if (uintptr_t at = memory::Resolve(patches::kButtonTextIcon))
+        g_textHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnTextIcon);
+    if (uintptr_t at = memory::Resolve(patches::kButtonPicture))
+        g_pictureHook = safetyhook::create_mid(reinterpret_cast<void*>(at), OnPicture);
+    logger::Info("PadBinds: installed (pad map build {}, prompt icons {}, HUD pictures {})", g_padBuild ? "found" : "NOT found",
+                 g_textHook ? "hooked" : "NOT hooked", g_pictureHook ? "hooked" : "NOT hooked");
     Reload();
 }
 }  // namespace fixes::padbinds

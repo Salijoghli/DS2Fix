@@ -119,6 +119,10 @@ void SetListener(void (*fn)(const Event&));
 // onCinematicComplete), right before its script runs. Game thread.
 void SetWalkSceneDoneListener(void (*fn)(const char* scene));
 
+// The file of the external image a movie is loading ("ui_hud/!button_cancel-nopack.dds"), looked for on the stack from rsp
+// on: for hooks in the texture replacement (kUiCancelPicture, kButtonPicture). False if not found.
+bool ImageFileOnStack(uintptr_t rsp, char* out, size_t cap);
+
 // Probes (swingtest): a character's current move state name (the state desc's Name, e.g. "GhostHook - Zip") into out;
 // "" if none, "?" if unreadable. Game thread.
 void MoveStateNameOf(void* character, char* out, size_t cap);

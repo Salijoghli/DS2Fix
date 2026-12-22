@@ -363,28 +363,50 @@ TEST_CASE("padbinds: the Soul Splitter gear button follows Use gear (gearscroll'
     CHECK(Down(0, 100, 0, pr::LT));
 }
 
-TEST_CASE("padbinds: move guides show the icon of the button each action is on") {
+TEST_CASE("padbinds: the in-game prompts' icons and pictures follow the layout") {
     Layout l;
-    const std::string jumpA = "<img src='img://ui_buttons_x360/ui_Button_Face_3' width='26'> jump";
-    const std::string combo =
-        "<img src=\"img://ui_buttons_x360/ui_button_face_0\"> + <img src=\"img://ui_buttons_x360/ui_Button_Face_3\">";
-    CHECK(RemapIcons(jumpA, l) == jumpA);  // the defaults: nothing changes
-    CHECK(Assign(l, Jump, pr::X));       // Jump on X, Attack on A
-    CHECK(RemapIcons(jumpA, l) == "<img src='img://ui_buttons_x360/ui_Button_Face_0' width='26'> jump");
-    // One pass: X (attack) and A (jump) swap places, not back.
-    CHECK(RemapIcons(combo, l) ==
-          "<img src=\"img://ui_buttons_x360/ui_Button_Face_3\"> + <img src=\"img://ui_buttons_x360/ui_Button_Face_0\">");
-    // The keyboard's package and other pictures are left alone; text without images too.
-    const std::string pc = "<img src='img://ui_buttons_pc/ui_Button_Face_3'>";
-    CHECK(RemapIcons(pc, l) == pc);
-    CHECK(RemapIcons("press Jump", l) == "press Jump");
-    CHECK(RemapIcons("<img src='img://ui_icons_small/ui_hudicon_splitter'>", l) ==
-          "<img src='img://ui_icons_small/ui_hudicon_splitter'>");
-    // Sticks' movement and Start keep their icons; a moved trigger follows.
-    CHECK(Assign(l, UseGear, pr::LB));  // Use gear on LB, Wrath on RT
-    CHECK(RemapIcons("<img src='img://ui_buttons_steam/ui_Button_Shoulder_R2_text'>", l) ==
-          "<img src='img://ui_buttons_steam/ui_Button_Shoulder_L1_text'>");
-    CHECK(RemapIcons("<img src='img://ui_buttons_x360/ui_Button_LS'>", l) == "<img src='img://ui_buttons_x360/ui_Button_LS'>");
+    for (int b = 0; b < pr::kCount; ++b) {
+        CHECK(ShownFor(l, b) == b);  // the defaults: nothing changes
+        CHECK(ImageButton(kImageNames[b]) == b);
+    }
+    REQUIRE(Assign(l, Interact, pr::Y));  // Interact on Y, Power attack on B
+    CHECK(ShownFor(l, pr::B) == pr::Y);
+    CHECK(ShownFor(l, pr::Y) == pr::B);
+    CHECK(ShownFor(l, pr::A) == pr::A);
+    CHECK(ShownFor(l, pr::Start) == pr::Start);
+    CHECK(ShownFor(l, -1) == -1);
+    CHECK(ImageButton("ui_button_face_2") == pr::B);
+    CHECK(ImageButton("ui_Button_Shoulder_R2") == pr::RT);
+    CHECK(ImageButton("ui_Button_L1_64") == pr::LB);
+    CHECK(ImageButton("ui_Button_LS") == -1);
+    CHECK(ImageButton("button_ui_cancel_64") == -1);
+    CHECK(ImageButton(nullptr) == -1);
+    const std::string token = "ui_button_face_0' width='26'>";  // the text icons, as the game writes them
+    CHECK(IconButton(token.c_str(), 16) == pr::X);
+    CHECK(IconButton("ui_Button_Shoulder_R2_text", 26) == pr::RT);
+    CHECK(IconButton("ui_Button_LS", 12) == -1);
+    CHECK(IconButton("ui_hudicon_splitter", 19) == -1);
+}
+
+TEST_CASE("padbinds: which button pictures are the HUD's") {
+    HudPictures p;
+    auto core = [&](const char* name, bool action = false) {
+        return p.Follows((std::string("ui_core/!button_") + name + "-nopack.dds").c_str(), action);
+    };
+    CHECK(p.Follows("ui_hud/!button_context-nopack.dds", true));
+    CHECK_FALSE(p.Follows("ui_hud/!button_accept-nopack.dds", false));
+    CHECK_FALSE(p.Follows("ui_hud/!button_catleft-nopack.dds", false));
+    // HudActiveGear, as in the log
+    CHECK_FALSE(core("moreinfo"));
+    CHECK(core("catright"));
+    CHECK(core("catleft"));
+    CHECK(core("activate", true));
+    // InfoDialog and the shared library keep the menus' buttons
+    for (const char* n : {"start", "select", "moreinfo", "catright", "catleft", "cancel"}) CHECK_FALSE(core(n));
+    for (const char* n : {"moreinfo", "ls", "l3", "dpad_13", "catright", "catleft", "cancel"}) CHECK_FALSE(core(n));
+    CHECK_FALSE(core("attack", true));
+    CHECK_FALSE(p.Follows("!button_activate-nopack.dds", true));
+    CHECK_FALSE(p.Follows(nullptr, true));
 }
 
 TEST_CASE("padbinds: gear buttons: buttons named in the ini win over the held Wrath button; texts follow the layout") {

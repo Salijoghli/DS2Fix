@@ -29,6 +29,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Fixes
 - **Mod Settings**: clicking the lowest row of a page that scrolls changes it, instead of only moving the page. The strip with
   the tab icons no longer has an empty end when you play with the keyboard.
+- **Controller remapping**: the prompts in the game (the button over Talk, "Switch Forms" and the others) show the button you
+  gave the action, not the game's own one.
 - **Blackroot on wide screens**: the black bar behind his name goes on to the screen's edge, as in the other menus.
 
 ## v1.0.0
