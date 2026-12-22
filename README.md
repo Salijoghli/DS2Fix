@@ -4,6 +4,32 @@ Fixes and quality-of-life improvements for **Darksiders II Deathinitive Edition*
 fixes, proper high-refresh and widescreen behaviour, graphics and camera options, a better world map and inventory,
 and a settings menu inside the game. DS2Fix patches the game in memory while it runs; no game files are modified.
 
+![Ultrawide gameplay at 21:9 with the wider field of view](images/ultrawide.jpg)
+
+*21:9 with the wider field of view. The HUD, menus and map fit wide screens; 16:9 works the same way.*
+
+## Screenshots
+
+**Field of view: the game's own and DS2Fix's default**
+
+![The same spot with the game's field of view and with DS2Fix's](images/fov.jpg)
+
+| | |
+|---|---|
+| ![Mod Settings page](images/mod-settings.jpg)<br>**Mod Settings**: everything can be changed inside the game | ![Photo mode](images/photo-mode.jpg)<br>**Photo mode**: free camera, filters, PNG screenshots |
+| ![World map](images/world-map.jpg)<br>**World map**: zoom, waypoints and collectibles with counts | ![Item panel](images/item-panel.jpg)<br>**Item panels** explain every special ability |
+| ![Camera editor](images/camera-editor.jpg)<br>**Camera editor**: field of view, distance and height, live | ![Salvation on Earth](images/salvation.jpg)<br>**Pickup guns**: no recoil, steady aim |
+
+<details>
+<summary>More screenshots</summary>
+
+| | |
+|---|---|
+| ![Aiming Redemption](images/aiming.jpg)<br>**Aiming**: the camera stays back, with a small fixed aim circle | ![Pause menu](images/pause-menu.jpg)<br>**Pause menu**: restart from checkpoint, photo mode, Mod Settings |
+| ![Accessibility settings](images/accessibility.jpg)<br>**Accessibility**: colour-blind filter, subtitles, text size (mono audio, sound captions and narration are not available yet) | ![Key combos on the Key Bindings screen](images/key-combos.jpg)<br>**Key combos**: Shift, Ctrl or Alt with a key or mouse button |
+
+</details>
+
 ## Install
 
 1. Download `DS2Fix.zip` from the [Releases](https://github.com/Salijoghli/DS2Fix/releases) page.
@@ -13,8 +39,8 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 
 DS2Fix supports the default Steam version; beta branches such as publicbeta are not supported.
 
-To update, replace `dinput8.dll` and keep your `DS2Fix.ini`; new settings are added with their defaults. To uninstall,
-delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
+To update, replace `dinput8.dll` and the `DS2Fix` folder and keep your `DS2Fix.ini`; new settings use their defaults.
+To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 ## Features
 
@@ -25,7 +51,8 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Missing sound effects in busy moments, and a freeze when the sound device changes
 - Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort push ball, enemies
   that get stuck in arena fights, scenes that never end, a menu left invisible while holding the controls
-- Minimap markers stay on the minimap on ultrawide screens
+- Ultrawide screens: the pause menu, pop-ups, menu backgrounds, minimap markers and ammo are where they belong
+- No dark strip at the right edge of the picture, and lights stay on after a resolution change
 - A rare crash when closing the game or leaving an area, errors after the end credits
 - Crash and freeze logs, with a one-click problem report
 
@@ -79,6 +106,17 @@ delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - New Game Plus again after finishing a New Game Plus run
 - Cheats (off by default)
 
+## Frame rate and loading times
+
+| Where | Frame rate |
+|---|---|
+| Gameplay | no limit, or your own **FPS cap** |
+| Loading screens and menus | 60 FPS (the game can freeze there when it runs faster) |
+| Pause menu | 30 FPS behind a still picture (less heat) |
+
+DS2Fix also speeds up the loading itself: at 60 FPS the same fast travel went from 5.3 to 2.3 seconds with its loading
+speed-ups (measured on one PC; your times will differ).
+
 ## Settings
 
 Choose **Mod Settings** in the pause or title menu: every setting is there. Changes are saved to `DS2Fix.ini` at
@@ -97,3 +135,9 @@ out.
 - Full feature list, known game bugs and workarounds: [docs/features.md](docs/features.md)
 - What changed: [CHANGELOG.md](CHANGELOG.md)
 - For developers (build, tests, how the fixes work): [docs/development.md](docs/development.md)
+
+## License
+
+DS2Fix is under the [MIT License](LICENSE); code from other projects is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Please link to this page instead of re-uploading the files, so
+people get the updates and fixes.

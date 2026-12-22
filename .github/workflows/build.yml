@@ -35,7 +35,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item build/dinput8.dll, DS2Fix.ini, README.md dist/
+          Copy-Item build/dinput8.dll, DS2Fix.ini, README.md, LICENSE, THIRD_PARTY_NOTICES.md dist/
           Copy-Item docs/features.md dist/FEATURES.md
           # DXVK for [Graphics] Renderer = Vulkan (fetched by CMake): DS2Fix\dxvk\ next to dinput8.dll.
           if (-not (Test-Path build/DS2Fix/dxvk/d3d9.dll)) { throw "DXVK d3d9.dll missing (CMake download failed)" }

@@ -170,7 +170,7 @@ bool g_atlasCounting = false;
 std::atomic<unsigned> g_atlasSize{0};
 bool g_atlasBound = false;
 int g_atlasDraws = 0, g_atlasClears = 0, g_atlasBinds = 0;
-// Test only (test channel atlasskip / psskip, graphics bisects): sun shadow atlas draws left out, by their index in the
+// Test only (graphics bisects): sun shadow atlas draws left out, by their index in the
 // frame's atlas draws [from, to) or by the bound pixel shader. Render thread reads, any thread writes (plain atomics).
 std::atomic<int> g_skipFrom{0}, g_skipTo{0};
 std::atomic<uintptr_t> g_skipPs[8];

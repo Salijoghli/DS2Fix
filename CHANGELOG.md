@@ -12,8 +12,19 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+## v1.0.0
+
+The first full release: everything from the 0.x versions, plus:
+
+### Fixes
 - **Pause menu after a resolution change**: changing the resolution while the pause menu is open no longer leaves out its
   last rows (Mod Settings and Quit Game); every row is drawn again at the new size.
+- **No needless crash dumps**: a memory read that DS2Fix already handles safely could still write a crash dump in the
+  background, with a short stutter. It no longer does. Real crashes are logged as before.
+
+### Changes
+- **License**: DS2Fix is now under the MIT License. `LICENSE` and the notices for the code it uses
+  (`THIRD_PARTY_NOTICES.md`) are in the zip.
 
 ## v0.7.9
 

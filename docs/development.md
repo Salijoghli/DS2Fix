@@ -5121,12 +5121,13 @@ snapshot, 4096 shadow maps):
 
 **Steady depth range** (tried, removed): each cascade given its bounding sphere's depth range (centre depth -+
 radius) so the range and the bias stay fixed as the camera turns. Measured: the ranges did stay fixed, but no visible
-change at the door, and the wedge described below did not change with it; the code was taken out again.
+change at the door; the code was taken out again.
 
-**Not found:** the flicker itself was not reproduced as a clear jump at the door. The one brightness step on record from
-the report's session (13:19, darkening detector: the shaded half 27.3 -> 33.9 in 2 frames, camera at 29125,8911,13474
-yaw -99, inside the ambient volume 29360,8726,13738, size 500x250x2500) did not come back. Sweeps from yaw -114 to -47
-with the camera within 30 units of that place: no detector trigger, no luma step over 1.5.
+**What it is:** turning at Z1_OS_08_01 / 28666,8068,13377 (pitch 0.1, yaw 57 -> 21) shows a dark wedge growing over the
+wall. It is a sun shadow: with the shadow atlas left empty the wedge is gone (mean brightness there 37 -> 144). The caster
+is the structure at 27870,8998,14244. It is drawn into the first cascade both at yaw 48 (lit) and at yaw 31 (shadowed),
+with the same light direction; why the result differs is not known. Ruled out: the cascade split, the culling planes,
+the near plane, the depth range, the SSAO and the draw distance. No fix yet.
 
 ### The crag darkening: an ambient light volume around the camera (2026-12-11)
 
