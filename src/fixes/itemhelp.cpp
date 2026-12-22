@@ -85,6 +85,7 @@
 #include "gfx.h"
 #include "input.h"
 #include "itemhelplogic.h"
+#include "relicrewardlogic.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -185,6 +186,7 @@ std::string HelpFor(const char* item) {
                          sc->onLevelUp ? "at every level up" : "on every load", level);
         }
     }
+    if (const relicreward::Relic* r = relicreward::Find(cls)) return relicreward::Sentence(*r);
     return itemhelplogic::JoinHelp(ability, scaling);
 }
 
@@ -1647,6 +1649,46 @@ bool SafeDropForeignRows(const void* item, Value* arr, void* movie) {
     }
 }
 
+// Ostegoth's Lost Relics (relicrewardlogic.h): what one gives when sold, as value rows like a weapon's (the game shows none
+// for them). A row is an object with name / value / diff, made as the builder makes its own.
+bool CreateObject(void* root, Value& out) {
+    using Fn = void(__fastcall*)(void*, Value*, const char*, const Value*, unsigned);
+    reinterpret_cast<Fn>((*reinterpret_cast<void***>(root))[0x108 / 8])(root, &out, nullptr, nullptr, 0);
+    return out.objif != nullptr && (out.type & 0x8F) >= 8;
+}
+
+void AddRelicRows(const char* item, Value* arr, void* root) {
+    const relicreward::Relic* r = relicreward::Find(ClassNameOf(item));
+    if (!r || (arr->type & 0x8F) != 9 || ArraySize(*arr) != 0) return;
+    const int* held = *reinterpret_cast<const int* const*>(item + 0x3F0);  // a Consumable's quantity (cheats.cpp)
+    std::string shown;
+    for (const auto& line : relicreward::Rows(*r, held ? *held : 1)) {
+        const char* text = Translate(line.key.c_str());
+        const std::string label = relicreward::Label(line, text ? text : "");
+        Value row;
+        if (CreateObject(root, row)) {
+            SetMember(row, "name", Value::String(label.c_str()));
+            SetMember(row, "value", Value::String(line.value.c_str()));
+            SetMember(row, "diff", Value::Number(0));
+            PushBack(*arr, row);
+            shown += (shown.empty() ? "" : ", ") + label + " " + line.value;
+        }
+        Release(row);
+    }
+    static int logged = 0;
+    if (logged < 12) ++logged, logger::Info("ItemHelp: relic {}: {} ({})", r->cls, shown, gamestate::ActiveWindowName());
+}
+
+bool SafeAddRelicRows(const void* item, Value* arr, void* movie) {
+    __try {
+        void* root = *reinterpret_cast<void**>(static_cast<char*>(movie) + 0x18);
+        if (root) AddRelicRows(static_cast<const char*>(item), arr, root);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 // The item details builder: (owner, item, Value* outArray, movie, bool, bool). movie+0x18 is its MovieRoot.
 void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, bool a, bool b) {
     sacrifice::BeforeItemDetails(item);  // a possessed weapon's special abilities after its stats
@@ -1664,6 +1706,11 @@ void __fastcall DetailsDetour(void* owner, void* item, Value* out, void* movie, 
     if (!SafeDropForeignRows(item, out, movie) && !logged) {
         logged = true;
         logger::Write("ItemHelp: exception while filtering comparison rows; panel left as the game built it");
+    }
+    static bool loggedRelic = false;
+    if (!SafeAddRelicRows(item, out, movie) && !loggedRelic) {
+        loggedRelic = true;
+        logger::Write("ItemHelp: exception while adding a relic's reward rows");
     }
     // Other screens (merchant, Vulgrim, Blackroot, trainer, tome, chronicle, popups): the run-time panel.
     static bool loggedGen = false;
