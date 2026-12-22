@@ -1,6 +1,6 @@
 // Shops: the "Random Item" popup only for purchases whose result is rolled ([Shop] SkipFixedPopup).
 //
-// How a purchase works (exe, docs/development.md "How the shop features work"): the merchant screens' UI control is
+// How a purchase works (exe, docs/development.md "How the shop popup fix works"): the merchant screens' UI control is
 // the native script class MerchantMenu. Its commitTransaction(menu, index, count) (0x14024FAB0) takes the gilt and
 // Boatman coins, gives the item, then fires the merchant script's onItemPurchased(player, item) and
 // onTransactionComplete(menu). For a box, Vulgrim's script (merchant_vulgrimex) removes the box in onItemPurchased,
