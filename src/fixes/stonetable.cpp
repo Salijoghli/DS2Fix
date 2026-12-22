@@ -15,6 +15,11 @@
 //     shown. The movie does nothing with the key itself (handleInput only knows CONTEXT1 and BACK, a stone or the button
 //     ignores the code), so DS2Fix only listens for it; a click on the prompt sends Tab (navbar.cpp). Stones can be
 //     picked with the list open: combinations the placed stones rule out are dimmed, the one they make is marked.
+//   - General > Shops > Letters on stones ([Vision] StoneLetters, off by default; also on with the colour-blind filter): the
+//     stones have one shape and differ in colour only, and the window names them nowhere. P / M / R on the held and placed
+//     stones and in the list, and the name of the stone the player is on, where the bonus goes later;
+//     the dimmed combinations are brighter with it;
+//   - Accessibility > Text > Menu text size: the list grows as a whole, the line under the stones as far as it fits.
 // The names are the game's own text keys, so they are in the game's language. They are translated here: a field that the
 // movie translates itself (its whole text a "$" key) comes out in a font the movie doesn't have.
 
@@ -25,13 +30,16 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <string>
 
+#include "config.h"
 #include "dialogwidelogic.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "fixes/menutext.h"
 #include "fixes/rename.h"
 #include "gfx.h"
 #include "input.h"
@@ -48,12 +56,15 @@ constexpr const char* kPrompt = "Combinations";
 const std::string kPage = "_root.m_PageMC";
 const std::string kList = kPage + ".ds2fixStones";
 const std::string kName = kPage + ".ds2fixBonusName", kValue = kPage + ".ds2fixBonusValue";
+const std::string kStoneName = kPage + ".ds2fixStoneName";
 constexpr const char* kFmt = "_root.ds2fixStoneFmt";
 constexpr const char *kFontSmall = "$MenuFontSmall", *kFontLarge = "$MenuFontLarge";
 
 // Page coordinates (1280 x 720). The game's box is 153..417 x 195..525, the held stones 175..398, down to 440.
 constexpr double kButtonY = 475;  // Trade Stones; the game has it at 463.9
-constexpr double kBonusX = 174, kBonusRight = 400, kBonusY = 447, kBonusSize = 16;
+constexpr double kBonusX = 174, kBonusRight = 400, kBonusMid = 458.5, kBonusSize = 16, kBonusMax = 22;
+constexpr double kHeldX = 234, kHeldY = 383, kTradedX = 233, kTradedY = 255, kSlotStep = 72.8;  // a slot's top right corner
+constexpr double kSlotLetter = 16, kSlotPlate = 10, kIconLetter = 12.5, kIconPlate = 7.5;
 constexpr double kListX = 452, kListY = 195, kListW = 350, kListH = 330;
 constexpr double kTitleX = 16, kTitleY = 10, kTitleSize = 24;
 constexpr double kRowsY = 46, kRowH = 27.5, kIconSize = 24, kIconStep = 24.5, kIconArt = 64;
@@ -63,17 +74,27 @@ constexpr const char* kBoxArt[] = {"img://ui_merchant/ui_BlackrootMenu_I8", "img
 constexpr double kArtX = 624, kArtY = 610, kArtW = 306, kArtH = 359, kArtLeft = 21, kArtTop = 6, kArtInW = 264, kArtInH = 330;
 constexpr int kArtFrames = 90;  // drawn frames to wait for a name
 constexpr double kNameColor = 0x9C94D0, kValueColor = 0xFFFFFF, kTitleColor = 0x999999;
-constexpr double kDimAlpha = 38;
+constexpr double kDimAlpha = 38, kDimAlphaClear = 60;  // the second with Letters on stones: easier to read
 
 std::atomic<bool> g_front{false};    // the window is in front, no question over it
 std::atomic<bool> g_toggle{false};   // Y / Tab pressed, for the next draw
 std::atomic<DWORD> g_gameThread{0};
+std::atomic<bool> g_letters{false};  // [Vision] StoneLetters
 // Game thread.
 void* g_window = nullptr;
 bool g_open = false;
 bool g_failed = false;       // this window could not be set up (logged once)
 bool g_prompt = false;       // the window's last Accept prompt was one of picking stones
-st::Placed g_drawn;          // what the bonus line and the list's marks were last drawn for
+struct Seen {
+    st::Placed placed;
+    int held[st::kSlots] = {-1, -1, -1}, traded[st::kSlots] = {-1, -1, -1};  // the stone in each place, -1 none
+    int on = -1;          // the stone the player is on
+    bool reward = false;  // the bonus of a trade is shown
+    bool letters = false;
+    double scale = 1;
+    bool operator==(const Seen&) const = default;
+};
+Seen g_drawn;                // what our parts were last drawn for
 bool g_drawnValid = false;
 int g_art = 0;               // the list's box: index into kBoxArt being loaded, -1 when settled
 int g_artFrames = 0;
@@ -118,20 +139,32 @@ bool Field(void* root, const std::string& parent, const std::string& name, doubl
     return true;
 }
 
+// The text already in the field at another size.
+void Resize(void* root, const std::string& f, double size) {
+    Value fmt;
+    if (gfx::InvokeResult(root, (f + ".getTextFormat").c_str(), nullptr, 0, fmt) && IsObject(fmt) &&
+        gfx::SetValue(root, kFmt, fmt)) {
+        Set(root, std::string(kFmt) + ".size", size);
+        Value fv;
+        if (gfx::GetValue(root, kFmt, fv)) gfx::Invoke(root, (f + ".setTextFormat").c_str(), &fv, 1);
+        gfx::ReleaseValue(fv);
+    }
+    gfx::ReleaseValue(fmt);
+}
+
+double Width(void* root, const std::string& f) {
+    double w = 0;
+    Num(root, f + ".textWidth", w);
+    return w;
+}
+
 // The field's text, made smaller until it fits `width` (long names in other languages). Returns its width.
 double Text(void* root, const std::string& f, const char* text, double size, double width) {
     gfx::SetString(root, (f + ".text").c_str(), text);
-    double w = 0;
-    for (double s = size; Num(root, f + ".textWidth", w) && w > width && s > size * 0.6; s -= 1) {
-        Value fmt;
-        if (gfx::InvokeResult(root, (f + ".getTextFormat").c_str(), nullptr, 0, fmt) && IsObject(fmt) &&
-            gfx::SetValue(root, kFmt, fmt)) {
-            Set(root, std::string(kFmt) + ".size", s - 1);
-            Value fv;
-            if (gfx::GetValue(root, kFmt, fv)) gfx::Invoke(root, (f + ".setTextFormat").c_str(), &fv, 1);
-            gfx::ReleaseValue(fv);
-        }
-        gfx::ReleaseValue(fmt);
+    double w = Width(root, f);
+    for (double s = size - 1; w > width && s > size * 0.6; s -= 1) {
+        Resize(root, f, s);
+        w = Width(root, f);
     }
     return w;
 }
@@ -207,12 +240,75 @@ void PollArt(void* root) {
 
 std::string Row(int i) { return kList + ".row" + std::to_string(i); }
 
+int StoneAtPath(void* root, const std::string& data) {
+    std::string image;
+    return gfx::GetString(root, (data + ".image").c_str(), image) ? st::StoneOf(image) : -1;
+}
+
+Seen Read(void* root) {
+    Seen s;
+    double v = 0;
+    s.reward = Num(root, "_root.g_IsUgradePopupActive", v) && v != 0;  // (the movie's own spelling)
+    s.letters = g_letters.load(std::memory_order_relaxed);
+    s.scale = menutext::TextScale();
+    for (int i = 0; i < st::kSlots; ++i) {
+        s.traded[i] = StoneAtPath(root, "_root.g_StoneSlots." + std::to_string(i) + ".data");
+        if (s.traded[i] >= 0) ++s.placed.count[s.traded[i]];
+        const std::string stone = kPage + ".m_Stones.m_Stone" + std::to_string(i + 1);
+        if (!Num(root, stone + "._visible", v) || v == 0) continue;
+        s.held[i] = StoneAtPath(root, stone + ".m_Data");
+        if (Num(root, stone + ".focused", v) && v != 0) s.on = s.held[i];
+    }
+    return s;
+}
+
+// What the player reads, back from the movie (test sessions check this line).
+std::string Shown(void* root) {
+    std::string name, value;
+    gfx::GetString(root, (kName + ".text").c_str(), name);
+    gfx::GetString(root, (kValue + ".text").c_str(), value);
+    return name + " " + value;
+}
+
+// A letter on a black disc, centred at (x, y) of `parent`.
+void MakeLetter(void* root, const std::string& parent, const std::string& name, double depth, double x, double y, double size,
+                double plate, double alpha) {
+    Clip(root, parent, name, depth);
+    const std::string c = parent + "." + name;
+    Set(root, c + "._x", x);
+    Set(root, c + "._y", y);
+    gfx::Call(root, c + ".beginFill", {N(0), N(alpha)});
+    gfx::Call(root, c + ".moveTo", {N(plate), N(0)});
+    for (int i = 1; i <= 16; ++i) {
+        const double a = i * 6.283185 / 16;
+        gfx::Call(root, c + ".lineTo", {N(std::cos(a) * plate), N(std::sin(a) * plate)});
+    }
+    gfx::Call(root, c + ".endFill");
+    Field(root, c, "t", 1, -size, -2 - size * 0.58, size * 2, kFontSmall, size, kValueColor, "center");
+    Show(root, c, false);
+}
+
+void SetLetter(void* root, const std::string& clip, int stone, bool on) {
+    if (on && stone >= 0) gfx::SetString(root, (clip + ".t.text").c_str(), st::LetterOf(stone));
+    Show(root, clip, on && stone >= 0);
+}
+
+std::string Held(int i) { return "ds2fixHeld" + std::to_string(i); }
+std::string Traded(int i) { return "ds2fixTraded" + std::to_string(i); }
+
 bool Build(void* root) {
-    bool ok = Field(root, kPage, "ds2fixBonusName", 16301, kBonusX, kBonusY, kBonusRight - kBonusX, kFontSmall,
-                    kBonusSize, kNameColor, "left") &&
-              Field(root, kPage, "ds2fixBonusValue", 16302, kBonusX, kBonusY, kBonusRight - kBonusX, kFontSmall,
-                    kBonusSize, kValueColor, "right");
-    if (!ok) return false;
+    auto line = [&](const char* name, double depth, double color, const char* align) {
+        return Field(root, kPage, name, depth, kBonusX, kBonusMid - 12, kBonusRight - kBonusX, kFontSmall, kBonusSize, color,
+                     align);
+    };
+    if (!line("ds2fixBonusName", 16301, kNameColor, "left") || !line("ds2fixBonusValue", 16302, kValueColor, "right") ||
+        !line("ds2fixStoneName", 16303, kNameColor, "center"))
+        return false;
+    Show(root, kStoneName, false);
+    for (int i = 0; i < st::kSlots; ++i) {
+        MakeLetter(root, kPage, Held(i), 16304 + i, kHeldX + kSlotStep * i, kHeldY, kSlotLetter, kSlotPlate, 85);
+        MakeLetter(root, kPage, Traded(i), 16308 + i, kTradedX + kSlotStep * i, kTradedY, kSlotLetter, kSlotPlate, 85);
+    }
     Show(root, kName, false);
     Show(root, kValue, false);
 
@@ -248,6 +344,8 @@ bool Build(void* root) {
             Set(root, path + "._yscale", kIconSize / kIconArt * 100);
             Clip(root, path, "img", 1);
             gfx::Call(root, path + ".img.loadMovie", {S(st::IconOf(st::StoneAt(c, k)))});
+            MakeLetter(root, row, "l" + std::to_string(k), 5 + k, kTitleX + kIconStep * k + kIconSize / 2, (kRowH - 1) / 2,
+                       kIconLetter, kIconPlate, 50);
         }
         if (!Field(root, row, "name", 8, kNameX, 1, kValueRight - kNameX, kFontSmall, kRowSize, kNameColor, "left") ||
             !Field(root, row, "value", 9, kNameX, 1, kValueRight - kNameX, kFontSmall, kRowSize, kValueColor, "right"))
@@ -259,41 +357,63 @@ bool Build(void* root) {
     return widest > 1;  // no text at all: the font isn't there
 }
 
-st::Placed ReadPlaced(void* root) {
-    st::Placed p;
-    for (int i = 0; i < st::kSlots; ++i) {
-        std::string image;
-        if (!gfx::GetString(root, ("_root.g_StoneSlots." + std::to_string(i) + ".data.image").c_str(), image)) continue;
-        int s = st::StoneOf(image);
-        if (s >= 0) ++p.count[s];
-    }
-    return p;
+// The line under the stones: `size` or as large as fits, all of it on the same height.
+void Line(void* root, const std::string& f, double size) {
+    Resize(root, f, size);
+    Set(root, f + "._height", size * 1.5);
+    Set(root, f + "._y", kBonusMid - 2 - size * 0.58);
 }
 
-// What the player reads, back from the movie (test sessions check this line).
-std::string Shown(void* root) {
-    std::string name, value;
-    gfx::GetString(root, (kName + ".text").c_str(), name);
-    gfx::GetString(root, (kValue + ".text").c_str(), value);
-    return name + " " + value;
-}
-
-void Update(void* root, const st::Placed& p) {
-    const int result = st::Result(p);
+void Update(void* root, const Seen& s) {
+    const int result = st::Result(s.placed);
+    const double width = kBonusRight - kBonusX, wanted = std::min(kBonusSize * s.scale, kBonusMax);
     if (result >= 0) {
         const st::Combo& c = st::kTable[result];
-        double v = Text(root, kValue, c.value, kBonusSize, 80);
-        Text(root, kName, rename::Translate(c.label).c_str(), kBonusSize, kBonusRight - kBonusX - v - 12);
+        gfx::SetString(root, (kName + ".text").c_str(), rename::Translate(c.label).c_str());
+        gfx::SetString(root, (kValue + ".text").c_str(), c.value);
+        for (double size = wanted; size > 8; size -= 0.5) {
+            Line(root, kName, size);
+            Line(root, kValue, size);
+            if (Width(root, kName) + Width(root, kValue) + 12 <= width) break;
+        }
     }
     Show(root, kName, result >= 0);
     Show(root, kValue, result >= 0);
-    for (int i = 0; i < st::kCombos; ++i) {
-        Set(root, Row(i) + "._alpha", st::Reachable(st::kTable[i], p) ? 100 : kDimAlpha);
-        Show(root, Row(i) + ".mark", i == result);
+
+    const bool named = s.letters && result < 0 && !s.reward && s.on >= 0;
+    if (named) {
+        const std::string text = std::string(st::LetterOf(s.on)) + ": " + rename::Translate(st::NameOf(s.on));
+        gfx::SetString(root, (kStoneName + ".text").c_str(), text.c_str());
+        for (double size = wanted; size > 8; size -= 0.5) {
+            Line(root, kStoneName, size);
+            if (Width(root, kStoneName) <= width - 6) break;
+        }
     }
-    if (result >= 0)
-        Log(std::format("{} red, {} blue, {} yellow placed: {}", p.count[st::kPower], p.count[st::kMystic],
-                        p.count[st::kResistance], Shown(root)));
+    Show(root, kStoneName, named);
+
+    const st::ListPlace place = st::PlaceList(kListX, kListY, kListH, s.scale);
+    Set(root, kList + "._x", place.x);
+    Set(root, kList + "._y", place.y);
+    Set(root, kList + "._xscale", place.scale * 100);
+    Set(root, kList + "._yscale", place.scale * 100);
+    for (int i = 0; i < st::kCombos; ++i) {
+        Set(root, Row(i) + "._alpha", st::Reachable(st::kTable[i], s.placed) ? 100 : s.letters ? kDimAlphaClear : kDimAlpha);
+        Show(root, Row(i) + ".mark", i == result);
+        for (int k = 0; k < st::kSlots; ++k)
+            SetLetter(root, Row(i) + ".l" + std::to_string(k), st::StoneAt(st::kTable[i], k), s.letters);
+    }
+    for (int i = 0; i < st::kSlots; ++i) {
+        SetLetter(root, kPage + "." + Held(i), s.held[i], s.letters);
+        SetLetter(root, kPage + "." + Traded(i), s.traded[i], s.letters);
+    }
+    if (result >= 0 && !(g_drawnValid && s.placed == g_drawn.placed))
+        Log(std::format("{} red, {} blue, {} yellow placed: {}", s.placed.count[st::kPower], s.placed.count[st::kMystic],
+                        s.placed.count[st::kResistance], Shown(root)));
+    if (named && !(g_drawnValid && s.on == g_drawn.on && g_drawn.letters && s.scale == g_drawn.scale)) {
+        std::string text;
+        gfx::GetString(root, (kStoneName + ".text").c_str(), text);
+        Log(std::format("on \"{}\" (letters on, text size {:.0f}%)", text, s.scale * 100));
+    }
 }
 
 void SetOpen(void* root, bool open) {
@@ -324,11 +444,11 @@ void Draw(void* root) {
     if (g_failed) return;
     PollArt(root);
     if (g_toggle.exchange(false) && (g_open || g_prompt)) SetOpen(root, !g_open);
-    const st::Placed p = ReadPlaced(root);
-    if (g_drawnValid && p == g_drawn) return;
-    g_drawn = p;
+    const Seen s = Read(root);
+    if (g_drawnValid && s == g_drawn) return;
+    Update(root, s);
+    g_drawn = s;
     g_drawnValid = true;
-    Update(root, p);
 }
 
 bool SafeDraw(void* root) {
@@ -396,7 +516,15 @@ void OnPad(DWORD user, WORD& buttons) {
 }
 }  // namespace
 
+void Reload() {
+    const std::wstring filter = config::GetString(L"Vision", L"ColorBlind");  // as postfx.cpp reads it: anything else is Off
+    bool on = config::GetBool(L"Vision", L"StoneLetters", false);
+    for (const wchar_t* name : {L"Protanopia", L"Deuteranopia", L"Tritanopia"}) on = on || _wcsicmp(filter.c_str(), name) == 0;
+    g_letters.store(on);
+}
+
 void Install() {
+    Reload();
     if (!gfx::Install() || !gfx::InstallExternal()) {
         logger::Write("Stones: not installed (no Scaleform hook)");
         return;

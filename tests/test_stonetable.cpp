@@ -87,6 +87,30 @@ TEST_CASE("stonetable: stones by icon, and in drawing order") {
     CHECK(StoneAt(kTable[7], 2) == kPower);
 }
 
+TEST_CASE("stonetable: names and letters tell the stones apart without colour") {
+    std::set<std::string> names, letters;
+    for (int s = 0; s < kStones; ++s) {
+        names.insert(NameOf(s));
+        letters.insert(LetterOf(s));
+    }
+    CHECK(names.size() == 3);
+    CHECK(letters.size() == 3);
+    CHECK(std::string(LetterOf(-1)).empty());
+}
+
+TEST_CASE("stonetable: the list grows with the menu text and stays on the page") {
+    auto p = PlaceList(452, 195, 330, 1.0);
+    CHECK(p.y == 195);
+    CHECK(p.scale == 1);
+    for (double k = 1; k <= 1.5; k += 0.05) {
+        p = PlaceList(452, 195, 330, k);
+        CHECK(p.scale == doctest::Approx(k));
+        CHECK(p.y >= 107.9);
+        CHECK(p.y + 330 * p.scale <= 612.1);
+        CHECK(p.x + 350 * p.scale + 30 < 1280);
+    }
+}
+
 TEST_CASE("stonetable: the prompt is there while stones are picked, not over the reward") {
     CHECK(WantsPrompt("$UI.Blackroot.Nav.AddStone"));
     CHECK(WantsPrompt("$UI.Blackroot.Nav.TradeStones"));

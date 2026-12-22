@@ -15,7 +15,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### New
 - **Blackroot shows what the stones give**: with three stones in, his window names the bonus above **Trade Stones**, before
   you trade them. **Combinations** (Y, Tab or a click) lists all ten combinations beside it; those the placed stones rule
-  out are dimmed.
+  out are dimmed. The list follows **Menu text size**.
+- **Letters on stones** (Mod Settings > General > Shops, off by default): P, M or R on Blackroot's three kinds of stones, which
+  otherwise differ only in colour, and the name of the stone you are on. Also on while the colour-blind filter is on.
 
 ### Fixes
 - **Blackroot on wide screens**: the black bar behind his name goes on to the screen's edge, as in the other menus.

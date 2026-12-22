@@ -3909,6 +3909,13 @@ to 475 for it, and the clip `ds2fixStones` with the list. The slots are read at 
   ignores the key itself (CONTEXT2), so DS2Fix only listens for Y and Tab; a click on the prompt sends Tab (navbar.cpp).
 - **Text.** The bonus names are `$Item.Attributes.*` keys translated by DS2Fix (`rename::Translate`). A field whose whole text
   is a key is translated by Scaleform, but then drawn in a font this movie doesn't have (only stubs of letters).
+- **With `[Vision] StoneLetters`** the stone the player is on (`m_StoneN.focused`) is named where the bonus goes later, not while the bonus of a trade is
+  shown (`g_IsUgradePopupActive`, the movie's spelling).
+- **Telling the stones apart.** They have one shape; with red or green blindness (Machado 2009 matrices) red and yellow differ
+  in brightness only, without colour red and blue hardly at all. `StoneLetters` (off by default; also on with a colour-blind filter)
+  puts P / M / R on them. The switch is under General > Shops because the Accessibility tab's 27 places at 16:9 are taken.
+- **Text size.** `PlaceList`: the list is scaled as a whole by `[MenuText] Size` and moved up to stay between the name bar and
+  the prompts; the line under the stones takes the largest size that fits.
 - **Pictures.** Stones: `img://ui_icons_small/ui_blackroot_icon_red / _blue / _yellow`, 64 px. The list's box is the window's own:
   the box (306 x 359 at 624,610) cut out of the 1024 px texture the movie draws it from (`ui_BlackrootMenu_I8`) and stretched
   to the list's width; a plain black box stays if that texture doesn't load or has another size.
