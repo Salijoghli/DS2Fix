@@ -186,13 +186,16 @@ TEST_CASE("Mod Settings: 16:9 has three columns, all on screen, and short tabs u
         CHECK(game.top == kListTop);
         CHECK(game.Slots() == 8);
         CHECK(IconRect(game, 0).t == doctest::Approx(kSelY + 4));
-        // Every tab fits without scrolling, every column on the common grid, sections whole (Cheats: its untitled
+        // Every tab but Accessibility fits without scrolling, every column on the common grid, sections whole (Cheats: its untitled
         // toggles, 9 rows, go on in the next column, 7 + 2).
         for (const char* tab : settings::Groups()) {
             CAPTURE(tab);
             std::vector<Row> rows = TabRows(tab, false);
             Fit fit = Arrange(rows, a.cols, a.Slots());
-            CHECK_FALSE(fit.scrolls);
+            // Accessibility holds more than the page: its settings stay together and it scrolls, whole sections, four slots.
+            const bool full = std::string_view(tab) == "Accessibility";
+            CHECK(fit.scrolls == full);
+            if (full) CHECK(fit.slots <= 13);
             CHECK(fit.orphans == 0);
             CHECK(fit.splits == (std::string_view(tab) == "Cheats" ? 1 : 0));
             std::string grid = Problems(GridProblems(rows, fit));
@@ -229,6 +232,23 @@ TEST_CASE("Mod Settings: every tab's icon fits in the tab strip, on screen") {
     CHECK(StripStretch(kStripBoxL, kStripBoxR, IconRight(3) + kStripPad) == 1);
     CHECK(StripStretch(kStripBoxL, kStripBoxR, IconRight(6) + kStripPad) > 1);
     CHECK(StripDarkRight(kStripBoxL, kStripBoxR) == doctest::Approx(433.7).epsilon(0.01));
+    // Keyboard prompts: no arrow button beside the icons, so no empty end for it.
+    CHECK(StripNeed(501, 565, true) == 571);
+    CHECK(StripNeed(501, 565, false) == 507);
+    CHECK(StripNeed(501, 0, true) == 507);
+}
+
+TEST_CASE("Mod Settings: a mouse press on a row in view never moves it") {
+    Area a = AreaFor({2560, 1440, "16:9"}, false);
+    std::vector<Row> rows = TabRows("Accessibility", false);
+    Fit fit = Arrange(rows, a.cols, a.Slots());
+    REQUIRE(fit.scrolls);
+    for (double scroll = 0; scroll <= fit.height - a.Room() + 0.5; scroll += kSlot)
+        for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+            if (!rows[i].focusable || rows[i].hidden) continue;
+            const bool in = rows[i].slot * kSlot >= scroll - 0.5 && (rows[i].slot + 1) * kSlot <= scroll + a.Room() + 0.5;
+            if (in) CHECK(ScrollTo(rows, i, scroll, a.Room(), fit.height, true) == scroll);
+        }
 }
 
 TEST_CASE("Mod Settings: the v0.6.0 layout (rows read at x 0) is caught by the check") {

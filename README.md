@@ -152,7 +152,7 @@ once and most apply right away; settings marked * apply the next time the game s
 
 ## Reporting a problem
 
-Choose **Mod Settings** (pause menu) → **General** → **Stability** → **Export problem report**, then send the zip it
+Choose **Mod Settings** (pause menu) → **General** → **Export problem report**, then send the zip it
 puts on your Desktop with a few words about what happened and when. If the game crashed, start it once more and export
 then; the logs of the last 5 sessions are included. Save games are not, and your user and computer name are blanked
 out.

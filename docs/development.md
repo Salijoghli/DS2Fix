@@ -2203,7 +2203,7 @@ In the game itself, when Death splits, the camera moves in closer. Measured at 7
 
 ### How the in-game scene skip works
 
-`[CutsceneSkip] Enabled` (Mod Settings Controls > Scenes "Skip in-game scenes", on by default, read live) switches it
+`[CutsceneSkip] Enabled` (Mod Settings General > Intros and scenes "Skip in-game scenes", on by default, read live) switches it
 all: off, no key or click skips, the key / mouse filters pass everything to the game, no ride skip, and the game's
 prompt is suppressed in every in-game scene: the `kCineSkippable` mid hook, which normally jumps eligible scenes into
 the prompt block, sends scenes with the game's own Skippable flag past it instead (to the target of the hook's
@@ -3913,7 +3913,7 @@ to 475 for it, and the clip `ds2fixStones` with the list. The slots are read at 
   shown (`g_IsUgradePopupActive`, the movie's spelling).
 - **Telling the stones apart.** They have one shape; with red or green blindness (Machado 2009 matrices) red and yellow differ
   in brightness only, without colour red and blue hardly at all. `StoneLetters` (off by default; also on with a colour-blind filter)
-  puts P / M / R on them. The switch is under General > Shops because the Accessibility tab's 27 places at 16:9 are taken.
+  puts P / M / R on them. The Accessibility tab holds more rows than its 3 x 9 places at 16:9 and scrolls.
 - **Text size.** `PlaceList`: the list is scaled as a whole by `[MenuText] Size` and moved up to stay between the name bar and
   the prompts; the line under the stones takes the largest size that fits.
 - **Pictures.** Stones: `img://ui_icons_small/ui_blackroot_icon_red / _blue / _yellow`, 64 px. The list's box is the window's own:
@@ -4227,7 +4227,7 @@ gift letter; legendaries arrive as letters from Vulgrim. Not used for the cut we
 
 ### Cut weapons in chests (src/fixes/cutweapons.cpp)
 
-Option `[Loot] CutWeapons` (off by default; Mod Settings > General > Loot). Decision logic in
+Option `[Loot] CutWeapons` (off by default; Mod Settings > General > Shops and loot). Decision logic in
 `src/cutweaponslogic.h` (doctest `test_cutweapons`).
 - **Chest rolls only**: an inline hook on the table generate 0x14059B6AC (`patches::kItemTableGenerate`, vtable +0x68;
   every table, link target and nested table of a roll goes through it) counts the depth inside one of the six chest
@@ -4435,7 +4435,7 @@ controller icons from <package>` / `drawn (no pad icon package loaded)` with the
 into a 20 px square on the row's label line (`modpagelogic::PadIconOf`), undoing the row's squashed scale.
 The tab strip's box (sprite 50's lower box) is drawn for the game's four tabs (its dark part ends at x 434 of its
 19..531 image, `modpagelogic::kStripDarkEnd`); `WidenTabStrip` stretches it, left end kept, until the dark part reaches
-6 px past the last tab icon and the pad's right arrow button (seven tabs: 1.33x; logged `tab strip box ...`). The
+6 px past the last tab icon and, with controller prompts, the right arrow button (seven tabs: 1.33x; with keyboard prompts that button isn't drawn: 1.18x; logged `tab strip box ...`). The
 Controls tab shows the character menu's 'movelist' category icon, which is the game's own icon of its Key Bindings
 page (the grey pad at the end of the character menu's tabs).
 
@@ -4615,7 +4615,7 @@ introduction.
   setting is turned off (`subtitlelogic::Shade`, unit tested). The opacity and its fades stay the game's. In game:
   on 31.3 (text only), off 4.7, off again 4.7, on again 31.3; subtitle text, the subtitle box and the HUD unchanged.
   Logged once: `Subtitles: the game's dark shade under subtitles (HUD control CutsceneShadow) is hidden`.
-  The row is in Accessibility > Vision: a sixth Subtitles row would not let the native page's Accessibility tab fit.
+  The row is in Accessibility > Subtitles.
 - **Calls:** `_root.displayText(txt, showBG)`: from C++ (0x140142E56, 0x1401FF750: `MovieRoot::Invoke`, one argument)
   and from the Subtitles script classes (`ui_core/subtitles`, `videosubtitles` for the Bink cutscenes, `cutscenesubtitle`,
   `questsubtitles`, ...; scripts.obsp) **[C]**. The text reaches the field at once (`cycleSubtitles` -> `setText`) or,

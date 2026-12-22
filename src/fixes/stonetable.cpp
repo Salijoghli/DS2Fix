@@ -15,7 +15,7 @@
 //     shown. The movie does nothing with the key itself (handleInput only knows CONTEXT1 and BACK, a stone or the button
 //     ignores the code), so DS2Fix only listens for it; a click on the prompt sends Tab (navbar.cpp). Stones can be
 //     picked with the list open: combinations the placed stones rule out are dimmed, the one they make is marked.
-//   - General > Shops > Letters on stones ([Vision] StoneLetters, off by default; also on with the colour-blind filter): the
+//   - Accessibility > Vision > Letters on stones ([Vision] StoneLetters, off by default; also on with the colour-blind filter): the
 //     stones have one shape and differ in colour only, and the window names them nowhere. P / M / R on the held and placed
 //     stones and in the list, and the name of the stone the player is on, where the bonus goes later;
 //     the dimmed combinations are brighter with it;

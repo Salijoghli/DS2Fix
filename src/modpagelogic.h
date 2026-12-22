@@ -76,6 +76,11 @@ inline double IconRight(int k) { return kSelX + kSelStep * k + kSelSize; }  // t
 // 2026-12-07: image 19..531 on the stage, dark to 434). The box is stretched (left end kept) so that its dark part
 // reaches kStripPad past the last tab icon's box (and the right arrow button).
 constexpr double kStripDarkEnd = 0.81, kStripPad = 6;
+// Right end the dark part has to reach: past the last icon and, with controller prompts, the right arrow button (LT / RT);
+// with keyboard prompts that button is not drawn, and its place would be an empty end of the strip.
+inline double StripNeed(double lastIconRight, double arrowRight, bool padPrompts) {
+    return (padPrompts ? std::max(lastIconRight, arrowRight) : lastIconRight) + kStripPad;
+}
 inline double StripDarkRight(double l, double r) { return l + (r - l) * kStripDarkEnd; }
 // The x scale factor (>= 1) that takes the dark part of a box spanning l..r to `need`.
 inline double StripStretch(double l, double r, double need) {
@@ -341,6 +346,7 @@ struct Fit {
 // column is full; each only where it fits the list area. If none does, the shortest that fits the columns (sections
 // split): the tab then scrolls. A column is never shorter than 2 slots (a heading and its first row) and a layout only
 // counts if no column is longer than asked; a lone row of a section at a column's top or end only as a last resort.
+constexpr int kWholeExtra = 2;
 template <class T>
 Fit Arrange(std::vector<T>& v, int maxCols, int listSlots) {
     HideEmptyHeadings(v);
@@ -372,7 +378,11 @@ Fit Arrange(std::vector<T>& v, int maxCols, int listSlots) {
         fit.how = t.how;
         if (s <= listSlots) break;
     }
-    if (s > listSlots) fit.how = "scrolls";
+    if (s > listSlots) {  // it scrolls anyway: sections stay whole if that takes at most two slots more
+        int whole = shortest(true, true, true);
+        if (whole <= s + kWholeExtra) s = whole, keep = true;
+        fit.how = "scrolls";
+    }
     if (s > most) s = most;
     Flow f = FlowItems(v, s, keep);
     fit.cols = f.cols;
@@ -428,8 +438,10 @@ std::vector<int> States(const std::vector<T>& v, double scroll, double room) {
 // column's first focusable row scrolls to the column's top, its last one to the column's end (so rows that can't take
 // the focus, a greyed-out button, are never out of reach).
 template <class T>
-double ScrollTo(const std::vector<T>& v, int i, double scroll, double room, double height) {
+double ScrollTo(const std::vector<T>& v, int i, double scroll, double room, double height, bool mouse = false) {
     const T& r = v[i];
+    // Pressed with the mouse: a row that is wholly in view stays under the pointer (else the release misses it).
+    if (mouse && r.slot * kSlot >= scroll - 0.5 && (r.slot + 1) * kSlot <= scroll + room + 0.5) return scroll;
     int n = static_cast<int>(v.size());
     double top = r.slot * kSlot, bottom = (r.slot + 1) * kSlot;
     for (int j = i - 1; j >= 0; --j) {

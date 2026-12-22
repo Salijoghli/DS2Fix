@@ -97,7 +97,7 @@ void WriteDump(EXCEPTION_POINTERS* ep) {
     char narrow[MAX_PATH]{};
     WideCharToMultiByte(CP_UTF8, 0, name, -1, narrow, MAX_PATH, nullptr, nullptr);
     if (ok)
-        logger::Plain("Crash dump written: {} (next to the game; F2 > General > Stability > Export problem report "
+        logger::Plain("Crash dump written: {} (next to the game; F2 > General > Saves and reports > Export problem report "
                       "packs it)", narrow);
     else
         logger::Plain("Crash dump failed ({})", GetLastError());

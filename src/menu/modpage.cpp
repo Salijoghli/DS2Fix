@@ -646,9 +646,9 @@ void Layout(Tab& t) {
 
 // Moves the rows so row i is inside the area (with its section heading, if it is the section's first row in the
 // column).
-void ScrollTo(Tab& t, int i) {
+void ScrollTo(Tab& t, int i, bool mouse = false) {
     SyncFocusable(t);
-    t.scroll = ml::ScrollTo(t.rows, i, t.scroll, g_area.Room(), t.fit.height);
+    t.scroll = ml::ScrollTo(t.rows, i, t.scroll, g_area.Room(), t.fit.height, mouse);
 }
 
 int CurrentTab() {
@@ -986,7 +986,7 @@ void OnFocus() {
                 g_revealedAt = GetTickCount64();
             }
             g_focusRow = i;
-            ScrollTo(t, i);
+            ScrollTo(t, i, input::KeyDown(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON));
             break;
         }
     }
@@ -1126,9 +1126,9 @@ void WidenTabStrip(int tabs) {
         logger::Info("Mod Settings: tab strip NOT widened (its box's bounds unknown)");
         return;
     }
-    double need = ml::IconRight(tabs - 1) + ml::kStripPad;
     double bl = 0, br = 0;
-    if (StageBounds(std::string(kPage) + ".m_RightCategoryButton", bl, br)) need = std::max(need, br + ml::kStripPad);
+    StageBounds(std::string(kPage) + ".m_RightCategoryButton", bl, br);
+    const double need = ml::StripNeed(ml::IconRight(tabs - 1), br, input::GamePromptsPad());
     double f = ml::StripStretch(l, r, need);
     double sx = 100;
     Num(g_stripBox + "._xscale", sx);

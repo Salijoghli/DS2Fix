@@ -12,7 +12,7 @@
 //   health   every 60 s: frame rate (average / worst second), frame time spikes, memory, game state, device state;
 //            then a "Perf:" line (frame costs per frame, CPU and GPU, see perf.h).
 //   exit     the run's warning / error count (first few listed) when the game closes.
-//   report   "Export problem report" (F2 / Mod Settings > General > Stability): a zip on the Desktop with summary.txt,
+//   report   "Export problem report" (F2 / Mod Settings > General > Saves and reports): a zip on the Desktop with summary.txt,
 //            the logs (personal paths removed), the newest crash / hang dumps, DS2Fix.ini and options.dopt, and the
 //            traversal log's last two minutes (traversal.h). summary.txt starts with the player's note (typed when
 //            exporting, optional), the other software in the game (software.cpp, softwarelogic.h) and has the last

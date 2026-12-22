@@ -1935,7 +1935,7 @@ void __fastcall FlightDetour(uint8_t* st, float dt) {
 }
 
 void LoadSettings() {
-    // [CutsceneSkip] Enabled (Mod Settings: Controls > Scenes > Skip in-game scenes), on by default. Off: no skip
+    // [CutsceneSkip] Enabled (Mod Settings: General > Intros and scenes > Skip in-game scenes), on by default. Off: no skip
     // prompt in any in-game scene (the game's own Skippable ones too: OnSkippableTest jumps past its prompt block),
     // Space / Enter / a left click never skip one, no ride skip;
     // the pre-rendered videos included. Read live.
