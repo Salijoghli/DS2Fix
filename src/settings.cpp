@@ -110,7 +110,7 @@ std::vector<Setting> Build() {
     // ---- Camera (FOV keeps its own [FOV] ini section)
     {
         using fixes::camera::Reload;
-        constexpr const char* kCam = "Controls/Camera";
+        constexpr const char *kCam = "Camera/View", *kCamBars = "Camera/Shake and black bars";
         add({kCam, L"Camera", L"Editor", "Camera editor",
              "Tune the camera while you see the game: closes the menus and shows a small panel over the game with the "
              "field of view, distance, height, side offset and shake. Up / Down pick a value, "
@@ -131,15 +131,15 @@ std::vector<Setting> Build() {
              "Over-the-shoulder view: moves the camera right (+, Death on the left of the screen) or left (-). "
              "0 = game default. Not in cutscenes or dialogue.",
              K::Float, 0, -60, 60, "%+.0f", nullptr, {}, false, Reload});
-        add({kCam, L"Camera", L"Shake", "Camera shake",
+        add({kCamBars, L"Camera", L"Shake", "Camera shake",
              "Screen shake from hits, landings, explosions and bosses, and the blur that comes with it. 100% = game "
              "default, 0% = none. Cutscenes keep their shake; at 0% their shake blur is removed too.",
              K::Float, 100, 0, 100, "%.0f%%", nullptr, {}, false, Reload});
-        add({kCam, L"Camera", L"NoLockOnBars", "No black bars when locked on",
+        add({kCamBars, L"Camera", L"NoLockOnBars", "No black bars when locked on",
              "The game slides thin black bars in at the top and bottom while you're locked on to an enemy. On = no "
              "bars; the picture under them is always drawn, so nothing else changes.",
              K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::blackbars::Reload});
-        add({kCam, L"Camera", L"NoCutsceneBars", "No black bars in cutscenes",
+        add({kCamBars, L"Camera", L"NoCutsceneBars", "No black bars in cutscenes",
              "The game puts black bars at the top and bottom in its in-engine cutscenes and in finishers and other "
              "scripted moves. On = no bars: the full picture shows, a little more than the scenes were framed for. "
              "Pre-rendered videos keep the bars that are in the video. Ultrawide screens have no bars anyway.",
@@ -170,13 +170,13 @@ std::vector<Setting> Build() {
         // fixes::padbinds::SetGear / Assign), so not page rows:
         // DS2Fix.ini and the dev toolkit's set= only.
         const std::vector<const wchar_t*> pad = {L"None", L"DPadUp", L"DPadDown", L"DPadLeft", L"DPadRight", L"LB", L"RB", L"LeftStick", L"RightStick", L"Back", L"A", L"B", L"X", L"Y"};
-        Setting next{"Controls/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
+        Setting next{"Controller/Gear", L"Gear", L"ControllerNext", "Controller: next gear",
                      "Button that picks the next gear during gameplay (it does nothing else then; menus are unaffected).",
                      K::Choice, 0, 0, 0, nullptr, L"None", pad, false, fixes::gearscroll::Reload};
-        Setting prev{"Controls/Gear", L"Gear", L"ControllerPrev", "Controller: previous gear",
+        Setting prev{"Controller/Gear", L"Gear", L"ControllerPrev", "Controller: previous gear",
                      "Button that picks the previous gear during gameplay.", K::Choice, 0, 0, 0, nullptr, L"None",
                      pad, false, fixes::gearscroll::Reload};
-        Setting hold{"Controls/Gear", L"Gear", L"ControllerHold", "Controller: gear with Wrath held",
+        Setting hold{"Controller/Gear", L"Gear", L"ControllerHold", "Controller: gear with Wrath held",
                      "While the Wrath button (LB) is held, the potion buttons (D-pad left / right) pick the previous / next "
                      "gear; alone they stay the potions. Used while next / previous gear are None.",
                      K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::gearscroll::Reload};
@@ -936,7 +936,7 @@ std::vector<Setting> Build() {
 
     // ---- Menu
     {
-        Setting x{"Controls/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0,
+        Setting x{"General/DS2Fix menu", L"Menu", L"Key", "Open menu key", "Opens and closes this menu.", K::Key, 0,
                   0, 0, nullptr, L"F2", {}, false, menu::Reload};
         x.page = false;  // the F2 menu's own key: in DS2Fix.ini only
         add(x);
@@ -1547,7 +1547,7 @@ int StepIndex(const Setting& s, float value) {
 std::vector<const char*> Groups() {
     // Tabs in this order; any other tab follows in the order its settings were added.
     static const std::vector<std::string> tabs = [] {
-        std::vector<std::string> t = {"Graphics", "Controls", "Controller", "Interface", "General", "Accessibility", "Cheats"};
+        std::vector<std::string> t = {"Graphics", "Camera", "Controller", "Interface", "General", "Accessibility", "Cheats"};
         for (auto& s : All()) {
             std::string tab(TabOf(s.group));
             bool seen = false;

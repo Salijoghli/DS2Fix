@@ -4436,8 +4436,7 @@ into a 20 px square on the row's label line (`modpagelogic::PadIconOf`), undoing
 The tab strip's box (sprite 50's lower box) is drawn for the game's four tabs (its dark part ends at x 434 of its
 19..531 image, `modpagelogic::kStripDarkEnd`); `WidenTabStrip` stretches it, left end kept, until the dark part reaches
 6 px past the last tab icon and, with controller prompts, the right arrow button (seven tabs: 1.33x; with keyboard prompts that button isn't drawn: 1.18x; logged `tab strip box ...`). The
-Controls tab shows the character menu's 'movelist' category icon, which is the game's own icon of its Key Bindings
-page (the grey pad at the end of the character menu's tabs).
+Interface tab shows the character menu's 'quest' category icon; the Options screen's own crosshair is the Camera tab's.
 
 **Auto-run and camera keys.** Auto-run holds the move stick of the device it was started from forward: the keyboard
 through `keymove::SetStickFilter` (the player's GetMoveStick read), the pad in the state filter. Camera keys send

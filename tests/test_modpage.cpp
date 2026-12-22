@@ -202,14 +202,14 @@ TEST_CASE("Mod Settings: 16:9 has three columns, all on screen, and short tabs u
             CHECK_MESSAGE(grid.empty(), grid);
             int shown = 0;
             for (auto& r : rows) shown += !r.hidden;
-            if (shown > a.Slots() && std::string_view(tab) != "Controls") CHECK(fit.cols == a.cols);
+            if (shown > a.Slots() && std::string_view(tab) != "Camera") CHECK(fit.cols == a.cols);
         }
     }
 }
 
 TEST_CASE("Mod Settings: every tab's icon fits in the tab strip, on screen") {
     auto tabs = settings::Groups();
-    CHECK(tabs.size() == 7);  // Graphics, Controls, Controller, Interface, General, Accessibility, Cheats
+    CHECK(tabs.size() == 7);  // Graphics, Camera, Controller, Interface, General, Accessibility, Cheats
     CHECK(std::string(tabs.back()) == "Cheats");
     const int all = static_cast<int>(tabs.size());
     for (auto& sc : kScreens)
@@ -618,8 +618,8 @@ TEST_CASE("Mod Settings: Cheats and Graphics start without a section title, HUD 
 TEST_CASE("Mod Settings: the Controller tab has the master switch, a row per action, reset and stick swap, and fits 16:9") {
     auto tabs = settings::Groups();
     REQUIRE(tabs.size() >= 3);
-    CHECK(std::string(tabs[1]) == "Controls");
-    CHECK(std::string(tabs[2]) == "Controller");  // right after Controls
+    CHECK(std::string(tabs[1]) == "Camera");
+    CHECK(std::string(tabs[2]) == "Controller");  // right after Camera
     std::vector<Row> rows = TabRows("Controller", false);
     REQUIRE(!rows.empty());
     CHECK(rows[0].name == "Controller remapping");  // first, under no title
@@ -649,7 +649,7 @@ TEST_CASE("Mod Settings: the Controller tab has the master switch, a row per act
         REQUIRE(padbinds::HoldRowText(x));
         CHECK(std::string_view(padbinds::HoldRowText(x)).size() <= kPadActionChars);
     }
-    for (auto& r : TabRows("Controls", true)) CHECK(r.name != "Controller remapping");
+    for (auto& r : TabRows("Camera", true)) CHECK(r.name != "Controller remapping");
     Area a = AreaFor(Screen{1920, 1080, "16:9"}, false);
     Fit fit = Arrange(rows, a.cols, a.Slots());
     CHECK_FALSE(fit.scrolls);
