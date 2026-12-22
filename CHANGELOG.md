@@ -12,6 +12,14 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ## Unreleased
 
+### New
+- **Blackroot shows what the stones give**: with three stones in, his window names the bonus above **Trade Stones**, before
+  you trade them. **Combinations** (Y, Tab or a click) lists all ten combinations beside it; those the placed stones rule
+  out are dimmed.
+
+### Fixes
+- **Blackroot on wide screens**: the black bar behind his name goes on to the screen's edge, as in the other menus.
+
 ## v1.0.0
 
 The first full release: everything from the 0.x versions, plus:

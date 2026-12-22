@@ -22,7 +22,7 @@ tag their facts: **[C]** confirmed from code or data, **[L]** likely, **[U]** un
 | [HUD](#hud) | [How HUD hiding works](#how-hud-hiding-works), [How the boss name works](#how-the-boss-name-works), [The HUD in its layout from the first frame](#the-hud-in-its-layout-from-the-first-frame), [DS2Fix's own viewport coming back as the game's](#ds2fixs-own-viewport-coming-back-as-the-games), [The gear icon's measured content](#the-gear-icons-measured-content), [The gear icon's companions and the potion slots on wide screens](#the-gear-icons-companions-and-the-potion-slots-on-wide-screens), [Movies drawn lately (`hud::RecentMovies`)](#movies-drawn-lately-hudrecentmovies), [How the damage numbers guard works](#how-the-damage-numbers-guard-works), [How the high-damage fix works](#how-the-high-damage-fix-works), [How the UI memory fix works](#how-the-ui-memory-fix-works) |
 | [Map and minimap](#map-and-minimap) | [How the world map fix works](#how-the-world-map-fix-works), [How the minimap markers work](#how-the-minimap-markers-work-wide-screens-20) |
 | [DS2Fix's menus and the game's menus](#ds2fixs-menus-and-the-games-menus) | [How the menu works](#how-the-menu-works), [How the Mod Settings page works](#how-the-mod-settings-page-works), [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page), [How Restart from checkpoint works](#how-restart-from-checkpoint-works), [The pause menu on wide screens](#the-pause-menu-on-wide-screens-issue-5), [Pause menu rows after a resolution change while it is open](#pause-menu-rows-after-a-resolution-change-while-it-is-open), [The health block on the Character Stats panel](#the-health-block-on-the-character-stats-panel-wide-screens-issue-3), [How the menu text size and the item name tags work](#how-the-menu-text-size-and-the-item-name-tags-work) |
-| [Inventory, items and loot](#inventory-items-and-loot) | [How the item panel explanations work](#how-the-item-panel-explanations-work), [How the inventory size works](#how-the-inventory-size-works), [How turning Death in the inventory works](#how-turning-death-in-the-inventory-works), [How the armor and weapon appearance works](#how-the-armor-and-weapon-appearance-works), [How weapon renaming works](#how-weapon-renaming-works), [How the sacrifice carry-over works](#how-the-sacrifice-carry-over-works), [How the shop popup fix works](#how-the-shop-popup-fix-works), [How the game rolls loot](#how-the-game-rolls-loot), [Chest loot bands](#chest-loot-bands-srcfixeschestbandscpp), [Cut content](#cut-content), [Cut weapons in chests](#cut-weapons-in-chests-srcfixescutweaponscpp) |
+| [Inventory, items and loot](#inventory-items-and-loot) | [How the item panel explanations work](#how-the-item-panel-explanations-work), [How the inventory size works](#how-the-inventory-size-works), [How turning Death in the inventory works](#how-turning-death-in-the-inventory-works), [How the armor and weapon appearance works](#how-the-armor-and-weapon-appearance-works), [How weapon renaming works](#how-weapon-renaming-works), [How the sacrifice carry-over works](#how-the-sacrifice-carry-over-works), [How Blackroot's combinations work](#how-blackroots-combinations-work), [How the shop popup fix works](#how-the-shop-popup-fix-works), [How the game rolls loot](#how-the-game-rolls-loot), [Chest loot bands](#chest-loot-bands-srcfixeschestbandscpp), [Cut content](#cut-content), [Cut weapons in chests](#cut-weapons-in-chests-srcfixescutweaponscpp) |
 | [Input and controller](#input-and-controller) | [How key combos work](#how-key-combos-work), [Controller bindings](#controller-bindings), [How the accessibility input options work](#how-the-accessibility-input-options-work) |
 | [Sound, subtitles and narration](#sound-subtitles-and-narration) | [How the sound fix works](#how-the-sound-fix-works), [How the subtitle options work](#how-the-subtitle-options-work), [How menu narration works](#how-menu-narration-works) |
 | [Enemies, Dust and puzzle rescues](#enemies-dust-and-puzzle-rescues) | [How enemy level scaling works](#how-enemy-level-scaling-works), [How the enemy randomizer works](#how-the-enemy-randomizer-works), [How the Dust fix works (frozen in the air)](#how-the-dust-fix-works-frozen-in-the-air), [How the stuck puzzle rescues work (push balls, Karn)](#how-the-stuck-puzzle-rescues-work-push-balls-karn), [How the three hang fixes work (#48 Phasewalker, #19 stuck scene, #18 invisible menu)](#how-the-three-hang-fixes-work-48-phasewalker-19-stuck-scene-18-invisible-menu) |
@@ -3884,6 +3884,37 @@ path stay the game's. The game's own text is logged once (`Sacrifice: the game's
 (an in-game check's question checks); dev `sw=sacwarn=0` switches it off for comparison.
 
 See an in-game check.
+
+### How Blackroot's combinations work
+
+`src/fixes/stonetable.cpp`, table and rules in `src/stonetablelogic.h` (`test_stonetable`).
+
+**The trade.** `base/merchant_blackroot` (`media/scripts.obsp`) `onTrade` turns the three stones into indices, sorts them
+and looks the reward up in its table of `items/item_br_buff_<a>_<b>_<c>`, so only the mix counts. Each of the ten rewards
+is an item in the container `BlackrootBuffs` with one ItemModifier: AttributeID 60 Strength 5, 62 Arcane 5, 64 Resistance
+20, 70 critical chance 2, 71 critical damage 10, 72 / 73 the arcane ones 2 / 10, 63 Defense 20, 31 Wrath 20, 30 Health 30.
+All ten were traded in the game and gave these values; the character stats went up by the same amounts.
+Repeated trades add up.
+
+**The window.** `ui_merchant/blackrootmenu` loads `ui_merchant/BlackrootMenu.swf` (not MerchantMenu.swf). The slots' contents
+are `_root.g_StoneSlots[0..2].data` (null when empty; `.image` is the stone's icon), the held stones
+`m_PageMC.m_Stones.m_Stone1..3`, the button `m_PageMC.m_Button1` (enabled, and with text, only with three stones in). After
+a trade `m_PageMC.m_CharacterUpgrade` covers the lower part with the bonus the game names.
+
+**What is added.** At the first draw of the window's movie: two text fields for the bonus line, `m_Button1` moved from y 463.9
+to 475 for it, and the clip `ds2fixStones` with the list. The slots are read at every draw; the fields only change with them.
+- **The prompt.** The movie's `updateNavBar` asks its owner for four prompts (`updateNavigationButton`, accept / cancel /
+  context1 / context2) and always for an empty context2. An ExternalInterface filter replaces that one with "Combinations"
+  while the accept label is one of picking stones (`$UI.Blackroot.Nav.AddStone` / `TradeStones`, not `Confirm`). The movie
+  ignores the key itself (CONTEXT2), so DS2Fix only listens for Y and Tab; a click on the prompt sends Tab (navbar.cpp).
+- **Text.** The bonus names are `$Item.Attributes.*` keys translated by DS2Fix (`rename::Translate`). A field whose whole text
+  is a key is translated by Scaleform, but then drawn in a font this movie doesn't have (only stubs of letters).
+- **Pictures.** Stones: `img://ui_icons_small/ui_blackroot_icon_red / _blue / _yellow`, 64 px. The list's box is the window's own:
+  the box (306 x 359 at 624,610) cut out of the 1024 px texture the movie draws it from (`ui_BlackrootMenu_I8`) and stretched
+  to the list's width; a plain black box stays if that texture doesn't load or has another size.
+
+Logged: `Stones: window set up ...`, `Stones: <n> red, <n> blue, <n> yellow placed: <bonus>`, `Stones: list of combinations
+opened / closed`.
 
 ### How the shop popup fix works
 

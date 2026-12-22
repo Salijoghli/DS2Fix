@@ -181,6 +181,7 @@ add_library(DS2Fix SHARED
     src/fixes/sacrifice.cpp
     src/fixes/rename.cpp
     src/fixes/shop.cpp
+    src/fixes/stonetable.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/sacrificefire.cpp
     src/fixes/gnomad.cpp
@@ -311,6 +312,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_itemhelp.cpp
         tests/test_possessedframe.cpp
         tests/test_shopnames.cpp
+        tests/test_stonetable.cpp
         tests/test_savebackup.cpp
         tests/test_diag.cpp
         tests/test_software.cpp

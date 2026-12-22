@@ -53,6 +53,7 @@ TEST_CASE("which of the game's movies are centred on wide screens") {
     CHECK(BarsOf("SH_NavigationBar").bar[1].right);
     CHECK(BarsOf("ui%5Fshell/StartMenu%5FGameData").inPage);
     CHECK(BarsOf("ui%5Fmerchant/MerchantMenu").bar[0].right);
+    CHECK(BarsOf("ui%5Fmerchant/BlackrootMenu").bar[0].right);
     CHECK(BarsOf("ui%5Finventory/CharacterMenu%5FSkills").count == 1);
     CHECK(BarsOf("ui%5Finventory/CharacterMenu%5FOptions").bar[0].top > BarsOf("CharacterMenu_Stats").bar[0].top + 30);
     CHECK(BarsOf("ui_core/genericselection").count == 0);
