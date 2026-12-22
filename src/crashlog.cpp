@@ -127,8 +127,11 @@ bool ReturnInSelf(uintptr_t rsp) {
 // First-chance: the game might handle some exceptions itself, so log (a few) and continue the search. The game
 // replaces or bypasses our unhandled filter (the real crashes only ever reached this handler), so also dump on
 // the first fatal exception inside the exe; those don't happen in normal play.
+thread_local int t_expected = 0;
 LONG CALLBACK Vectored(EXCEPTION_POINTERS* ep) {
     if (!IsFatalCode(ep->ExceptionRecord->ExceptionCode)) return EXCEPTION_CONTINUE_SEARCH;
+    // Inside a DS2Fix call guarded by its own handler (crashlog::ExpectedFault): that handler takes it.
+    if (crashlog::InExpectedFault()) return EXCEPTION_CONTINUE_SEARCH;
     fixes::renderer::NoteCrash();  // the game may have replaced Unhandled; one that is survived is cleared later
     if (g_firstChanceLogged.fetch_add(1) < 5) LogException("Exception (first chance)", ep);
     auto* er = ep->ExceptionRecord;
@@ -154,4 +157,10 @@ void Install(const std::wstring&) {
     g_prevFilter = SetUnhandledExceptionFilter(Unhandled);
     logger::Info("Crash logger installed");
 }
+}  // namespace crashlog
+
+namespace crashlog {
+ExpectedFault::ExpectedFault() { ++t_expected; }
+ExpectedFault::~ExpectedFault() { --t_expected; }
+bool InExpectedFault() { return t_expected > 0; }
 }  // namespace crashlog

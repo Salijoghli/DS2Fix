@@ -2,6 +2,8 @@
 
 #include "diag/stall.h"
 
+#include "crashlog.h"
+
 #include <windows.h>
 #include <psapi.h>
 
@@ -148,7 +150,7 @@ const char* StubAt(uintptr_t rip) {
 
 // The function holding `a` (its .pdata entry): its start RVA and image base, false without one. Guarded: a module can
 // unload between the module list and the lookup (the game closing), and its unwind data with it.
-bool LookupFunction(uintptr_t a, uint32_t& begin, uintptr_t& base) {
+bool LookupGuarded(uintptr_t a, uint32_t& begin, uintptr_t& base) {
     __try {
         DWORD64 b = 0;
         auto* rf = RtlLookupFunctionEntry(a, &b, nullptr);
@@ -159,6 +161,10 @@ bool LookupFunction(uintptr_t a, uint32_t& begin, uintptr_t& base) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+bool LookupFunction(uintptr_t a, uint32_t& begin, uintptr_t& base) {
+    crashlog::ExpectedFault expected;  // a module unloading as the game closes: the guard handles it
+    return LookupGuarded(a, begin, base);
 }
 
 // The start of the function holding `a`, as an RVA of `m`; the address's own RVA without one.

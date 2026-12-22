@@ -55,6 +55,7 @@
 
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
+#include "crashlog.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
@@ -159,7 +160,7 @@ int ReadList(void* obj, int off, void** out, int cap) {
     }
 }
 
-bool Pos(void* obj, Vec3* out) {
+bool PosGuarded(void* obj, Vec3* out) {
     if (!obj) return false;
     alignas(16) float p[4] = {};
     __try {
@@ -182,7 +183,7 @@ float Health(void* monster) {  // -1 = unreadable
     }
 }
 
-int Reachable(void* monster) {  // 1 / 0 = the game's answer, -1 = no nav agent / unreadable
+int ReachableGuarded(void* monster) {  // 1 / 0 = the game's answer, -1 = no nav agent / unreadable
     __try {
         void* agent = *reinterpret_cast<void**>(static_cast<char*>(monster) + kNavAgent);
         if (!agent) return -1;
@@ -204,7 +205,7 @@ bool IsMonster(void* obj) {
     }
 }
 
-bool Warp(void* monster, const Vec3& to) {
+bool WarpGuarded(void* monster, const Vec3& to) {
     alignas(16) float p[4] = {to.x, to.y, to.z, 0.f};
     __try {
         g_warp(monster, p);
@@ -212,6 +213,22 @@ bool Warp(void* monster, const Vec3& to) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// The game calls above with the crash logger told that a fault inside them is expected (their guard takes it): the
+// arena path query faulted inside the game for one enemy in a player's log (2026-12-17, exe+0x57FE80) and the dump
+// that followed cost 219 ms.
+int Reachable(void* monster) {
+    crashlog::ExpectedFault expected;
+    return ReachableGuarded(monster);
+}
+bool Pos(void* obj, Vec3* out) {
+    crashlog::ExpectedFault expected;
+    return PosGuarded(obj, out);
+}
+bool Warp(void* monster, const Vec3& to) {
+    crashlog::ExpectedFault expected;
+    return WarpGuarded(monster, to);
 }
 
 void SpawnPointName(void* monster, char* out, size_t cap) {
