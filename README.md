@@ -106,16 +106,43 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - New Game Plus again after finishing a New Game Plus run
 - Cheats (off by default)
 
-## Frame rate and loading times
+## Performance
 
-| Where | Frame rate |
-|---|---|
-| Gameplay | no limit, or your own **FPS cap** |
-| Loading screens and menus | 60 FPS (the game can freeze there when it runs faster) |
-| Pause menu | 30 FPS behind a still picture (less heat) |
+### Higher, steadier frame rate
 
-DS2Fix also speeds up the loading itself: at 60 FPS the same fast travel went from 5.3 to 2.3 seconds with its loading
-speed-ups (measured on one PC; your times will differ).
+By default DS2Fix runs the game on **Vulkan** (through DXVK) instead of its own DirectX 9. In my tests that was 6 to
+20 % faster on average, and the slowest moments (1 % lows) ran at about twice the frame rate or more, which is what you
+feel as less stutter:
+
+| Place | DirectX 9: average / 1 % low | Vulkan: average / 1 % low |
+|---|---|---|
+| Cave, Kingdom of the Dead | 167 / 58 FPS | **191 / 122 FPS** |
+| Lava cave, Forge Lands | 115 / 39 FPS | **138 / 93 FPS** |
+| Tri-Stone | 84 / 30 FPS | **93 / 65 FPS** |
+| Forest, Forge Lands | 81 / 33 FPS | **89 / 61 FPS** |
+| Crag, Forge Lands | 106 / 38 FPS | **113 / 78 FPS** |
+| Tree of Death | 89 / 25 FPS | **99 / 73 FPS** |
+
+*DS2Fix running in both, no frame cap, 2560x1440, GeForce RTX 4050 Laptop. Other PCs will differ.*
+
+What else helps:
+- **High-refresh monitors:** above about 100 FPS the game lets background loading stretch a frame to 20 ms. DS2Fix keeps
+  that work within a normal frame.
+- **CPUs with 16 or more threads:** the game's worker threads fight over one queue. DS2Fix limits them to 8 processors.
+- **Weaker graphics cards:** **Render scale** (off by default) draws the 3D picture smaller and scales it up with AMD FSR 1;
+  the HUD and text stay sharp.
+
+Gameplay has no frame limit unless you set an **FPS cap**. Loading screens and menus run at 60 FPS, because the game can
+freeze there when it runs faster, and the pause menu at 30 to save heat.
+
+### Faster loading
+
+The same fast travel went from 5.3 to 2.3 seconds (loading screens at 60 FPS in both). Three changes do that:
+- **Faster unpacking:** the game's old zlib is replaced by zlib-ng, which unpacks its files about 1.5 times as fast.
+- **No idle start:** after a travel the game waits about 110 frames before it starts loading, almost 2 seconds at 60 FPS.
+  DS2Fix runs through those frames in about half a second or less.
+- **No waiting between steps:** the loader hands work to the game once per frame and then waits. DS2Fix takes that work
+  every 0.25 ms instead.
 
 ## Settings
 
