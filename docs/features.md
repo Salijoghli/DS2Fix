@@ -306,7 +306,8 @@ DS2Fix (yet), but a way around them:
 | Problem | Way around it |
 |---|---|
 | Crashes or freezes at very high frame rates (physics, puzzles, a statue stopping at the Ivory Citadel grate) | Cap the frame rate: **FPS cap** 120 (or 60) under Graphics > Display. Loading screens and menus are always held at 60 by DS2Fix. |
-| Frostwyrm (Argul's Tomb) crash | Don't hit it while it is in its slow-motion stagger; wait until its health bar is back. |
+| Frostwyrm (Argul's Tomb) crash | Should be covered by the damage number fix: the whole fight ran without a crash with DS2Fix, also while hitting it in its slow-motion stagger. If it still crashes for you, please send a problem report. |
+| Lantern won't go on the statue (Judicator's Tomb) | The prompt only comes in front of the statue. If you turned it first, walk round to the side it faces now. |
 | Absalom or the final boss: the picture freezes, the sound goes on | Turn damage numbers off (Options > Game), unequip Redemption for the fight, or cap the frame rate. |
 | Crash after changing the shadow option | Delete `options.dopt` in both save folders (see [Restoring a save backup](#restoring-a-save-backup)); DS2Fix's **Shadow resolution** sets the shadow size without that option. |
 | "Could not initialize the graphics subsystem" at start (often after the DirectX 12 beta) | Delete `Darksiders2.cfg` and `Darksiders2_defaults.cfg`. |
