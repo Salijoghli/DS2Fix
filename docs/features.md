@@ -88,7 +88,7 @@ These are always on and have no settings.
 | Scenes that never end | A scene that is over but still running after 5 seconds, such as the Guardian scene after the Heart of the Mountain boss, now ends properly and the game goes on. |
 | Uriel's barriers on Earth | A barrier that is still up 10 seconds after her scene is taken down while Death is in the room. |
 | GnoMAD | If all four gnome statues were found but the Serpent Tome letter came empty, you get the Gnomad scythe and the quest is completed. This also works on saves where it already happened. |
-| Phasewalker after Lilith | The Phasewalker works at the next portal at once. Before, you had to quit and continue. |
+| Phasewalker after Lilith | Players of the original game reported that it did not work at the first portal until they reloaded. DS2Fix equips it again after her scene, as a reload does. |
 | Possessed weapon levels | Dropping a fully levelled possessed weapon and picking it up again no longer gives it 5 more levels. Weapons levelled this way before keep their stats. |
 | Chests from level 21 on | From level 21 the game's chests rolled early-game rarities again: a medium chest gave mostly Common gear. They now keep the odds of levels 17 to 20. Item level, stats, gilt and enemy drops stay as they are. |
 | BFA achievement | It unlocks once every other achievement is unlocked on Steam. The game's own count could stay one short. |
