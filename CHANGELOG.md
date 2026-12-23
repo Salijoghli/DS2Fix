@@ -27,6 +27,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   intro ones under **General**, **Try Vulkan again** is by the renderer. `DS2Fix.ini` stays as it was.
 
 ### Fixes
+- **Skeleton bones no longer stop Death**: a killed skeleton's bones lie around for a few seconds, and a few of them together
+  could hold him like a wall. He walks through them now; they look as before.
 - **Mod Settings**: clicking the lowest row of a page that scrolls changes it, instead of only moving the page. The strip with
   the tab icons no longer has an empty end when you play with the keyboard.
 - **Controller remapping**: the prompts in the game (the button over Talk, "Switch Forms" and the others) show the button you

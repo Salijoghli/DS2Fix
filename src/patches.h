@@ -961,6 +961,18 @@ inline constexpr PatchSpec kSkinLodDistance{
 inline constexpr PatchSpec kSkinNearFade{
     "drawdistance.skinNearFade",
     "F3 41 0F 10 46 20 48 8B 05 ?? ?? ?? ?? 41 0F 2F C3 0F 86 ?? ?? ?? ?? F3 0F 10 30 44 0F 28 CE", 13, 0x905192, 0};
+// Character physics contacts (src/fixes/remains.cpp): the per-contact filter (component, collidable) and handler
+// (component, hkpRootCdPoint*, ...); false = the contact is dropped. Inline hooks.
+inline constexpr PatchSpec kCharContactFilter{
+    "remains.contactFilter",
+    "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 20 4C 89 40 18 57 41 54 41 55 41 56 41 57 48 83 EC 20 48 0F BE 42 20 "
+    "48 8B F9 48 03 C2",
+    0, 0x73559C, 0};
+inline constexpr PatchSpec kCharContactHandler{
+    "remains.contactHandler",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A8 48 81 EC 20 01 00 00 48 C7 44 24 70 FE FF FF FF 48 89 58 "
+    "18 0F 29 70 B8 0F 29 78 A8 44 0F 29 40 98",
+    0, 0x735A9C, 0};
 // Cheats (src/fixes/cheats.cpp). Damage events: float damage at +0x28, attacker at +0x160 / +0x168. Characters keep
 // their stats at [this+0x3D0] (+0 health, +4 wrath, floats).
 // Player::applyDamage(this, DamageEvent*), vtable slot 0x2D8 of most player classes. Death's own class (vtable
@@ -2417,7 +2429,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
-                                 kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kLeaderboardExitWait, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
+                                 kCharContactFilter, kCharContactHandler, kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kLeaderboardExitWait, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,

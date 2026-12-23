@@ -53,6 +53,7 @@
 #include "fixes/introvideos.h"
 #include "fixes/keybinds.h"
 #include "fixes/padbinds.h"
+#include "fixes/remains.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/accessinput.h"
 #include "fixes/levelscaling.h"
@@ -179,6 +180,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::randomizer::Install(g_dir);  // after arena: shares its encounter spawn step hook
     fixes::enemyinfo::Install();  // after hud (update listener)
     fixes::accessinput::Install();  // after gamestate, gearscroll, keymove and enemyinfo
+    fixes::remains::Install();
     fixes::padbinds::Install();     // after keybinds, gearscroll and accessinput
     diag::traversal::Install();     // traversal log: after framelimiter, gearscroll, keybinds, padbinds, cutsceneskip
     diag::recent::Install();        // the report's last 30 s (after the traversal log, which hands it the move state)

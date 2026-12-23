@@ -4856,6 +4856,23 @@ as they are.
 Not randomized: enemies placed as objects of their own (above) and the horde spawners' enemies (`0x140740838` creates
 them directly, not through `AISpawnPoint::spawn`).
 
+### How the skeleton bones fix works
+
+A killed skeleton falls apart into loose ragdoll bones. Until the game removes the dead skeleton some seconds later, each
+bone is still a physics body of type 2 (character) that belongs to it, and Death's character physics treats it as an
+obstacle. A single bone only slows him for a moment; several together (a kill beside a wall, more than one skeleton) hold
+him in place while he runs.
+
+The character physics runs the contacts of each step through a filter (`0x14073559C`) and a handler (`0x140735A9C`);
+a contact either of them refuses leaves the list and neither stops nor carries the character. DS2Fix hooks both
+(`src/fixes/remains.cpp`) and refuses, for Death only, contacts with a body of type 2 whose object has "skeleton" in its
+class name and `HitPoints` at 0 or below (`src/remainslogic.h`). Living skeletons, other enemies, the level and the
+bones' own physics are left alone.
+
+Measured in Z2_MD3_Rm09 with four skeletons killed at the wall: speed 0 for over a second with the stick held forward,
+every character contact a dead `skeleton/skeleton`; with the contacts refused, 240 units per second (his normal speed)
+from the next moment on, through the same bones. The bone pile class `skeleton_common_gibpile` never appeared.
+
 ### How the Dust fix works (frozen in the air)
 
 Dust is the script class dust/dust (Crow < Monster < NPC < Character). His Behavior member holds his behavior object:
