@@ -15,7 +15,7 @@ tag their facts: **[C]** confirmed from code or data, **[L]** likely, **[U]** un
 | [Start, loading and performance](#start-loading-and-performance) | [How the title into the game works (timing, Start in your last save)](#how-the-title-into-the-game-works-timing-start-in-your-last-save), [How the faster loads work (unpacking, fast start)](#how-the-faster-loads-work-unpacking-fast-start), [The first frame after a loading screen](#research-the-first-frame-after-a-loading-screen), [The high-FPS menu / loading freeze (#17, #33)](#research-the-high-fps-menu--loading-freeze-17-33), [FPS drop at the Lord of Bones throne climb](#research-fps-drop-at-the-lord-of-bones-throne-climb), [Performance](#performance) |
 | [Rendering and picture options](#rendering-and-picture-options) | [Renderers: the game's, DXVK, Direct3D 11, RTX Remix](#renderers-the-games-dxvk-direct3d-11-rtx-remix), [Anisotropic filtering, SMAA and picture adjust](#anisotropic-filtering-smaa-and-picture-adjust), [Render scale with FSR 1](#render-scale-with-fsr-1), [FSR 2 research](#fsr-2-research), [How the bloom soft limit works](#how-the-bloom-soft-limit-works), [How the accessibility picture options work](#how-the-accessibility-picture-options-work), [How the actor light fix works](#how-the-actor-light-fix-works), [Still lights after a device reset](#still-lights-after-a-device-reset), [Pictures sized once at the start](#pictures-sized-once-at-the-start), [Live resolution changes in a borderless window](#live-resolution-changes-in-a-borderless-window) |
 | [Shadows and ambient light](#shadows-and-ambient-light) | [Shadows vanishing at some view angles, Weeping Crag](#research-shadows-vanishing-at-some-view-angles-weeping-crag), [Ambient light volumes: the darkening around the camera](#ambient-light-volumes-the-darkening-around-the-camera), [Darkening detector](#darkening-detector) |
-| [Camera](#camera) | [How the camera editor works](#how-the-camera-editor-works), [How aim higher works](#how-aim-higher-works), [How the lift, horse aim and arena fixes work](#how-the-lift-horse-aim-and-arena-fixes-work), [Jump camera hold and Teleport Slash](#jump-camera-hold-and-teleport-slash), [How the black bars work](#how-the-black-bars-work), [How photo mode hides Death](#how-photo-mode-hides-death) |
+| [Camera](#camera) | [How the camera editor works](#how-the-camera-editor-works), [How aim higher works](#how-aim-higher-works), [How the lift, horse aim and arena fixes work](#how-the-lift-horse-aim-and-arena-fixes-work), [How the black bars work](#how-the-black-bars-work), [How photo mode hides Death](#how-photo-mode-hides-death) |
 | [Movement and combat](#movement-and-combat) | [How smooth keyboard movement works](#how-smooth-keyboard-movement-works), [Deathgrip swing points at low frame rates](#deathgrip-swing-points-at-low-frame-rates), [How the pole jump help works](#how-the-pole-jump-help-works), [Deathgrip on creatures](#deathgrip-on-creatures), [How Teleport Slash picks its target](#how-teleport-slash-picks-its-target-srcfixestpslashcpp) |
 | [Soul Splitter](#soul-splitter) | [Soul Splitter on the controller](#soul-splitter-on-the-controller), [Soul Splitter and the wheel follow Key Bindings](#soul-splitter-and-the-wheel-follow-key-bindings), [Soul Splitter split and the camera distance](#soul-splitter-split-and-the-camera-distance), [How a Soul Splitter split works and what it costs](#how-a-soul-splitter-split-works-and-what-it-costs) |
 | [Scenes and conversations](#scenes-and-conversations) | [How the in-game scene skip works](#how-the-in-game-scene-skip-works), [Dialogue line skip with Space](#dialogue-line-skip-with-space), [Leaving a conversation while the NPC still speaks](#leaving-a-conversation-while-the-npc-still-speaks) |
@@ -1435,13 +1435,10 @@ How the type-2 zone joins: the zone update 0x1409BB778 marks the zones containin
 neighbour zone and combines it too (call at 0x1409BC0ED). The camera's turn brings the Tree's doorway in and out of
 view.
 
-Fix (src/fixes/envvolume.cpp `OnDoorway`, rule envvolumelogic.h `SkipDoorwayZone`, hook `envvolume.zoneDoorway` at
-0x1409BC0CF, `test r8, r8; je` before that call): a zone behind a doorway whose type is outdoors (1) while the view so
-far is an interior (2), or the reverse, gets r8 = 0, the game's own "no zone behind it" branch. Types 0 (no sun:
-dungeon rooms behind doorways) are combined as before.
-**Off by default** (F2 Testing "Shadows: zones seen through a doorway", dev `sw=doorway=0|1`): on, the Tree keeps the
-outdoor look (sun shadows, darker) at every angle; off, the game switches to the brighter look without the sun's shadow
-at two yaws.
+Not fixed. A first try skipped a zone behind a doorway when one side was outdoors and the other an interior (r8 = 0 at 0x1409BC0CF, the
+game's own "no zone behind it" branch). That kept the Tree's outdoor look at every angle, but it also skips the zone's objects: in the
+Cauldron (Z0_CF_Rm04, Rm05, Rm06) whole rooms, floors, rocks and an enemy behind the doorway were gone and the sky showed. Removed. A fix
+would have to keep the zone and leave out only its light environment.
 
 #### Whole sun shadow on / off: the camera's zone type
 
@@ -1492,18 +1489,9 @@ States: base (doorway off, envvolume on, cubeless on: the defaults), door1 (door
 | vulgrim, vulgrim_report, weepingcrag, courtyard, lava_cave, dungeon (Z1_LD_Rm02) | clean | clean | clean | clean | clean (outdoor ones) |
 | runedoor | x0.87 in every state: the camera passes through a wall (content) | | | | |
 
-Results: every fix removes the switch it was made for and none adds a step at another spot. The doorway switch is the
-only one off by default: on, the Tree keeps the outdoor look (sun shadows, darker: tree mean luma 56.6 vs 61.1, tree2
-77.9 vs 82.3) at every angle; off, the game switches to the brighter look without the sun's shadow at two yaws. At full
-size (tree2 yaw 0) no shadow artifact (striping, jagged or misplaced shadows) with it on. **The doorway switch removes
-what is behind the doorway, it must not ship.** Skipping the zone skips its objects too, not only its lighting. Shown in
-the Cauldron (Z0_CF_Rm04, Rm05, Rm06) with the game paused and only the switch changed: whole rooms, floors, rocks and
-an enemy are gone and the sky shows, up to 52 % of the picture; switched back, the picture is as before. That is the
-"broken shadows" report. 71 places checked with a full turn each: the switch steps in at 14, changes nothing visible at
-5 of them (dungeon room, Tri-Stone and two of its rooms, the rune door room), removes the light switch at the 5 Tree
-places, breaks the 3 Cauldron rooms. (Ruined Earth Z3_Earth_03: stepped in 31 times during a battle, never in 24 paused
-views.) A fix for the Tree would have to keep the zone and leave only its environment out. Tools:
-`tools/session/doorsweep.py`, `doordiff.py`, `doorfrozen.py`.
+Results: every fix removes the switch it was made for and none adds a step at another spot. With the doorway fix the
+Tree kept the outdoor look (tree mean luma 56.6 vs 61.1, tree2 77.9 vs 82.3).
+(`door1` was the removed doorway fix, see "Zones seen through a doorway".)
 
 ### Darkening detector
 
@@ -1620,18 +1608,15 @@ true. The game computes its aim ray (0x1401C5284: the reticle through this matri
 ### How the lift, horse aim and arena fixes work
 
 - **Lifts** (`src/fixes/camera.cpp` "Moving platforms", decision in `src/liftlogic.h`, unit tested): the on-foot camera
-  is carried with Death's moving ground object (the character physics' contact under his feet); a jump that takes off
-  during a ride or within 0.5 s of one gets no jump camera hold (the hold is an F2 Dev > Testing switch, off by default:
-  jumps use the game's camera), because the hold keeps the camera at its take-off height in the world while the lift
-  goes on moving Death. Rail cameras (`TrackCameraState`, elevator rides) get no height / side offset. Ride and lift
-  jump are always on (dev `sw=liftride=0` / `sw=liftjump=0` for comparisons). Ground detection: the game's own ground
-  record (physics component +0xA0, set in the contact handler 0x140735A9C) only takes actors of type vtbl[0x258] == 0x40
-  whose normal points against the caller's cast direction; on the Z2_MD3 room 10 lift it never fired. The hook
-  (`camera.groundContact`) takes any actor contact with a nearly vertical normal (|z| >= 0.75; the log line `Camera:
-  Death stands on <class> (body kind, normal z ...)` shows it, once per object). Adding the platform's step to the
-  camera overshoots, as the game's follow and clamp move the camera too, so `liftlogic::Hold` sets the camera and
-  look-at back to Death's height plus their offsets from before the lift moved (history ring, rate limited) before the
-  game's step.
+  is carried with Death's moving ground object (the character physics' contact under his feet). Rail cameras
+  (`TrackCameraState`, elevator rides) get no height / side offset. Always on (dev `sw=liftride=0` for comparisons).
+  Ground detection: the game's own ground record (physics component +0xA0, set in the contact handler 0x140735A9C) only
+  takes actors of type vtbl[0x258] == 0x40 whose normal points against the caller's cast direction; on the Z2_MD3 room
+  10 lift it never fired. The hook (`camera.groundContact`) takes any actor contact with a nearly vertical normal (|z|
+  >= 0.75; the log line `Camera: Death stands on <class> (body kind, normal z ...)` shows it, once per object). Adding
+  the platform's step to the camera overshoots, as the game's follow and clamp move the camera too, so `liftlogic::Hold`
+  sets the camera and look-at back to Death's height plus their offsets from before the lift moved (history ring, rate
+  limited) before the game's step.
 - **Aiming on Despair** (`camera.cpp` "Aim on the horse", `src/horseaimlogic.h`, unit tested): the horse aims with the
   same `TargetCameraState` as on foot. Centred behind Death (the on-foot aim view: no side offset) the reticle's aim ray
   ran through Death into the horse, so while the gear owner's mounted flag is set (`gearscroll::Riding()`) the game's
@@ -1648,21 +1633,6 @@ true. The game computes its aim ray (0x1401C5284: the reticle through this matri
   `SpawnMonsterEventModule`'s spawn point list right after its last spawn (0x1406B47D1, after output 2 "Done Spawning"),
   and the fight's area came from that list, so a stuck last enemy was never brought back. The spawn-step hook now reads
   the list before every step and the fight keeps every point it saw.
-
-### Jump camera hold and Teleport Slash
-
-- Teleport Slash's dash ("Wrath - Teleport Slash - Dash Strike1/2/3", flags 0x3846: AirAttack, grounded flag set)
-  puts Death at the target in one camera update. The hold took it as an air attack take-off and kept the pre-dash
-  height: at a target 69 units higher (Z1_OS_RN01A 21318,156,13108) the held camera sat 53 below the game's for
-  0.25 s, then the lift rule (ground touched above the take-off height) stepped it up 55 units in one frame.
-  `jumpcam::IsTeleportName` ("teleport" in the move state name) now never starts a hold (like a roll). The skill only
-  fires on the ground (12 casts with Death
-  put 55-90 units up never fired), so a teleport inside a running hold isn't handled.
-- The hold off and on, same jumps with the virtual pad (`tools/session/jumpsweep.py`; meadow Z1_OS_03, stairs
-  Z1_OS_RN01A): standing, running, turning and stairs up: no difference, the game's camera keeps its height by itself.
-  Air combo and heavy air attack: the biggest one-frame move drops from 2.5-4.5 to 0.4-1.0 units, but Death lands at
-  39-41 degrees below the middle of the picture instead of 21-25, half cut off at the bottom edge (the height is held
-  while the view still tilts up with the game's). Jump down stairs: 7.0 instead of 2.8 units in one frame.
 
 ### How the black bars work
 

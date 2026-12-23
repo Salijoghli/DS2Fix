@@ -65,14 +65,12 @@
 //   possct=<rm>,<gm>,<bm>[,<ro>,<go>,<bo>]  the possessed tile frame's colour transform, live (empty: built-in; menus too)
 //   transfix=<0|1>               test only: the hold of the menu transition call (#17) and its counts
 //   climbsim=<fps>               test only: the climb / move stuck checks as they weigh at that frame rate (0 = off)
-//   sw=<name>=<0|1>              test only: the middle-click split's stop first (splitstill, on by default), the F2 Testing switch
-//                                "Captions: log sound event names" (captionlog); and always-on fixes off for comparisons:
+//   sw=<name>=<0|1>              test only: the middle-click split's stop first (splitstill, on by default), "Captions: log sound event
+//                                names" (captionlog); and always-on fixes off for comparisons:
 //                                climbfix, movefix, railoffset, splitcam, constructaim, tpslash (lock-on target first),
-//                                shortpresses (short-press latch), dust, liftride, liftjump (lift camera ride / lift
-//                                jump without the jump hold), enemywins (Deathgrip enemy targets win over Soul
+//                                shortpresses (short-press latch), dust, liftride (lift camera ride), enemywins (Deathgrip enemy targets win over Soul
 //                                Splitter), splitgrip ("Split: Deathgrip target wins"), aimscale (aim target name at lock-on size), sacwarn (question before a
-//                                legendary is sacrificed), jumphold ("Jump camera: hold through jumps"), doorway ("Shadows:
-//                                zones seen through a doorway"), cubeless ("Shadows: ambient volumes without cube
+//                                legendary is sacrificed), cubeless ("Shadows: ambient volumes without cube
 //                                maps"), volbox (the volume round the camera as its box, on by default), portalclip (0: the
 //                                zone behind a doorway in view is
 //                                combined with the whole frustum, not the one narrowed to the doorway; diagnosis only)

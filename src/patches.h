@@ -363,7 +363,7 @@ inline constexpr PatchSpec kCamAutoCenterWallClimb{
 //    Slam - Start") only shorten LookatHeightAdjustSmoothTime (0.3) and keep the spring.
 // After the height step, 0x14017B478 and the distance clamp 0x14017B880 (around the look-at +0x150, also reading the
 // focus actor's raw position, 0x14014D670) place and turn the camera, so holding the look-at alone doesn't keep the
-// view still: the jump camera hold (fixes/camera.cpp) works on the rendered matrix instead and only reads state here.
+// view still. Hooked for the Soul Splitter camera and the lift ride (fixes/camera.cpp).
 // The grounded flag +0x1D4 is set by the update right before this point (0x14017A456..0x14017A4B5: the character's
 // movement component +0x3A8 on ground, kept through a "walk" move state type 1, cleared by type 7).
 // kCamAerialUpdate: in PlatformCameraState::Update (0x140179EB8; rcx state, rdx focus character, r8 out matrix,
@@ -749,9 +749,6 @@ inline constexpr PatchSpec kZoneCombine{
 // The combined type given to the view: `mov [r14+0x14], eax` (r14 = view).
 inline constexpr PatchSpec kZoneToView{
     "shadows.zoneToView", "8B 47 18 48 8D 55 D0 4D 8B CE 41 89 46 14 4C 8B 47 28", 10, 0x9BBE25, 0};
-// The zone combine following a doorway in view into the zone behind it (fixes/envvolume.cpp): rbx = zone manager
-// ([rbx+0x18] = the zone type combined so far), r8 = the zone behind the doorway, skipped when 0: `test r8, r8; je`
-// right before the combine is called for it (0x1409BC0ED).
 // Test only (diagnosis of things vanishing as the camera turns): in the combine, an object of the zone that passed the
 // frustum test is added to the view: `call [rax+0x20]` (rdi = object, [rsp+0x30] = its box when tested).
 inline constexpr PatchSpec kZoneObjectAdd{
@@ -792,8 +789,6 @@ inline constexpr PatchSpec kZoneObjectFrustumTest{
 inline constexpr PatchSpec kFrameListItem{
     "shadows.frameListItem", "48 8B 3B 48 83 C3 08 F6 47 70 01 74 0C 48 8B 07 48 8B D6 48 8B CF FF 50 48 8B 4F 70 8B C1", 0x19,
     0x9BD96B, 0};
-inline constexpr PatchSpec kZoneDoorway{
-    "envvolume.zoneDoorway", "41 80 78 6C 00 75 2A 4D 85 C0 74 25 8B 43 10 4C 8B 8C 24 98 00 00 00", 7, 0x9BC0CF, 0};
 // Ambient volume draw loop (0x140766CE8, light type 13): `test eax, eax; je` after the near-plane test of the volume's
 // box (eax != 0: the box reaches the camera's near plane). Taken with the camera inside the box bounds, the volume is
 // drawn as a screen quad (identity transform, [renderer+0x10] vtable +0x270) instead of its box; that path leaves
@@ -2449,7 +2444,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxMovieDtor, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup, kSetSkillHotkey, kGetSkillByHotkey,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kZoneDoorway, kVolumeQuad, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kVolumeQuad, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,

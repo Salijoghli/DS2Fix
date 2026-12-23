@@ -91,19 +91,14 @@ struct EditorProbe {
 void SetProbe(bool on);  // on: clears the probe and starts filling it
 EditorProbe Probe();
 
-// Jump camera hold (see camera.cpp): off by default until it is finished; F2 Dev > Testing switch and the jump camera
-// probe (not saved). Any thread.
-bool JumpHoldEnabled();
 // Horse probe only: riding Despair the aim camera is the game's own (no DS2Fix distance / side / height / aim higher).
 bool HorseGameAimOn();
 void SetHorseGameAim(bool on);
-// The on-foot camera rides along with a moving lift and a jump on a moving lift gets no jump camera hold (always on;
-// the dev toolkit's sw=liftride / sw=liftjump turn them off for comparisons). F2 Dev > Testing switch (session only,
+// The on-foot camera rides along with a moving lift (always on;
+// the dev toolkit's sw=liftride turns it off for comparisons). F2 Dev > Testing switch (session only,
 // on by default): rail cameras (elevator rides) get no height / side offset. Any thread.
 bool LiftRide();
 void SetLiftRide(bool on);
-bool LiftJumpGame();
-void SetLiftJumpGame(bool on);
 bool RailNoOffset();
 void SetRailNoOffset(bool on);
 // Test only (dev sw=splitcam), always on: a split /
@@ -117,43 +112,11 @@ void SetConstructGameAim(bool on);
 // Test only (dev toolkit camoff): the height / side offset applied to the view now, and whether the active camera state
 // is a rail camera (TrackCameraState). Read from another thread: a snapshot, good enough for a log line.
 void TestOffsetNow(float& height, float& side, bool& rail);
-void SetJumpHold(bool on);
-// Test only (jumpcamtest): called for every gameplay platform camera matrix (render thread) with the game's matrix
-// and the one after the jump hold (before the height / side offset), whether the hold acts and whether the landing
-// release is running. nullptr = off.
-using TraceFn = void (*)(const float* game, const float* held, bool holding, bool releasing);
-void SetTrace(TraceFn fn);
-
-// Jump camera check only. Heights in game units, pitch in degrees (above the horizon).
+// Test only: the move states of the camera's focus character (Death).
 struct AerialStats {
-    unsigned frames = 0;        // platform camera updates seen (game thread)
-    unsigned attackFrames = 0;  // ... with the focus character in an AirAttack move state
-    unsigned slamFrames = 0;    // ... in a slam move state (jumpcamlogic.h IsSlamName)
-    unsigned holdFrames = 0;    // ... with the hold deciding "held"
-    unsigned holds = 0;         // holds started while recording (a hold running at the start counts as one)
-    unsigned holdsBase = 0;     // the decision's hold count before recording started
-    bool holding = false;       // the hold decides "held" right now
-    float focus0 = 0, focusMax = 0, focusEnd = 0;  // focus height (Death + focus height offset): first, max, last
-    float holdFocus0 = 0, holdFocusMax = 0;        // focus height at the first hold's take-off, and its max while held
-    // Rendered gameplay matrices while the camera was held (not during the release ease), relative to the held values
-    // (the camera when the hold started): the game's own camera, and what rendering got. Max absolute change.
-    unsigned heldMatrices = 0;
-    unsigned framedMatrices = 0;  // ... of them turned toward Death to keep him in the picture (KeepInFrame)
-    float maxFrameTurn = 0;       // the largest such turn (degrees)
-    float gameDz = 0, gameDpitch = 0;  // the game's camera (what the hold undoes)
-    float outDz = 0, outDpitch = 0;    // the rendered camera (should stay ~0)
-    float outDxy = 0;                  // the rendered camera's horizontal move (it should follow Death)
-    // The last rendered gameplay matrix: correction still applied (0 once the release ease is over).
-    float endDz = 0, endDpitch = 0;
-    bool easing = false;               // the release (catch-up / ease) is running
-    // The 0.5 s after a held landing: max change of the rendered camera against the last held one (the catch-up), and
-    // of the game's own camera against its own at landing; the 1.5 s after it: the largest one-frame change of the
-    // rendered camera (the catch-up must not step).
-    unsigned landings = 0;
-    float landDz = 0, landDpitch = 0, landGameDz = 0, landGameDpitch = 0;
-    float landStepDz = 0, landStepDpitch = 0;
-    // The focus character's move states seen while recording, in order of first appearance (a move state desc is
-    // one entry; its name: the desc's Name fields the game can turn into text, with offsets, else its class name).
+    unsigned frames = 0;  // platform camera updates seen (game thread)
+    // In order of first appearance (a move state desc is one entry; its name: the desc's Name fields the game can turn
+    // into text, with offsets, else its class name).
     struct Move {
         uintptr_t desc = 0;
         uint16_t flags = 0;    // CharMoveStateDesc flags (0x1 InAir, 0x800 AirAttack); 0 if not a CharacterMoveState

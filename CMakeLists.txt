@@ -340,7 +340,6 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_renderer.cpp
         tests/test_scriptfixes.cpp
         tests/test_leveldefer.cpp
-        tests/test_jumpcam.cpp
         tests/test_campause.cpp
         tests/test_menuclose.cpp
         tests/test_pauserows.cpp

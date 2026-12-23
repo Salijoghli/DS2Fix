@@ -207,14 +207,6 @@ private:
 // (2026-12-12), so both signs count: a ride still needs sustained one-way motion of the same object (Ride).
 inline bool GroundNormal(const float normal[3]) { return std::fabs(normal[2]) >= 0.75f; }
 
-// A jump that starts while (or right after) the camera rode a moving lift is left to the game's camera: the jump hold
-// keeps the camera at its take-off height in the world, but the lift keeps carrying Death up or down under it, so a
-// held camera would drift away from him by the lift's travel (seen as the camera going up on a lift going down).
-inline constexpr double kLiftJumpWindow = 0.5;  // s after the last ride frame
-
-// The ride may still read as active for a few frames after the take-off (the ground object is kept 3 frames).
-inline bool LiftJump(double takeOffAt, double lastRideAt) { return takeOffAt - lastRideAt <= kLiftJumpWindow; }
-
 // The ground object pointer is live only while contacts keep naming it: kept up to kFreshFrames frames after the last
 // contact. An older one may be freed (a player report, 2026-12-13: ground objects gone after a fall; calling their
 // vtable faulted), so nothing of it is read then, not even its class name.

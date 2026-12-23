@@ -22,13 +22,8 @@ unsigned CubelessSkipped();  // draws left out so far (checks)
 bool BoxEnabled();
 void SetBoxEnabled(bool on);
 unsigned BoxForced();  // volumes sent down the box path so far (checks)
-// The Tree of Death entrance: a zone of another type seen through a doorway (the interior from outside, or the
-// outside from inside) no longer switches the whole view's lighting (ambient, sun shadow) as the camera turns.
 void Install();
-bool DoorEnabled();  // F2 Testing switch until confirmed (off by default; not saved)
-void SetDoorEnabled(bool on);
 unsigned long long LastShader();  // local test tools
-unsigned DoorSkipped();  // zones behind a doorway left out so far (checks)
 // The ambient volumes drawn since the last call with the camera inside (centre, c115), with the fix on or off, and
 // how many of their draws the fix changed. Render thread (the darkening detector, at Present).
 constexpr int kMaxFrameBoxes = 6;
