@@ -72,6 +72,7 @@ FindByName_t g_findItem = nullptr, g_getQuest = nullptr, g_getObjective = nullpt
 InvAdd_t g_invAdd = nullptr;
 
 void* g_lastPlayer = nullptr;
+bool g_testOn = true;  // game thread; dev sw=gnomad
 gnomadlogic::Watch g_watch;
 double g_next = 0;
 int g_giftReadLogs = 0;
@@ -254,7 +255,7 @@ void OnTick() {
         g_lastPlayer = player;
         g_watch = {};
     }
-    if (g_watch.done) return;
+    if (g_watch.done || !g_testOn) return;
     Snapshot s = Read(player);
     if (s.findStatus != 2) return;  // the common case: nothing to read further
     if (s.classes && s.inGifts < 0 && g_giftReadLogs < 3) {
@@ -279,6 +280,7 @@ uintptr_t CallTarget(uintptr_t site) {
 
 Snapshot Probe() { return Ready() ? Read(CallGetPlayer(), true) : Snapshot{}; }
 int Gives() { return g_gives.load(); }
+void SetTestEnabled(bool on) { g_testOn = on; }
 
 void Install() {
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));

@@ -15,5 +15,6 @@ struct Snapshot {
     int gifts = -1;    // gifts in the Serpent Tome
 };
 Snapshot Probe();
-int Gives();  // times the fix gave the scythe this session
+int Gives();
+void SetTestEnabled(bool on);  // dev sw=gnomad: off = a lost reward stays lost (the game's way)  // times the fix gave the scythe this session
 }  // namespace fixes::gnomad

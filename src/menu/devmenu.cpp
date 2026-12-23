@@ -32,7 +32,6 @@
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
 #include "fixes/envvolume.h"
-#include "fixes/remains.h"
 #include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -268,10 +267,6 @@ void Testing() {
     ImGui::SameLine();
     ImGui::TextDisabled("on: an interior seen through its doorway (or the outside from inside) doesn't switch the whole view's "
                         "lighting as the camera turns; off: the game's");
-    bool bones = fixes::remains::Enabled();
-    if (ImGui::Checkbox("Skeleton bones: Death walks through", &bones)) fixes::remains::SetEnabled(bones);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the bones of a killed skeleton don't stop Death; off: as the game");
     bool climbFix = fixes::climb::ClimbFix();
     if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
     ImGui::SameLine();
