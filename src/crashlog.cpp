@@ -47,6 +47,50 @@ bool IsFatalCode(DWORD code) {
     }
 }
 
+// A stack overflow is nearly always a call that ends up in itself: the return addresses that fill the whole stack name
+// it. No big locals and no allocation besides the log lines: hardly any stack is left here.
+void LogRepeatedCalls(uintptr_t rsp, uintptr_t exe) {
+    struct Entry {
+        uintptr_t at;
+        uint32_t n;
+    };
+    static Entry table[4096];
+    static std::atomic<bool> used{false};
+    if (used.exchange(true)) return;
+    HMODULE own = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&LogRepeatedCalls), &own);
+    uintptr_t from[2] = {}, to[2] = {}, mod[2] = {exe, reinterpret_cast<uintptr_t>(own)};
+    for (int m = 0; m < 2; ++m) {
+        if (!mod[m]) continue;
+        auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(mod[m] + reinterpret_cast<IMAGE_DOS_HEADER*>(mod[m])->e_lfanew);
+        from[m] = mod[m] + nt->OptionalHeader.BaseOfCode;
+        to[m] = from[m] + nt->OptionalHeader.SizeOfCode;
+    }
+    const uintptr_t base = reinterpret_cast<uintptr_t>(reinterpret_cast<NT_TIB*>(NtCurrentTeb())->StackBase);
+    if (rsp >= base || base - rsp > 64u << 20) return;
+    for (uintptr_t p = rsp & ~uintptr_t{7}; p + 8 <= base; p += 8) {
+        uintptr_t v = *reinterpret_cast<const uintptr_t*>(p);
+        if (!((v >= from[0] && v < to[0]) || (v >= from[1] && v < to[1]))) continue;
+        size_t i = (v * 0x9E3779B97F4A7C15ull) >> 52;
+        for (int k = 0; k < 16; ++k, i = (i + 1) & 4095)
+            if (!table[i].n || table[i].at == v) {
+                table[i].at = v;
+                ++table[i].n;
+                break;
+            }
+    }
+    logger::Info("  stack overflow: {} KB of stack in use; the calls found most often on it:", (base - rsp) >> 10);
+    for (int line = 0; line < 14; ++line) {
+        Entry* top = nullptr;
+        for (Entry& e : table)
+            if (e.n > 2 && (!top || e.n > top->n)) top = &e;
+        if (!top) break;
+        logger::Info("    {} x{}", Describe(top->at), top->n);
+        top->n = 0;
+    }
+}
+
 void LogException(const char* kind, EXCEPTION_POINTERS* ep) {
     auto* er = ep->ExceptionRecord;
     auto* c = ep->ContextRecord;
@@ -74,6 +118,7 @@ void LogException(const char* kind, EXCEPTION_POINTERS* ep) {
         }
     }
     if (!stack.empty()) logger::Info("  stack (exe offsets):{}", stack);
+    if (er->ExceptionCode == EXCEPTION_STACK_OVERFLOW) LogRepeatedCalls(c->Rsp, base);
 }
 
 void WriteDump(EXCEPTION_POINTERS* ep) {
