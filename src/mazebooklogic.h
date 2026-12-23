@@ -43,6 +43,23 @@ inline std::string ScrollKey(int level, bool secret) {
            ".PickupDetails";
 }
 
+// The scroll itself, as an item. It stays in the inventory (and the save) once picked up.
+inline std::string ScrollItem(int level, bool secret) {
+    const int n = level + 1;
+    return std::string("items/item_arbiter_maze_scroll_level_") + (n < 10 ? "0" : "") + std::to_string(n) + (secret ? "_special" : "");
+}
+
+// The scrolls picked up: [level][0 stairs, 1 secret room]. A way is only shown with its scroll.
+struct Found {
+    bool have[kLevels][2] = {};
+    int Count() const {
+        int n = 0;
+        for (const auto& level : have) n += level[0] + level[1];
+        return n;
+    }
+};
+inline constexpr const char* kUnknown = "?";
+
 // The last `count` words of a scroll's text if each is a single letter ("... Maze: N W"): the directions as the game's
 // language writes them. Empty if the text isn't like that.
 inline std::vector<std::string> ScrollLetters(std::string_view text, size_t count) {

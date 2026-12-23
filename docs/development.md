@@ -3946,7 +3946,9 @@ Secret rooms hold a `chest_normal_loot_large`, on level 5 `legd_pickup_blackdemi
   `if (m_Background != null)`, and the row's sprite has no part of that name, so both words always show. The data is right;
   DS2Fix applies it to the rows at every draw (each change of a row's look puts fresh texts in). The movie marks a level when
   the next one is reached, so the last one never; there the flag `Z2_MD5_Rm11_Enc_Complete` counts.
-- **The list.** A clip `ds2fixMaze` over the two boxes on the right. The way letters come from level 1's two scrolls, so they are
+- **The list.** A clip `ds2fixMaze` over the two boxes on the right. A way is shown if its scroll
+  (`items/item_arbiter_maze_scroll_level_NN[_special]`) is in the inventory, looked up when the book opens: the scrolls have no
+  container, so no menu shows them, but they stay in the inventory and in the save. All 20 are placed in the worlds. The way letters come from level 1's two scrolls, so they are
   the ones of the game's language; the order is always the table's.
 - **The prompt.** The window's script sets only Accept and Back on the bar and its movie ignores CONTEXT2, so all three prompts
   are shown through `navbar::SetPrompts` while the book is open.
