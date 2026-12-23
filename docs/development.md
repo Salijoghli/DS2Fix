@@ -1495,9 +1495,15 @@ States: base (doorway off, envvolume on, cubeless on: the defaults), door1 (door
 Results: every fix removes the switch it was made for and none adds a step at another spot. The doorway switch is the
 only one off by default: on, the Tree keeps the outdoor look (sun shadows, darker: tree mean luma 56.6 vs 61.1, tree2
 77.9 vs 82.3) at every angle; off, the game switches to the brighter look without the sun's shadow at two yaws. At full
-size (tree2 yaw 0) no shadow artifact (striping, jagged or misplaced shadows) with it on.
-The "broken shadows" reported with it on (2026-12-12) are still not found; the sun cascade camera fix off made no
-measured difference at FOV x1.70 at these spots.
+size (tree2 yaw 0) no shadow artifact (striping, jagged or misplaced shadows) with it on. **The doorway switch removes
+what is behind the doorway, it must not ship.** Skipping the zone skips its objects too, not only its lighting. Shown in
+the Cauldron (Z0_CF_Rm04, Rm05, Rm06) with the game paused and only the switch changed: whole rooms, floors, rocks and
+an enemy are gone and the sky shows, up to 52 % of the picture; switched back, the picture is as before. That is the
+"broken shadows" report. 71 places checked with a full turn each: the switch steps in at 14, changes nothing visible at
+5 of them (dungeon room, Tri-Stone and two of its rooms, the rune door room), removes the light switch at the 5 Tree
+places, breaks the 3 Cauldron rooms. (Ruined Earth Z3_Earth_03: stepped in 31 times during a battle, never in 24 paused
+views.) A fix for the Tree would have to keep the zone and leave only its environment out. Tools:
+`tools/session/doorsweep.py`, `doordiff.py`, `doorfrozen.py`.
 
 ### Darkening detector
 
@@ -1652,6 +1658,11 @@ true. The game computes its aim ray (0x1401C5284: the reticle through this matri
   `jumpcam::IsTeleportName` ("teleport" in the move state name) now never starts a hold (like a roll). The skill only
   fires on the ground (12 casts with Death
   put 55-90 units up never fired), so a teleport inside a running hold isn't handled.
+- The hold off and on, same jumps with the virtual pad (`tools/session/jumpsweep.py`; meadow Z1_OS_03, stairs
+  Z1_OS_RN01A): standing, running, turning and stairs up: no difference, the game's camera keeps its height by itself.
+  Air combo and heavy air attack: the biggest one-frame move drops from 2.5-4.5 to 0.4-1.0 units, but Death lands at
+  39-41 degrees below the middle of the picture instead of 21-25, half cut off at the bottom edge (the height is held
+  while the view still tilts up with the game's). Jump down stairs: 7.0 instead of 2.8 units in one frame.
 
 ### How the black bars work
 
