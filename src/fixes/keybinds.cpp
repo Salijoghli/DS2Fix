@@ -1119,9 +1119,10 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
 }
 
 std::atomic<unsigned> g_saves{0};
+std::atomic<bool> g_testSaveOn{true};
 void OnTick() {
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    if (g_saveDue.exchange(false) && SaveBindings()) {
+    if (g_saveDue.exchange(false) && g_testSaveOn.load(std::memory_order_relaxed) && SaveBindings()) {
         ++g_saves;
         logger::Info("KeyBinds: key bindings saved (controls.dcon)");
     }
@@ -1219,6 +1220,7 @@ int CommandsOn(int device, int key, int context, int* out, int max) {
 }
 
 void TestRequestSave() { g_saveDue = true; }
+void SetTestSaveEnabled(bool on) { g_testSaveOn = on; }
 unsigned Saves() { return g_saves.load(); }
 
 bool TestSetBinding(int command, int context, int device, int key) {

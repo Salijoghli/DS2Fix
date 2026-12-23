@@ -1129,6 +1129,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "arena") arena::SetTestEnabled(on);
         else if (name == "bloodless") bloodless::SetTestEnabled(on);
         else if (name == "levelhold") leveldefer::SetTestEnabled(on);
+        else if (name == "keysave") keybinds::SetTestSaveEnabled(on);
         else if (name == "gnomad") gnomad::SetTestEnabled(on);
         else if (name == "gearrefresh") gearscroll::SetGearRefresh(on);
         else if (name == "ballfort") rolleyball::SetDrenchfortFix(on);
@@ -1160,7 +1161,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "volbox") envvolume::SetBoxEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
-        else return Fail("sw " + arg + ": arena, bloodless, gnomad, levelhold, gearrefresh, ballfort, ballhelm, ballforge, bonepass, enemywins, splitgrip, nounder, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
+        else return Fail("sw " + arg + ": arena, bloodless, keysave, gnomad, levelhold, gearrefresh, ballfort, ballhelm, ballforge, bonepass, enemywins, splitgrip, nounder, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
                          "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
                          "jumphold, doorway, cubeless, volbox, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
