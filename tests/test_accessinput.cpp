@@ -365,3 +365,15 @@ TEST_CASE("padremap: every button has a drawn glyph") {
     CHECK(pr::GlyphOf(pr::DLeft).arm == 3);
     CHECK(std::string(pr::GlyphOf(pr::LB).text) == "LB");
 }
+
+TEST_CASE("mash: Press, Hold and Automatic") {
+    CHECK(mash::ModeOf(L"Press") == mash::Mode::Press);
+    CHECK(mash::ModeOf(L"") == mash::Mode::Press);
+    CHECK(mash::ModeOf(L"hold") == mash::Mode::Hold);
+    CHECK(mash::ModeOf(L"Automatic") == mash::Mode::Automatic);
+    CHECK(mash::PressOffset(mash::Mode::Hold, mash::Candidates(2), -1) == -1);         // nothing held: nothing counts
+    CHECK(mash::PressOffset(mash::Mode::Hold, mash::Candidates(2), 0xA88) == 0xA88);
+    CHECK(mash::PressOffset(mash::Mode::Automatic, mash::Candidates(2), -1) == 0xA88);  // the prompt's own button
+    CHECK(mash::PressOffset(mash::Mode::Automatic, mash::Candidates(5), -1) == 0xA83);  // any button
+    CHECK(mash::PressOffset(mash::Mode::Automatic, mash::Candidates(4), -1) == -1);     // a prompt without one
+}

@@ -21,6 +21,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Ostegoth shows what a Lost Relic gives** before you sell it: gilt, health and wrath, or skill points, for the relics you
   have and for a single one. More Info has the extra for the last of its kind.
 
+- **Button mashing** (Accessibility > Controls, **Press** by default): when an enemy grabs Death and the game wants a button
+  mashed, **Hold** lets you hold it instead and **Automatic** breaks free without any button.
+- **Mono audio** (Accessibility > Sound, off by default): both ears hear the whole sound, left and right mixed together.
+- **Menu narration** (Accessibility > Narration, off by default): Windows text-to-speech reads the pause menu, the title menu,
+  Mod Settings and the names of the items in your inventory.
+
 ### Changes
 - **Mod Settings, sorted by topic**: everything for accessibility is on the **Accessibility** tab now, the control options too
   (lock-on toggle, aim assist, auto-run and camera turn keys); that tab scrolls. The **Controls** tab is called **Camera**, for what is left on it. The skip options for scenes are with the

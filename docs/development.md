@@ -4400,7 +4400,7 @@ pictures with a UIAction and keep A / B / X / Y, as the menus do.
 ### How the accessibility input options work
 
 Gate: each `[Controls]` feature has a constant in `accessinput.h`; false = off until checked in game (row greyed out, value
-read as off): `kLockOnToggleAvailable` (no controller state hook), `kHoldToMashAvailable` (no mash hook),
+read as off); all are on: `kLockOnToggleAvailable` (no controller state hook), `kHoldToMashAvailable` (no mash hook),
 `kAimAssistAvailable` (strength 0, AimAssist() returns at once), `kAutoRunAvailable` (no stick filter),
 `kCameraKeysAvailable` (no tick listener while auto-run is off too), `kRemapAvailable` (controller remapping,
 `[Controller]`, itself off by default: see [Controller bindings](#controller-bindings)).
@@ -4428,13 +4428,16 @@ has no toggle. Despair's dash reads the evade press (`0x1406FAB40`, `+0xA7D`): a
 `latch::Step` on the focus down byte while the active map is the pad map (its vtable slot `+0x68` is
 `patches::kPadStateBuild`), in gameplay, not riding. Elsewhere the byte passes and the latch drops.
 
-**Hold instead of mashing.** `CharacterDoInteractiveDesc` (grabs, finishers, struggles) has `ButtonMash` (`+0x2A4`
+**Hold instead of mashing, or no mashing** (`[Controls] ButtonMashing`: Press, Hold, Automatic). `CharacterDoInteractiveDesc` (grabs, finishers, struggles) has `ButtonMash` (`+0x2A4`
 bit 22), `ButtonMashButton` (`+0x1E0`: 0 interact, 1 jump, 2 primary attack, 3 gear, 5 any), `MashIncrement`
 (`+0x1EC`), `InitialMashValue`, `MashSuccessValue`, `MashDecayArray`. Its state's update calls the mash update
 (`0x1404AF690`, `patches::kMashUpdate`) every frame while ButtonMash is set: decay of the value (`+0x180`), then
 `+MashIncrement` for a press of the button (the player's pressed byte), or the struggle partner's path. DS2Fix hooks
-it: while the button's down byte is set and no real press came this frame, every `mash::kPeriod` (0.1 s) it sets the
-pressed byte for the length of the call and puts it back, so the game counts the press its own way.
+it: while the button's down byte is set (Automatic: always) and no real press came this frame, every `mash::kPeriod` (0.1 s) it sets the
+pressed byte for the length of the call and puts it back, so the game counts the press its own way. Measured with
+Gorewood's roots (`Ensnare Start`): nothing pressed = 3 s, then the hit; Hold and Automatic = `Ensnare Player Win` after
+0.9 s. Mashing is the only prompt of this kind in the move states (mud golem, Moss Noss, Samael, War, the Mad Smith,
+the ice block that freezes Death).
 
 **Controller button icons.** The Mod Settings **Controller** tab's rows show the game's own pad icons, textures of
 its button packages (`TextReplacementList` / `DSTextureReplacementList` in scripts.obsp: `ui_Button_Face_0..3` = X, Y,
@@ -4526,8 +4529,9 @@ fails the held call with `AUDCLNT_E_DEVICE_INVALIDATED`: without the fix it hang
 
 #### Mono audio
 
-Gate: disabled until checked in game: `fixes::audio::kMonoAvailable = false` (`audio.h`): the sink list
-isn't looked up, `[Audio] Mono` reads as off, the row is greyed out ("Being designed"); the rest of the sound fix runs.
+Gate: `fixes::audio::kMonoAvailable` (`audio.h`), on since the check below. Windows' level meter for the game, stereo output:
+left and right equal in 1.6 % of the samples with it off (12 to 14 % apart on average), in 100 % with it on, apart
+again after turning it off.
 
 Wwise's XAudio2 sink (init `0x140E1C760`) loads XAudio2 2.7, creates the mastering voice with the device's channel
 count (sink `+0x68`) and one source voice (sink `+0x70`, its channel count at `+0x58`, its AkChannelConfig at `+0x10`)
@@ -4744,8 +4748,8 @@ introduction.
 
 ### How menu narration works
 
-Gate: disabled until checked in game: `fixes::narration::kAvailable = false` (`narration.h`): Install()
-returns at once (no draw / tick listener), Reload() and Say() do nothing (samples included), the rows are greyed out.
+Gate: `fixes::narration::kAvailable` (`narration.h`), on: false = Install() returns at once (no draw / tick listener), Reload()
+and Say() do nothing (samples included), the rows are greyed out.
 
 `fixes/narration.cpp` speaks through SAPI 5 (`ISpVoice`, `sapi.h`, no import library: `__uuidof(SpVoice)`) on its own
 worker thread (COM multithreaded, below-normal priority), started the first time something is said. `Say()` only

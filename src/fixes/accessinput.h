@@ -8,7 +8,7 @@ namespace fixes::accessinput {
 // DS2Fix.ini are ignored and its Mod Settings rows are greyed out. Set each to true once it has been checked in game.
 // Controller remapping (the Controller tab, [Controller]) follows kRemapAvailable.
 constexpr bool kLockOnToggleAvailable = true;   // [Controls] LockOnToggle (controller)
-constexpr bool kHoldToMashAvailable = false;    // [Controls] HoldToMash
+constexpr bool kHoldToMashAvailable = true;     // [Controls] ButtonMashing
 constexpr bool kAimAssistAvailable = true;      // [Controls] AimAssist
 constexpr bool kAutoRunAvailable = true;        // [Controls] AutoRunKey (keyboard)
 constexpr bool kCameraKeysAvailable = true;     // [Controls] CameraLeftKey / CameraRightKey / CameraKeySpeed
