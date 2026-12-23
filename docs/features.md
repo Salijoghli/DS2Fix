@@ -79,7 +79,6 @@ These are always on and have no settings.
 |---|---|
 | The Foundry: heartstones | Karn sometimes never picks up the second or third heartstone. When the stone has been on the ground for 30 seconds, DS2Fix asks him again, and he follows you as usual. The first heartstone is not covered. |
 | The Bloodless | Some players had the quest stay at 2 of 3. DS2Fix now also counts a Bloodless that something other than Death killed. One that already died uncounted in a save can't be brought back. |
-| Push balls in the Drenchfort and the Abyssal Forge | A ball that fell out of its room, or that is stuck, goes back to its place. A solved puzzle is never undone, and a ball you hold is never moved. In the Shadow Helm the ball that wedges on the rotating bridge goes back after 60 seconds. |
 | Stuck enemies in arena fights | The gates of an arena stay shut until every enemy is dead. An enemy stuck where Death can't reach it is moved back into the arena after 20 to 30 seconds and fights on. Only fights whose enemies are spawned are covered. |
 | Level-ups wait for the end of a scene | A level-up during a scene could get the game stuck, for example when you meet the Archon in Lostlight. The level-up now comes as soon as you play again. You lose nothing. |
 | Scenes that never end | A scene that is over but still running after 5 seconds, such as the Guardian scene after the Heart of the Mountain boss, now ends properly and the game goes on. |
@@ -638,6 +637,7 @@ DS2Fix has no fix for these yet, but there is a way around them:
 | Redemption won't fire on the horse | Bind the pistol to another mouse button than the middle one. |
 | Wrath potions do nothing | Seen with the Black Death scythes equipped. Other scythes don't have it. |
 | A lantern won't go on its statue (Judicator's / Phariseer's Tomb) | The order matters: reload the checkpoint and do the statues in another order. |
+| A push ball is missing or stuck (the Drenchfort, the Abyssal Forge DLC) | Restarting does not bring it back. A fix comes with the next version. |
 | Death stuck in the level geometry | **Restart from checkpoint** in the pause menu. |
 | Achievements don't unlock at all | Restart Steam (a Steam client problem). |
 | Lost save after a Steam Cloud sync or a beta switch | Use DS2Fix's save backups (see [Restoring a save backup](#restoring-a-save-backup)). |
