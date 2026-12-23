@@ -943,6 +943,21 @@ void Execute(void* movie, const std::string& raw) {
         int r = FireRaw(obj, p[1].c_str());
         return r < 0 ? Fail("executeEvent " + arg) : Note("executeEvent(" + p[0] + ", " + p[1] + ") -> " + (r ? "true" : "false"));
     }
+    if (cmd == "objpos") {  // test only: objpos=<object>/<x>,<y>,<z>: the game's setPosition on an object of Death's world
+        auto p = Split(arg, '/');
+        auto c = p.size() == 2 ? Split(p[1], ',') : std::vector<std::string>{};
+        if (c.size() != 3) return Fail("objpos " + arg + ": needs object/x,y,z");
+        void* world = PlayerWorld();
+        void* obj = world ? FindRaw(world, p[0].c_str()) : nullptr;
+        if (!obj) return Fail("objpos " + arg + ": no object " + p[0]);
+        Guard("objpos");
+        const float to[4] = {static_cast<float>(std::atof(c[0].c_str())), static_cast<float>(std::atof(c[1].c_str())),
+                             static_cast<float>(std::atof(c[2].c_str())), 0.f};
+        rolleyball::Seen ball;
+        if (rolleyball::TestBall(obj, &ball))  // a push ball: its physics body too, in its next update
+            return rolleyball::TestMove(obj, to) ? Note("objpos " + arg + " (push ball, with its body)") : Fail("objpos " + arg);
+        return SetPosRaw(obj, to) ? Note("objpos " + arg + " done") : Fail("objpos " + arg + ": setPosition failed");
+    }
     if (cmd == "flag") {
         size_t veq = arg.find('=');
         std::string path = Trim(arg.substr(0, veq)), value = veq == std::string::npos ? "" : Trim(arg.substr(veq + 1));

@@ -38,8 +38,8 @@
 // the bridge 60 s with Death in the room; other DLC balls: resting 90 s while Death stands at it trying), never while
 // it is dragged / held (PhysicsDraggableActor +0x330: the object dragging it, set by the player's physics drag state
 // 0x14043BD99, cleared at onEndDrag 0x14064BB80) and only in gameplay. Then setPosition to its placed position, the call
-// the game uses for the Z1_LD ball. At most 5 put-backs per ball and session. Logged: "Rolleyball: ...". F2 Dev >
-// Testing has a switch for each DLC group until confirmed in game.
+// the game uses for the Z1_LD ball, and the same for its physics body with the game's own functions (SetBodyPos): setPosition alone moves
+// only the picture and the body pulls it back in the next frame. At most 5 put-backs per ball and session. Logged: "Rolleyball: ...".
 #include "fixes/rolleyball.h"
 
 #include <windows.h>
@@ -168,6 +168,25 @@ constexpr int kMaxResets = 5;
 const uint64_t kDlcWorlds[] = {gearlist::NameHash("DLC2_World"), gearlist::NameHash("dlc2_world")};
 
 SafetyHookInline g_hook;
+
+// The ball's physics body. The object's setPosition only moves the picture: the next frame a resting ball is back where its body
+// is, so a put-back must move the body too.
+using Body_t = void*(__fastcall*)(void* ball);
+using BodySetPos_t = void(__fastcall*)(void* body, const float* pos, const float* rotation);
+using BodySetVel_t = void(__fastcall*)(void* wrapper, const float* velocity);
+Body_t g_body = nullptr;
+BodySetPos_t g_bodySetPos = nullptr;
+BodySetVel_t g_bodySetLinVel = nullptr, g_bodySetAngVel = nullptr;
+constexpr int kWrapperBody = 0x78;            // RigidBody wrapper: hkpRigidBody*
+constexpr int kWrapperMotion = 0xE4;          // 1 = dynamic
+constexpr int kBodyPos = 0x1A0, kBodyRotation = 0x1E0;  // hkpRigidBody: position (Havok units), quaternion (read by 0x140976C88)
+constexpr float kToHavok = 0.03048f;          // game units -> Havok units (the game's constant, 0x1416B4F90)
+
+struct PendingMove {  // game thread: a test move, made inside the ball's own update as the fix's put-back is
+    void* ball = nullptr;
+    float pos[3] = {};
+};
+PendingMove g_move;
 GetPlayer_t g_getPlayer = nullptr;
 bool g_groupOn[kNumGroups] = {true, true, true};
 double g_testOut = -1, g_testStuck = -1;  // probe overrides (seconds), -1 = the fix's own
@@ -222,6 +241,48 @@ bool SetPos(void* obj, const float pos[3]) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+// Only from the ball's own update (UpdateDetour): the game changes the body there too (impulses). 1 = the body moved, 0 = the ball has
+// no free body, -1 = failed.
+int SetBodyPos(void* ball, const float pos[3]) {
+    if (!g_body || !g_bodySetPos || !g_bodySetLinVel || !g_bodySetAngVel) return -1;
+    alignas(16) float to[4] = {pos[0] * kToHavok, pos[1] * kToHavok, pos[2] * kToHavok, 0.f};
+    alignas(16) float still[4] = {};
+    __try {
+        char* wrapper = static_cast<char*>(g_body(ball));
+        if (!wrapper || wrapper[kWrapperMotion] != 1) return 0;
+        void* body = *reinterpret_cast<void**>(wrapper + kWrapperBody);
+        if (!body) return 0;
+        alignas(16) float turn[4];
+        std::memcpy(turn, static_cast<char*>(body) + kBodyRotation, sizeof turn);
+        g_bodySetPos(body, to, turn);
+        g_bodySetLinVel(wrapper, still);  // both wake it, so it drops onto the floor as usual
+        g_bodySetAngVel(wrapper, still);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+struct BodyInfo {  // probe: the physics body as it is
+    void *wrapper = nullptr, *body = nullptr;
+    int motion = -1;
+    float pos[3] = {};  // game units
+};
+BodyInfo ReadBody(void* ball) {
+    BodyInfo i;
+    __try {
+        i.wrapper = g_body ? g_body(ball) : nullptr;
+        if (!i.wrapper) return i;
+        i.motion = static_cast<uint8_t*>(i.wrapper)[kWrapperMotion];
+        i.body = *reinterpret_cast<void**>(static_cast<char*>(i.wrapper) + kWrapperBody);
+        if (!i.body) return i;
+        const float* p = reinterpret_cast<const float*>(static_cast<char*>(i.body) + kBodyPos);
+        for (int k = 0; k < 3; ++k) i.pos[k] = p[k] / kToHavok;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return i;
 }
 
 int Dragged(void* ball) {  // 1 / 0, -1 = unreadable
@@ -316,6 +377,7 @@ void Check(void* ball) {
     }
     const float home[3] = {b.home.x, b.home.y, b.home.z};
     bool ok = SetPos(ball, home);
+    int body = SetBodyPos(ball, home);
     ++s.resets;
     s.last = a;
     float q[3] = {};
@@ -327,7 +389,8 @@ void Check(void* ball) {
                  a == Action::Stuck ? std::format("resting {:.0f} s", b.stuck == Stuck::Zone ? s.watch.zoneSeconds
                                                                                           : s.watch.trySeconds)
                                     : "3 s",
-                 Text(home), ok ? "done" : "setPosition FAILED", read ? ", now at " + Text(q) : std::string());
+                 Text(home), !ok ? "setPosition FAILED" : body == 1 ? "done" : body == 0 ? "done (no free physics body)" : "physics body NOT moved",
+                 read ? ", now at " + Text(q) : std::string());
 }
 
 std::atomic<double> g_heldT{-10};  // timing::Seconds when a ball was last seen held / dragged by Death
@@ -347,6 +410,18 @@ void NoteHeld(void* ball) {
 uintptr_t __fastcall UpdateDetour(void* ball, float dt) {
     uintptr_t r = g_hook.call<uintptr_t>(ball, dt);
     if (ball) {
+        if (g_move.ball == ball) {
+            SetPos(ball, g_move.pos);
+            BodyInfo before = ReadBody(ball);
+            int moved = SetBodyPos(ball, g_move.pos);
+            BodyInfo after = ReadBody(ball);
+            static float logged[3] = {};  // a test that holds the ball moves it every frame: one line for each place
+            if (std::memcmp(logged, g_move.pos, sizeof logged) != 0)
+                logger::Info("Rolleyball: test move to {}: body result {}, wrapper {}, motion {}, body {} at {} -> {}", Text(g_move.pos),
+                             moved, before.wrapper != nullptr, before.motion, before.body != nullptr, Text(before.pos), Text(after.pos));
+            std::memcpy(logged, g_move.pos, sizeof logged);
+            g_move.ball = nullptr;
+        }
         NoteHeld(ball);
         Check(ball);
     }
@@ -361,12 +436,12 @@ void SetDrenchfortFix(bool on) { g_groupOn[kDrenchfort] = on; }
 bool ShadowHelmFix() { return g_groupOn[kShadowHelm]; }
 void SetShadowHelmFix(bool on) {
     g_groupOn[kShadowHelm] = on;
-    logger::Info("Rolleyball: Shadow Helm bridge ball put-back {} (F2 Dev > Testing, this session)", on ? "on" : "OFF");
+    logger::Info("Rolleyball: Shadow Helm bridge ball put-back {} (test switch)", on ? "on" : "OFF");
 }
 bool AbyssalForgeFix() { return g_groupOn[kAbyssalForge]; }
 void SetAbyssalForgeFix(bool on) {
     g_groupOn[kAbyssalForge] = on;
-    logger::Info("Rolleyball: Abyssal Forge ball put-back {} (F2 Dev > Testing, this session)", on ? "on" : "OFF");
+    logger::Info("Rolleyball: Abyssal Forge ball put-back {} (test switch)", on ? "on" : "OFF");
 }
 
 namespace {
@@ -405,7 +480,12 @@ bool TestBall(void* ball, Seen* out) {
     return false;
 }
 
-bool TestMove(void* ball, const float pos[3]) { return ball && SetPos(ball, pos); }
+bool TestMove(void* ball, const float pos[3]) {
+    if (!ball) return false;
+    std::memcpy(g_move.pos, pos, sizeof g_move.pos);
+    g_move.ball = ball;
+    return true;
+}
 
 bool TestPlayer(float out[3]) {
     void* pl = Player();
@@ -418,6 +498,10 @@ void SetTestStuckDelay(double seconds) { g_testStuck = seconds; }
 void Install() {
     g_getPlayer = reinterpret_cast<GetPlayer_t>(memory::Resolve(patches::kGetPlayer));
     uintptr_t at = memory::Resolve(patches::kRolleyballUpdate);
+    g_body = reinterpret_cast<Body_t>(memory::Resolve(patches::kRolleyballBody));
+    g_bodySetPos = reinterpret_cast<BodySetPos_t>(memory::Resolve(patches::kBodySetPosition));
+    g_bodySetLinVel = reinterpret_cast<BodySetVel_t>(memory::Resolve(patches::kBodySetLinearVelocity));
+    g_bodySetAngVel = reinterpret_cast<BodySetVel_t>(memory::Resolve(patches::kBodySetAngularVelocity));
     if (!at) {
         logger::Write("Rolleyball: put-back fix NOT installed (rolleyball update not found)");
         return;

@@ -32,7 +32,6 @@
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
 #include "fixes/envvolume.h"
-#include "fixes/rolleyball.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "fixes/transition.h"
@@ -296,14 +295,6 @@ void Testing() {
     if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
     ImGui::SameLine();
     ImGui::TextDisabled("on: locked on, Teleport Slash goes to that enemy if the skill accepts it; off: the game's pick");
-    bool helmBall = fixes::rolleyball::ShadowHelmFix();
-    if (ImGui::Checkbox("Ball: Shadow Helm bridge", &helmBall)) fixes::rolleyball::SetShadowHelmFix(helmBall);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the ball wedged on the rotating bridge for 60 s goes back onto its ledge (plate drops it again)");
-    bool forgeBall = fixes::rolleyball::AbyssalForgeFix();
-    if (ImGui::Checkbox("Ball: Abyssal Forge stuck balls", &forgeBall)) fixes::rolleyball::SetAbyssalForgeFix(forgeBall);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a DLC ball that won't move while Death tries at it (90 s) or fell out goes back to its spot");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.

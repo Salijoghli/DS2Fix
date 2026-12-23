@@ -1010,6 +1010,30 @@ inline constexpr PatchSpec kRolleyballUpdate{
     "48 8B C4 55 56 57 48 8D 6C 24 80 48 81 EC 80 01 00 00 48 C7 45 F8 FE FF FF FF 48 89 58 18 0F 29 70 D8 0F 29 78 C8 "
     "44 0F 29 40 B8 44 0F 29 48 A8 44 0F 29 50 98 0F 28 F1 48 8B D9 E8",
     0, 0x64B67C, 0};
+// The ball's physics body (src/fixes/rolleyball.cpp puts a ball back with these: its setPosition moves only the picture, and a
+// resting body pulls it back to the old place).
+// 0x14064B604 (ball): the ball's RigidBody wrapper, null when it has none (+0x78 hkpRigidBody*, +0xE4 motion kind, 1 = dynamic).
+inline constexpr PatchSpec kRolleyballBody{
+    "rolleyball.body", "48 89 5C 24 08 57 48 83 EC 20 48 8B 01 48 8B F9 FF 90 90 01 00 00 48 85 C0 74 51 48 8B CF E8", 0,
+    0x64B604, 0};
+// hkpRigidBody::setPositionAndRotation (0x140F9C680, (body, const hkVector4* position in Havok units, const hkQuaternion*)): motion
+// vtable +0x88, then the broad phase.
+inline constexpr PatchSpec kBodySetPosition{
+    "physics.bodySetPositionAndRotation", "40 53 48 83 EC 20 48 8B D9 48 81 C1 50 01 00 00 48 8B 01 FF 90 88 00 00 00 48 8B CB", 0,
+    0xF9C680, 0};
+// RigidBody wrapper set linear / angular velocity (0x14097685C / 0x140976934, (wrapper, const Vector3*)); both wake the body.
+inline constexpr PatchSpec kBodySetLinearVelocity{
+    "physics.bodySetLinearVelocity",
+    "40 53 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 48 8B 59 78 48 85 DB 74 50 F3 0F 10 0D ?? ?? ?? ?? F3 "
+    "0F 10 22 F3 0F 10 5A 04 0F 57 D2 48 8B CB F3 0F 59 E1 F3 0F 59 D9 F3 0F 10 42 08 0F 14 DA F3 0F 59 C1 0F 14 E0 0F 14 "
+    "E3 0F 29 64 24 20 E8 ?? ?? ?? ?? 48 8D 8B 50 01 00 00 48 8B 01 48 8D 54 24 20 FF 90 98 00 00 00",
+    0, 0x97685C, 0};
+inline constexpr PatchSpec kBodySetAngularVelocity{
+    "physics.bodySetAngularVelocity",
+    "40 53 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 48 8B 59 78 48 85 DB 74 50 F3 0F 10 0D ?? ?? ?? ?? F3 "
+    "0F 10 22 F3 0F 10 5A 04 0F 57 D2 48 8B CB F3 0F 59 E1 F3 0F 59 D9 F3 0F 10 42 08 0F 14 DA F3 0F 59 C1 0F 14 E0 0F 14 "
+    "E3 0F 29 64 24 20 E8 ?? ?? ?? ?? 48 8D 8B 50 01 00 00 48 8B 01 48 8D 54 24 20 FF 90 A0 00 00 00",
+    0, 0x976934, 0};
 // Game shutdown (0x1401324E4) -> 0x1409EB6C8 on the game singleton's +0x38 object (gfc::SteamLeaderboardManager):
 // `while (IsBusy()) { Pump(); Sleep(100); }`. Hooked: the loop's busy test right after IsBusy (vtbl+0x10) returned,
 // `mov rcx, rdi; test al, al` (rdi = the manager). Mid hook (src/fixes/exitwait.cpp): al = 0 ends the wait.
@@ -2429,7 +2453,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
-                                 kCharContactFilter, kCharContactHandler, kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kLeaderboardExitWait, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
+                                 kCharContactFilter, kCharContactHandler, kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kRolleyballBody, kBodySetPosition, kBodySetLinearVelocity, kBodySetAngularVelocity, kLeaderboardExitWait, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
