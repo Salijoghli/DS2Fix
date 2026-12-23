@@ -93,6 +93,7 @@ constexpr float kLift = 20.f;        // put it a little above the spawn point, l
 SafetyHookInline g_spawnHook;
 void** g_monsterClass = nullptr;
 Warp_t g_warp = nullptr;
+bool g_testOn = true;  // game thread; dev sw=arena
 NameStr_t g_nameStr = nullptr;
 GetPlayer_t g_getPlayer = nullptr;
 
@@ -463,7 +464,7 @@ void OnTick() {
                              EnemyText(monster), kCheckAfter, Text(pos), Dist(pos, e.warpedTo), Dist(pos, player),
                              f.area.Inside(pos) && !f.area.Below(pos) ? "inside" : "OUTSIDE");
             }
-            if (!f.playerInside || !f.area.valid) {
+            if (!f.playerInside || !f.area.valid || !g_testOn) {
                 e.watch.Reset();
                 continue;
             }
@@ -537,6 +538,8 @@ int Rescues(void* monster) {
     auto it = g_enemies.find(monster);
     return it == g_enemies.end() ? 0 : it->second.watch.Rescues();
 }
+
+void SetTestEnabled(bool on) { g_testOn = on; }
 
 void SetTestTimes(double outsideSeconds, double stuckSeconds) {
     g_outsideSeconds = outsideSeconds;

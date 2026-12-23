@@ -14,6 +14,7 @@ struct Bypass {
 
 // ---- For the in-game check. Game thread.
 bool Ready();                   // hook installed and the player functions found
+void SetTestEnabled(bool on);   // dev sw=levelhold: off = level-ups come at once (the game's way)
 void SetTestHold(bool on);      // hold level-ups as if a scene were playing
 bool Pending();                 // a held level-up waits to be applied
 unsigned Held();                // level-ups held so far (session)

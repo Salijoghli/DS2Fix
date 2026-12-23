@@ -33,5 +33,6 @@ bool TestInFight(void* monster);  // still on a fight's list (alive as far as th
 int Rescues(void* monster);
 float TestHealth(void* monster);    // -1 = unreadable
 bool TestIsMonster(void* obj);       // how often the fix brought it back
+void SetTestEnabled(bool on);  // dev sw=arena: off = stuck enemies are left alone (the game's way)
 void SetTestTimes(double outsideSeconds, double stuckSeconds);  // shorter waits for the probe
 }  // namespace fixes::arena

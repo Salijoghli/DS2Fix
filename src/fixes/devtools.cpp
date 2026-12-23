@@ -47,6 +47,10 @@
 #include "diag/diag.h"
 #include "devplaces_list.h"
 #include "fixes/appearance.h"
+#include "fixes/arena.h"
+#include "fixes/bloodless.h"
+#include "fixes/leveldefer.h"
+#include "fixes/rolleyball.h"
 #include "fixes/camera.h"
 #include "fixes/captions.h"
 #include "fixes/cheats.h"
@@ -1121,6 +1125,13 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "splitgrip") gearscroll::SetSplitGrip(on);
         else if (name == "aimscale") gun::SetAimTargetScaleFix(on);
         else if (name == "bonepass") remains::SetEnabled(on);
+        else if (name == "arena") arena::SetTestEnabled(on);
+        else if (name == "bloodless") bloodless::SetTestEnabled(on);
+        else if (name == "levelhold") leveldefer::SetTestEnabled(on);
+        else if (name == "gearrefresh") gearscroll::SetGearRefresh(on);
+        else if (name == "ballfort") rolleyball::SetDrenchfortFix(on);
+        else if (name == "ballhelm") rolleyball::SetShadowHelmFix(on);
+        else if (name == "ballforge") rolleyball::SetAbyssalForgeFix(on);
         else if (name == "splitstill") gearscroll::SetSplitStill(on);
         else if (name == "nounder") gearscroll::SetClearUnder(on);
         else if (name == "captionlog") captions::SetLogEvents(on);
@@ -1147,7 +1158,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "volbox") envvolume::SetBoxEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
-        else return Fail("sw " + arg + ": enemywins, splitgrip, nounder, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
+        else return Fail("sw " + arg + ": arena, bloodless, levelhold, gearrefresh, ballfort, ballhelm, ballforge, bonepass, enemywins, splitgrip, nounder, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
                          "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
                          "jumphold, doorway, cubeless, volbox, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
