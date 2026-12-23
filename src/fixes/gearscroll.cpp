@@ -126,7 +126,7 @@
 // as a load would, and make it the active gear with the game's setter when the removed item was the active one or the
 // active gear is no longer owned. Separately, an active gear that is not owned any more for 1 s of gameplay, with an
 // owned item in the radial slot it had, is replaced by that item. Logged "GearScroll: gear swap ..." / "GearScroll:
-// gear refresh ..."; F2 Dev > Testing "Gear refresh after a story swap" (on by default).
+// gear refresh ...". Always on (dev sw=gearrefresh).
 //
 // Only in real gameplay (gamestate::InGameplay: not paused or loading, the gameplay HUD up, no menu window such as
 // the merchant / Vulgrim / trainer / tome / chronicle in front, no cutscene or NPC dialogue camera), and not while
@@ -184,7 +184,7 @@
 namespace fixes::gearscroll {
 namespace {
 void GearRefreshTick();  // gear refresh after a story swap (#48), defined below
-std::atomic<bool> g_refreshOn{true};  // F2 Dev > Testing "Gear refresh after a story swap"
+std::atomic<bool> g_refreshOn{true};  // dev sw=gearrefresh
 constexpr const wchar_t* kSection = L"Gear";
 constexpr int kMaxGear = 16;
 constexpr const char* kInstantIcon = "ui_icons_small/ui_hudicon_splitter";  // the only instant-use gear
@@ -1493,7 +1493,7 @@ void* Owner() {
 bool GearRefresh() { return g_refreshOn.load(); }
 void SetGearRefresh(bool on) {
     if (g_refreshOn.exchange(on) != on)
-        logger::Info("GearScroll: gear refresh after a story swap {} (F2 Dev > Testing)", on ? "on" : "off");
+        logger::Info("GearScroll: gear refresh after a story swap {} (test switch)", on ? "on" : "off");
 }
 
 namespace {
@@ -1670,7 +1670,7 @@ void GearRefreshTick() {
                      SlotName(swap.slot), swap.oldItem, swap.oldEquipped ? "" : "not ",
                      swap.oldActive ? ", the active gear" : "", swap.newItem, added && added->equipped ? 1 : 0,
                      g_refreshOn ? "refreshing it as a load does after 1 s of gameplay"
-                                 : "NOT refreshed (F2 Dev > Testing switch off)");
+                                 : "NOT refreshed (test switch off)");
         if (g_refreshOn) {
             g_gearPending.Start(swap);
             g_pendingOwner = owner;

@@ -58,6 +58,7 @@
 #include "fixes/cutsceneskip.h"
 #include "fixes/dust.h"
 #include "fixes/enemyinfo.h"
+#include "fixes/foundry.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gnomad.h"
@@ -67,7 +68,9 @@
 #include "fixes/itemhelp.h"
 #include "fixes/keybinds.h"
 #include "fixes/loadtimes.h"
+#include "fixes/menustuck.h"
 #include "fixes/polejump.h"
+#include "fixes/postfx.h"
 #include "fixes/animwindow.h"
 #include "fixes/dollrotate.h"
 #include "fixes/possessedframe.h"
@@ -1108,11 +1111,15 @@ void Execute(void* movie, const std::string& raw) {
         }
         return Note(possessedframe::SetDevFrameCt(v, n));
     }
-    if (cmd == "transfix") {  // the F2 Testing switch "Menus: hold the transition call" (comparisons)
+    if (cmd == "transfix") {  // test only: the hold of the menu transition call off / on
         transition::SetEnabled(arg != "0");
         auto c = transition::Stats();
         return Note(std::format("transfix {} (calls {}, missing {}, held {}, stuck {})", transition::Enabled() ? "on" : "off",
                                 c.calls, c.missing, c.held, c.stuck));
+    }
+    if (cmd == "transearly") {  // test only: the menu transition call comes too early, as on a very fast load (#17)
+        transition::SetTestEarly(arg == "1");
+        return Note("transearly " + arg);
     }
     if (cmd == "safecap") {  // test only: loading / paused cap override (fps, 0 = none, -1 = the shipped caps)
         framelimiter::SetTestSafeCap(std::atof(arg.c_str()));
@@ -1133,6 +1140,10 @@ void Execute(void* movie, const std::string& raw) {
         return Note(std::format("animwindow {} (stepped over {}, taken {})", animwindow::Enabled() ? "on" : "off",
                                 animwindow::Crossed(), animwindow::Applied()));
     }
+    if (cmd == "climbsim") {  // test only: climbsim=<fps> (0 = off): the climb / move stuck checks as they weigh at that frame rate
+        climb::SetTestSimFps(static_cast<float>(std::atof(arg.c_str())));
+        return Note("climbsim " + arg + " fps");
+    }
     if (cmd == "sw") {  // test only: sw=<name>=<0|1>, F2 Testing switches without a command of their own
         size_t eq = arg.find('=');
         std::string name = Lower(Trim(arg.substr(0, eq)));
@@ -1144,6 +1155,10 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "arena") arena::SetTestEnabled(on);
         else if (name == "bloodless") bloodless::SetTestEnabled(on);
         else if (name == "levelhold") leveldefer::SetTestEnabled(on);
+        else if (name == "menustuck") menustuck::SetTestEnabled(on);
+        else if (name == "scenestuck") cutsceneskip::SetTestStuckScene(on);
+        else if (name == "rays") postfx::SetTestRaysFix(on);
+        else if (name == "heartstone") foundry::SetTestEnabled(on);
         else if (name == "keysave") keybinds::SetTestSaveEnabled(on);
         else if (name == "gnomad") gnomad::SetTestEnabled(on);
         else if (name == "gearrefresh") gearscroll::SetGearRefresh(on);
@@ -1176,7 +1191,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "volbox") envvolume::SetBoxEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
-        else return Fail("sw " + arg + ": arena, bloodless, keysave, gnomad, levelhold, gearrefresh, ballfort, ballhelm, ballforge, bonepass, enemywins, splitgrip, nounder, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
+        else return Fail("sw " + arg + ": arena, bloodless, menustuck, scenestuck, rays, heartstone, keysave, gnomad, levelhold, gearrefresh, ballfort, ballhelm, ballforge, bonepass, enemywins, splitgrip, nounder, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
                          "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
                          "jumphold, doorway, cubeless, volbox, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));

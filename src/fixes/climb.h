@@ -22,6 +22,10 @@ bool TestEnabled();
 // Not saved; dropped once the fix is confirmed in game. Any thread.
 bool ClimbFix();
 void SetClimbFix(bool on);
+// Test only: what the climb check compared since the last call with reset (squared units per frame).
+struct CheckStats { unsigned checks = 0, under = 0; float minSq = 0, maxSq = 0, limitSq = 0; };
+CheckStats TestStats(bool reset);
+void SetTestSimFps(float fps);  // dev climbsim=<fps>: the stuck checks as at that frame rate, 0 = off
 bool MoveFix();
 void SetMoveFix(bool on);
 }  // namespace fixes::climb

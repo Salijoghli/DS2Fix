@@ -72,8 +72,8 @@ bool TestSelectGear(int slot);
 // GhostHookConditional calls) and its target record fields (type, target-valid flag). False if not found.
 bool DeathgripTarget(void** gear, int* type, bool* valid);
 
-// Gear refresh after a story swap (#48, Lilith's Voidwalker -> Phasewalker): on by default; F2 Dev > Testing switches
-// it until confirmed in game. Any thread.
+// Gear refresh after a story swap (#48, Lilith's Voidwalker -> Phasewalker): always on;
+// SetGearRefresh is test only (dev sw=gearrefresh). Any thread.
 bool GearRefresh();
 void SetGearRefresh(bool on);
 struct GearSwapInfo {

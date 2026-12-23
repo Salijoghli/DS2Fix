@@ -74,6 +74,7 @@ These are always on and have no settings.
 | Hang when closing | Closing the game right after skipping the opening story video could hang it. It now closes after 2 seconds at the latest. |
 | Rare crash when closing the game or leaving an area | Some glowing objects released their light twice, which crashed the game now and then. |
 | Green screen in cutscenes | A cutscene video whose sound never starts showed only a green screen with subtitles. After 2.5 seconds it now plays without its sound. |
+| White screen after a menu | Players reported that the white wipe that closes the inventory or the map can stay on the screen, with no button working. It happens when the game loads faster than the wipe gets ready. DS2Fix waits for it. |
 | Invisible menu | Opening two menus at once could leave one invisible while it held the controls. Such a menu is closed after a second, and you are back in the game. |
 
 **Quests and progress**
@@ -97,9 +98,10 @@ These are always on and have no settings.
 
 | Fix | What it does |
 |---|---|
-| Climbing at high frame rates | Players reported that Death gets stuck on climbable walls, such as the vines in the Land of the Dead, at very high frame rates. DS2Fix measures his movement by time instead of by frame there. |
+| Climbing at high frame rates | Players reported that Death gets stuck on climbable walls, such as the vines in the Land of the Dead, at very high frame rates. DS2Fix measures his movement by time instead of by frame there, and also when he moves slowly along a wall. |
 | Death Grip swings at low frame rates | A single slow frame could make Death miss the moment to swing, so he hung on the hook and fell. He now swings a frame later instead. |
 | Quick presses at low frame rates | A key or button pressed and let go between two frames was lost. It now counts. |
+| Teleport Slash on the locked enemy | With an enemy locked on, Death's Teleport Slash goes to that enemy, also when they stand higher or lower than he does. The game often picked another one. |
 | Easier jump off poles | Jump alone now jumps backwards off a pole or climbable pillar. Holding the stick away from the pole and pressing Jump works anywhere on it. |
 | Skeleton bones | The loose bones of a killed skeleton could stop Death like a wall. He walks through them now. Living enemies block him as always. |
 

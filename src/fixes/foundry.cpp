@@ -341,6 +341,8 @@ void StepKarn(void* world, void* karn, void* player, double dt) {
                  flags.empty() ? "no catch-up flag set" : flags);
 }
 
+bool g_testOn = true;  // game thread; dev sw=heartstone
+
 void OnTick() {
     bool loading = framelimiter::Loading();
     if (loading && !g_wasLoading) {  // a new level / area load: one more try allowed
@@ -352,7 +354,7 @@ void OnTick() {
         g_karnWatch.NewLevel();
     }
     g_wasLoading = loading;
-    if (loading || !gamestate::InGameplay()) return;  // cutscenes, menus, pause: nothing read, the waits are held
+    if (loading || !gamestate::InGameplay() || !g_testOn) return;  // cutscenes, menus, pause: nothing read, the waits are held
     double now = timing::Seconds();
     double dt = g_lastPoll > 0 ? now - g_lastPoll : 0;
     if (dt < 1.0 && g_lastPoll > 0) return;
@@ -375,6 +377,7 @@ void OnTick() {
 
 }  // namespace
 
+void SetTestEnabled(bool on) { g_testOn = on; }
 void SetTestGrace(double seconds) { g_testGrace = seconds; }
 
 bool TestStone(const char* name, void** stone, float pos[3]) {

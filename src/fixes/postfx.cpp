@@ -266,8 +266,9 @@ void OnGodRays(safetyhook::Context& ctx) {
     if (!g_godRays.load(std::memory_order_relaxed)) ctx.rcx &= ~uintptr_t{1u << 0x12};
 }
 // God-ray pass, after the sun's screen point is projected (rsi = renderer, rbp = the pass's frame).
+std::atomic<bool> g_raysFixOn{true};  // dev sw=rays
 void OnGodRayLight(safetyhook::Context& ctx) {
-    if (!g_setParam) return;
+    if (!g_setParam || !g_raysFixOn.load(std::memory_order_relaxed)) return;
     auto* r = reinterpret_cast<uint8_t*>(ctx.rsi);
     const auto* p = reinterpret_cast<const float*>(ctx.rbp + patches::kGodRayWorldPoint);
     projmath::ClipXYW c = projmath::ProjectRow(p, reinterpret_cast<const float*>(r + patches::kRendererViewProj));
@@ -2349,6 +2350,8 @@ void SetTestDistortion(bool on) {
 }
 
 void InstallEarly() { d3d9hook::SetRenderTargetTextureListener(&OnRenderTargetTexture); }
+
+void SetTestRaysFix(bool on) { g_raysFixOn = on; }
 
 void Install() {
     // Always hooked (pass-through at the defaults) so the menu can change everything live.

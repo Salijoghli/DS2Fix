@@ -18,7 +18,7 @@
 // IsTeleportSlashSearch), while locked on, the lock-on target is moved to the front of that list. The script's own
 // checks still decide: if the locked target is valid and scores as well as the best other one, it is picked; if it
 // isn't valid, can't be teleport-slashed, or was just slashed (and another enemy wasn't), the game's choice stands.
-// Without lock-on nothing changes. F2 Dev > Testing "Teleport Slash: lock-on target first", off until checked.
+// Without lock-on nothing changes. Always on (dev sw=tpslash=0 for comparisons).
 
 #include "fixes/tpslash.h"
 
@@ -51,7 +51,7 @@ constexpr int kMaxLogs = 40;
 using GetPlayer_t = void*(__fastcall*)(void*);
 GetPlayer_t g_getPlayer = nullptr;
 SafetyHookMid g_hook;
-std::atomic<bool> g_on{false};
+std::atomic<bool> g_on{true};
 std::atomic<int> g_logs{0};
 
 // Test only (dev toolkit tpland): the last search's list as the script got it, with where each target stood and its
@@ -269,6 +269,6 @@ std::string TestLand() {
 bool Enabled() { return g_on.load(); }
 void SetEnabled(bool on) {
     if (g_on.exchange(on) != on)
-        logger::Info("TpSlash: lock-on target first {} (F2 Dev > Testing)", on ? "on" : "off (the game's choice)");
+        logger::Info("TpSlash: lock-on target first {} (test switch)", on ? "on" : "off (the game's choice)");
 }
 }  // namespace fixes::tpslash

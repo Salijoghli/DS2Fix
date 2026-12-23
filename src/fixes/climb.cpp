@@ -29,12 +29,13 @@
 // (move) above. Mid hooks right after each threshold is loaded (xmm0). The climb update's dt comes from an inline hook
 // on it (the stack slot holding dt is reused by then); the move check still has its dt in xmm6. Logged once: "Climb:".
 // The math is in climblogic.h (unit tested: the thresholds are bit-identical to the game's at 60 FPS and below).
-// F2 Dev > Testing switches each check back to the game's per-frame distance (on by default, not saved).
+// Test only: dev sw=climbfix|movefix=0 the game's per-frame distance, climbsim=<fps> both checks as at that frame rate.
 // #34 (Ivory Citadel statue flight): the portal exit state (PlayerPortalExit, a PlayerFall) runs the move check after
 // it left the portal, so a flight with the stick pushed gets the scaled threshold too; see docs/development.md, known bug #34.
 #include "fixes/climb.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 
@@ -74,20 +75,50 @@ uintptr_t __fastcall UpdateDetour(void* state, float dt) {
     return r;
 }
 
-// xmm0 = 1.5 (just loaded), xmm2 = this frame's squared move.
+// Test only (dev climbsim=<fps>, 0 = off): both limits as they weigh at a higher frame rate than the one running. The checks compare a
+// frame's squared distance (speed * dt)^2 with a limit L; at `sim` FPS it is (speed / sim)^2 against L, the same comparison as
+// (speed * dt)^2 against L * (sim * dt)^2.
+std::atomic<float> g_simFps{0.f};
+float Sim(float dt) {
+    float sim = g_simFps.load(std::memory_order_relaxed);
+    float k = sim > 0.f && dt > 0.f ? sim * dt : 1.f;
+    return k > 1.f ? k * k : 1.f;
+}
+float SimDt(float dt) {
+    float sim = g_simFps.load(std::memory_order_relaxed);
+    return sim > 0.f && dt > 1.f / sim ? 1.f / sim : dt;
+}
+
+CheckStats g_stats;  // game thread, test only
+
+// xmm0 = 1.5 (just loaded), xmm2 = this frame's squared move without its z part (xmm1, added by the hooked addss).
 void OnClimbCheck(safetyhook::Context& ctx) {
-    if (g_climbOn.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = climblogic::ClimbStuckSq(g_climbDt, true);
+    if (g_climbOn.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = climblogic::ClimbStuckSq(SimDt(g_climbDt), true);
+    ctx.xmm0.f32[0] *= Sim(g_climbDt);
+    float moveSq = ctx.xmm2.f32[0] + ctx.xmm1.f32[0], limit = ctx.xmm0.f32[0];
+    g_stats.minSq = g_stats.checks ? std::min(g_stats.minSq, moveSq) : moveSq;
+    g_stats.maxSq = g_stats.checks ? std::max(g_stats.maxSq, moveSq) : moveSq;
+    ++g_stats.checks;
+    if (moveSq < limit) ++g_stats.under;
+    g_stats.limitSq = limit;
 }
 
 // xmm0 = 0.1 (just loaded), xmm6 = the move state's dt.
 void OnMoveCheck(safetyhook::Context& ctx) {
-    if (g_moveOn.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = climblogic::MoveStuckSq(ctx.xmm6.f32[0], true);
+    if (g_moveOn.load(std::memory_order_relaxed)) ctx.xmm0.f32[0] = climblogic::MoveStuckSq(SimDt(ctx.xmm6.f32[0]), true);
+    ctx.xmm0.f32[0] *= Sim(ctx.xmm6.f32[0]);
     if (g_moveListener) g_moveListener(reinterpret_cast<void*>(ctx.rbx), ctx.xmm6.f32[0]);  // rbx = the move state
 }
 }  // namespace
 
 void SetUpdateListener(void (*fn)(void*, float, bool)) { g_listener = fn; }
 void SetMoveListener(void (*fn)(void*, float)) { g_moveListener = fn; }
+CheckStats TestStats(bool reset) {
+    CheckStats s = g_stats;
+    if (reset) g_stats = {};
+    return s;
+}
+void SetTestSimFps(float fps) { g_simFps = fps; }
 void SetTestEnabled(bool on) {
     g_climbOn.store(on);
     g_moveOn.store(on);
@@ -96,12 +127,12 @@ bool TestEnabled() { return g_climbOn.load() && g_moveOn.load(); }
 bool ClimbFix() { return g_climbOn.load(); }
 void SetClimbFix(bool on) {
     if (g_climbOn.exchange(on) != on)
-        logger::Info("Climb: climb stuck check {} (F2 Dev)", on ? "per time (fix)" : "per frame (game)");
+        logger::Info("Climb: climb stuck check {} (test switch)", on ? "per time (fix)" : "per frame (game)");
 }
 bool MoveFix() { return g_moveOn.load(); }
 void SetMoveFix(bool on) {
     if (g_moveOn.exchange(on) != on)
-        logger::Info("Climb: move stuck check {} (F2 Dev)", on ? "per time (fix)" : "per frame (game)");
+        logger::Info("Climb: move stuck check {} (test switch)", on ? "per time (fix)" : "per frame (game)");
 }
 
 void Install() {

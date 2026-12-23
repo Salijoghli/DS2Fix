@@ -997,7 +997,10 @@ uintptr_t __fastcall ManagerUpdateDetour(uint8_t* mgr, float dt) {
 }
 
 // A main scene's update said "still running" (or the probe holds it): true = DS2Fix finished it now (return false).
+bool g_testStuckOn = true;  // game thread; dev sw=scenestuck
+
 bool StuckCheck(uint8_t* inst, const cutscenelogic::Scene& s) {
+    if (!g_testStuckOn) return false;
     double now = timing::Seconds();
     bool same = g_stuck.inst == inst;
     double dt = same ? now - g_stuckLast : 0;
@@ -2012,6 +2015,7 @@ void SetGameKeys(bool on) {
 }
 bool EndGuard() { return g_endGuardOn.load(); }
 
+void SetTestStuckScene(bool on) { g_testStuckOn = on; }
 void SetEndGuard(bool on) {
     if (g_endGuardOn.exchange(on) != on)
         logger::Info("CutsceneSkip: Esc / Start after a scene guard {} (F2 Dev > Testing)", on ? "on" : "off");

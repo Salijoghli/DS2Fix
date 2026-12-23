@@ -106,11 +106,11 @@ bool LiftJumpGame();
 void SetLiftJumpGame(bool on);
 bool RailNoOffset();
 void SetRailNoOffset(bool on);
-// F2 Dev > Testing switch "Soul Splitter: keep the camera" (session only, off by default; dev sw=splitcam): a split /
+// Test only (dev sw=splitcam), always on: a split /
 // rejoin's new camera state keeps the old distance and view (splitcamlogic.h). Any thread.
 bool SplitKeep();
 void SetSplitKeep(bool on);
-// F2 Dev > Testing switch "Construct: the game's aim camera" (#7; session only, on by default; dev sw=constructaim):
+// Test only (#7; dev sw=constructaim), always on:
 // riding a construct, the arm's aim state is left to the game. Off: DS2Fix's on-foot aim camera, as before. Any thread.
 bool ConstructGameAim();
 void SetConstructGameAim(bool on);

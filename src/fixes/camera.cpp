@@ -375,7 +375,7 @@ void NoteAim(uintptr_t state) {  // after the blend step: what the state uses no
 // Riding Despair (see "Aim on the horse"): the normal view with the game's over-the-shoulder offset, or (horse probe
 // only, to compare) the game's own aim camera.
 std::atomic<bool> g_horseGameAim{false};
-std::atomic<bool> g_constructGameAim{true};  // F2 Testing "Construct: the game's aim camera" (#7)
+std::atomic<bool> g_constructGameAim{true};  // #7; test only: dev sw=constructaim
 std::atomic<bool> g_horseAimLogged{false};
 // The riding camera as last rendered before an aim (MatrixDetour, while riding and not aiming): position, own FOV.
 std::atomic<float> g_rideCam[3] = {NAN, NAN, NAN};
@@ -2013,12 +2013,12 @@ bool SplitKeep() { return g_splitKeepOn.load(std::memory_order_relaxed); }
 bool ConstructGameAim() { return g_constructGameAim.load(std::memory_order_relaxed); }
 void SetConstructGameAim(bool on) {
     if (g_constructGameAim.exchange(on) != on)
-        logger::Info("Camera: riding a construct, the arm aims with {} (F2 Dev > Testing)",
+        logger::Info("Camera: riding a construct, the arm aims with {} (test switch)",
                      on ? "the game's own aim camera" : "DS2Fix's on-foot aim camera (as before the #7 fix)");
 }
 void SetSplitKeep(bool on) {
     if (g_splitKeepOn.exchange(on) != on)
-        logger::Info("Camera: a Soul Splitter split / rejoin {} (F2 Dev > Testing)",
+        logger::Info("Camera: a Soul Splitter split / rejoin {} (test switch)",
                      on ? "keeps the camera's distance and view" : "re-frames the camera as the game does");
 }
 void TestOffsetNow(float& height, float& side, bool& rail) {

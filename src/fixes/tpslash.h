@@ -2,8 +2,8 @@
 #include <string>
 
 namespace fixes::tpslash {
-// Teleport Slash lands on the lock-on target when it is a target the skill accepts (see tpslash.cpp). Being tested:
-// F2 Dev > Testing "Teleport Slash: lock-on target first", off by default until checked.
+// Teleport Slash lands on the lock-on target when it is a target the skill accepts (see tpslash.cpp). Always on;
+// SetEnabled is test only (dev sw=tpslash).
 void Install();
 bool Enabled();
 void SetEnabled(bool on);

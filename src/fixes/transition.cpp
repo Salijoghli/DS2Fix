@@ -11,7 +11,7 @@
 // Menu_BG_Loading) define their handlers in frame 1. The category load takes a few frames, so the higher the frame
 // rate, the likelier it lands inside those 33 ms: the high-FPS "white overlay / freeze after leaving a menu".
 //
-// Fix (F2 Testing switch, off until checked): the game's call is held while the function is missing and the movie's
+// Fix (always on; test only: dev transfix=0): the game's call is held while the function is missing and the movie's
 // root still has frames to come (transitionlogic::Decide), and made again from the frame tick once it exists (at most
 // 1 s, then passed as the game made it). Logged: every lost / held call; a transition window up 5 s ("still up").
 // Flag file DS2Fix_transtest (test sessions): every handshake and transition window logged with its time and frames;
@@ -39,7 +39,7 @@ namespace fixes::transition {
 namespace {
 namespace tl = transitionlogic;
 
-std::atomic<bool> g_enabled{false};
+std::atomic<bool> g_enabled{true};
 bool g_trace = false, g_rescue = false;
 Counts g_counts;
 
@@ -87,6 +87,18 @@ bool Drawn(void* root) {
     return false;
 }
 
+// Test only (dev transearly=1): the race the way a very fast load causes it. When the game makes the call, the movie is put
+// back to its first frame without the function; its second frame defines it again 1/30 s later, as at its start.
+std::atomic<bool> g_testEarly{false};
+void MakeEarly(void* root) {
+    __try {
+        gfx::Value one = gfx::Value::Number(1), none;
+        gfx::Invoke(root, "_root.gotoAndPlay", &one, 1);
+        gfx::SetValue(root, "_root.onDesiredUICategoryLoaded", none);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
 // The held call (game thread).
 void* g_heldRoot = nullptr;
 double g_heldSince = 0;
@@ -99,6 +111,7 @@ bool OnInvoke(void* root, const char* path, const gfx::Value*, unsigned n) {
         return false;
     }
     ++g_counts.calls;
+    if (g_testEarly.load(std::memory_order_relaxed)) MakeEarly(root);
     RootInfo r = ReadRootSafe(root);
     bool hold = g_enabled.load(std::memory_order_relaxed) && !g_heldRoot &&
                 tl::Decide(r.defined, r.frame, r.total, 0) == tl::Action::Hold;
@@ -190,6 +203,7 @@ void SetEnabled(bool on) {
     g_enabled = on;
     logger::Info("Transition: hold the menu transition call {}", on ? "on" : "off");
 }
+void SetTestEarly(bool on) { g_testEarly = on; }
 Counts Stats() { return g_counts; }
 
 void Install(const std::wstring& gameDir) {
@@ -204,7 +218,7 @@ void Install(const std::wstring& gameDir) {
         DeleteFileW(flag.c_str());
         g_trace = true;
         g_rescue = std::strstr(buf, "rescue=1") != nullptr;
-        if (std::strstr(buf, "fix=1")) g_enabled = true;
+        if (std::strstr(buf, "fix=0")) g_enabled = false;
     }
     if (!gfx::Install()) {
         logger::Write("Transition: NOT installed (no Scaleform Invoke hook)");
