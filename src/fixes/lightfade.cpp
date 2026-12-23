@@ -19,7 +19,13 @@
 #include "fixes/lightfade.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
 
 #include <safetyhook.hpp>
 
@@ -43,6 +49,34 @@ ULONGLONG g_lastReport = 0;
 int g_reports = 0;
 constexpr int kMaxReports = 8;
 
+// Test only (dev lightwatch): each light's factor as it reaches the colour, compared with the same light's previous one
+// if that was at most kWatchGapMs ago. A step of kWatchStep or more between two frames is a light that pops.
+constexpr ULONGLONG kWatchGapMs = 50;
+constexpr float kWatchStep = 0.25f;
+struct Watched {
+    float last = 1, from = 1, to = 1;  // from / to: its biggest step
+    ULONGLONG at = 0;
+    int steps = 0;
+};
+std::atomic<bool> g_watch{false};
+std::mutex g_watchMutex;
+std::unordered_map<uintptr_t, Watched> g_watched;
+int g_watchFaded = 0;
+
+void WatchLight(uintptr_t light, float f) {
+    if (f != f) return;
+    ULONGLONG now = GetTickCount64();
+    std::lock_guard lock(g_watchMutex);
+    Watched& w = g_watched[light];
+    if (f < 0.999f) ++g_watchFaded;
+    if (w.at && now - w.at <= kWatchGapMs && std::fabs(f - w.last) >= kWatchStep) {
+        ++w.steps;
+        if (std::fabs(f - w.last) > std::fabs(w.to - w.from)) w.from = w.last, w.to = f;
+    }
+    w.last = f;
+    w.at = now;
+}
+
 void OnFadeFinal(SafetyHookContext& ctx) {
     float f = ctx.xmm6.f32[0];
     g_submissions.fetch_add(1, std::memory_order_relaxed);
@@ -54,6 +88,7 @@ void OnFadeFinal(SafetyHookContext& ctx) {
     }
     if (g_enabled.load(std::memory_order_relaxed)) ctx.xmm6.f32[0] = 1.0f;
     else if (g_testFadeAll.load(std::memory_order_relaxed)) ctx.xmm6.f32[0] = 0.0f;
+    if (g_watch.load(std::memory_order_relaxed)) WatchLight(ctx.rsi, ctx.xmm6.f32[0]);
 
     if (g_faded && g_reports < kMaxReports) {
         ULONGLONG now = GetTickCount64();
@@ -75,6 +110,32 @@ void LoadSettings() { g_enabled = config::GetBool(L"Lighting", L"StableLights", 
 void Reload() { LoadSettings(); }
 
 void SetTestFadeAll(bool on) { g_testFadeAll = on; }
+
+std::string TestWatch(bool restart) {
+    std::lock_guard lock(g_watchMutex);
+    std::vector<std::pair<uintptr_t, Watched>> popped;
+    int steps = 0;
+    for (const auto& [light, w] : g_watched)
+        if (w.steps) popped.push_back({light, w}), steps += w.steps;
+    std::sort(popped.begin(), popped.end(), [](const auto& a, const auto& b) {
+        return std::fabs(a.second.to - a.second.from) > std::fabs(b.second.to - b.second.from);
+    });
+    char b[160];
+    std::snprintf(b, sizeof b, "%zu lights, %d faded submissions, %zu lights popped, %d pops", g_watched.size(),
+                  g_watchFaded, popped.size(), steps);
+    std::string out = b;
+    for (size_t i = 0; i < popped.size() && i < 6; ++i) {
+        std::snprintf(b, sizeof b, "; %llx %.2f->%.2f (%d)", static_cast<unsigned long long>(popped[i].first),
+                      popped[i].second.from, popped[i].second.to, popped[i].second.steps);
+        out += b;
+    }
+    if (restart) {
+        g_watched.clear();
+        g_watchFaded = 0;
+        g_watch = true;
+    }
+    return out;
+}
 
 TestState GetTestState() {
     return {static_cast<bool>(g_hook), g_enabled.load(), g_submissions.load(std::memory_order_relaxed),

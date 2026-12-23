@@ -50,6 +50,7 @@
 #include "fixes/arena.h"
 #include "fixes/bloodless.h"
 #include "fixes/leveldefer.h"
+#include "fixes/lightfade.h"
 #include "fixes/rolleyball.h"
 #include "fixes/camera.h"
 #include "fixes/captions.h"
@@ -1120,6 +1121,9 @@ void Execute(void* movie, const std::string& raw) {
     if (cmd == "transearly") {  // test only: the menu transition call comes too early, as on a very fast load (#17)
         transition::SetTestEarly(arg == "1");
         return Note("transearly " + arg);
+    }
+    if (cmd == "lightwatch") {  // test only: lights that popped since the last lightwatch=1 (#67)
+        return Note("lightwatch " + lightfade::TestWatch(arg == "1"));
     }
     if (cmd == "safecap") {  // test only: loading / paused cap override (fps, 0 = none, -1 = the shipped caps)
         framelimiter::SetTestSafeCap(std::atof(arg.c_str()));

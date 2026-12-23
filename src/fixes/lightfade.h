@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace fixes::lightfade {
 void Install();
@@ -16,4 +17,6 @@ TestState GetTestState();
 // faded all of them, so the test can see that the switch reaches the light colour in any scene (the fades the game
 // itself does may hit nothing in view). With stable lights on, lights stay at full brightness as always.
 void SetTestFadeAll(bool on);
+// Test only (dev lightwatch): lights whose brightness factor jumped from one frame to the next since the last restart.
+std::string TestWatch(bool restart);
 }

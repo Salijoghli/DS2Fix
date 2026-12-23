@@ -11,7 +11,7 @@ namespace foundrylogic {
 // What the fix reads once a second in gameplay, per stone. The flags are the level's own save flags (level Z1_LD).
 //                second stone (Rm11)                       third stone (Rm12)
 //   onGround     Z1_LD_Rm11_HeartstoneOnGround             Z1_LD_Rm12_HeartstoneOnGround
-//   obtained     Z1_LD_Rm11_Second_Heartstone_Obtained     Z1_LD_Rm12_ENC_Complete (the corrupted construct's fight)
+//   obtained     Z1_LD_Rm11_Second_Heartstone_Obtained     (nothing: the fight starts with the pickup)
 //   hasStone     HasHeartStoneRm11                         HasHeartStoneRm12
 //   placed       Z1_LD_Rm06_Heartstone_02_Placed           Z1_LD_BossConstructed (Rm06 resets HasHeartStoneRm12)
 //   stoneAtSpot  (not checked)                             the stone lies on the floor of Rm12 (StoneDown)

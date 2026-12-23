@@ -88,6 +88,8 @@
 //   skills[=<class|name>]        test only: log what ability hotkeys 0-7 hold (class, Level, equipped), their keys, the
 //                                skill held or not, wrath now / max, the active gear's radial slot and the gear
 //   transearly=<0|1>            test only: the menu transition call comes before the movie defined its function (#17)
+//   lightwatch[=1]              test only: lights whose brightness jumped (0.25 or more) between two frames since the last
+//                               lightwatch=1, which starts a new count (#67)
 //   safecap=<fps>                test only: loading / paused frames capped at fps instead of 60 / 30 / the fast start
 //                                (0 = uncapped, -1 = back); for the high-FPS menu / loading freeze (#17)
 // Probe (flag file DS2Fix_devtest, read once at launch): its commands run after `delay=<s>` of gameplay, then
