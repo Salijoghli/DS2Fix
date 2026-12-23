@@ -231,14 +231,17 @@ TEST_CASE("captions: one fixed place, moved up only to clear the subtitles and t
     a.Size(2560, 1440);
     CHECK(a.bottom == doctest::Approx(1440 * Anchor::kDefaultBottom));
     double area = 200;
+    // The game's button prompt (its ring) and the boss name banner are below the lines already.
+    CHECK_FALSE(a.Clear({1160, 986, 1400, 1220}, area));
+    CHECK_FALSE(a.Clear({780, 1022, 1780, 1140}, area));
     // Subtitle line below the lines: nothing moves.
     CHECK_FALSE(a.Clear({800, 1200, 1760, 1300}, area));
     // A boss bar that reaches up into the lines' bottom: moved up just above it.
-    CHECK(a.Clear({700, 1110, 1860, 1150}, area));
-    CHECK(a.bottom == doctest::Approx(1110 - 1440 * Anchor::kGap));
+    CHECK(a.Clear({700, 940, 1860, 980}, area));
+    CHECK(a.bottom == doctest::Approx(940 - 1440 * Anchor::kGap));
     double placed = a.bottom;
     // The same bar again, something lower, something beside the column, something far above: no move.
-    CHECK_FALSE(a.Clear({700, 1110, 1860, 1150}, area));
+    CHECK_FALSE(a.Clear({700, 940, 1860, 980}, area));
     CHECK_FALSE(a.Clear({800, 1250, 1700, 1300}, area));
     CHECK_FALSE(a.Clear({0, 1000, 500, 1200}, area));
     CHECK_FALSE(a.Clear({800, 100, 1700, 300}, area));

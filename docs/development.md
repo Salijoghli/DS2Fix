@@ -1159,8 +1159,10 @@ Options for colour blindness, motion sickness and light sensitivity (`[Vision]`,
 default). The maths is in `src/accvisuallogic.h` (unit tested in `tests/test_accvisual.cpp`), the passes in
 `src/fixes/postfx.cpp` next to sharpening.
 
-Gate: flash reduction is disabled until checked in game: `fixes::postfx::kFlashAvailable = false`
-(`postfx.h`) keeps `g_flash` at 0 (no flash pass, shaders or textures), the row is greyed out ("Being designed").
+Gate: `fixes::postfx::kFlashAvailable` (`postfx.h`), on; false keeps `g_flash` at 0 (no flash pass, shaders or textures) and
+greys out the row. Measured on the whole picture at 100 %: Earth's lightning, fastest rise within 6 frames 1.92 -> 0.61 of the
+normal level; the picture at rest as without it; a quick camera turn (55 degrees a second, sunlit canyon) 14 % darker on
+average, 20 % at most, evenly, without visible tiles or trails.
 
 - **No blur at 0 % camera shake.** The game has no motion blur pass (the D3D9 renderer sets up MotionBlur / CameraBlur
   materials but never draws them). The blur players see on hits, landings and slams is the camera shake manager's own:
@@ -4596,8 +4598,9 @@ lowest-priority line, the oldest of those, for a new line of the same or higher 
 world > movement; 2 s hold, 0.5 s fade). Text fields DS2Fix adds to the HUD movie (HUD update listener, game thread):
 `_root.ds2Cap0..2`, depth 15911.., `$MenuFontMedium` 22 (stage units, 1280 x 720 stage) white, `autoSize` centre,
 background box, scaled by Size; glyph check as the boss name's, and an arrow check (`◄►` against U+E000, the missing-glyph
-box): `LineText` puts `◄` / `►` or `<` / `>`, "(behind)". Place (`Anchor`, pixels): bottom of the lowest line at 78 % of
-the screen height; it only moves up, to clear the subtitle line (`subtitles::LineOnScreen`, drawn in the last 250 ms)
+box): `LineText` puts `◄` / `►` or `<` / `>`, "(behind)". Place (`Anchor`, pixels): bottom of the lowest line at 66.5 % of
+the screen height, above the game's button prompts (a grab's ring starts at 68.5 %) and the boss name banner (71 %), which use the
+same middle column (at 78 % the lines covered both); it only moves up, to clear the subtitle line (`subtitles::LineOnScreen`, drawn in the last 250 ms)
 and the boss health bar (`hud::Measured` BossHealth), when they overlap the caption column (middle half of the screen)
 and reach into the lines; never above 50 %; a new screen size starts over. If the fields can't be made, the overlay
 (`Active` / `Draw`, menu.cpp) draws the lines at the same place.

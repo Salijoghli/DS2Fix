@@ -436,7 +436,7 @@ TEST_CASE("item name tags are available; rarity on, level marker off by default"
 TEST_CASE("features not checked in game yet are disabled and their rows greyed out") {
     CHECK(fixes::narration::Available());
     CHECK(fixes::audio::MonoAvailable());
-    CHECK_FALSE(fixes::postfx::FlashAvailable());
+    CHECK(fixes::postfx::FlashAvailable());
     CHECK(fixes::accessinput::LockOnToggleAvailable());  // game test 2026-12-13
     CHECK(fixes::accessinput::HoldToMashAvailable());
     CHECK(fixes::accessinput::AimAssistAvailable());   // game test 2026-12-13
@@ -446,6 +446,7 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     const std::pair<const wchar_t*, const wchar_t*> rows[] = {
         {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
         {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Controls", L"ButtonMashing"},
+        {L"Vision", L"FlashReduction"}, {L"Captions", L"Enabled"},      {L"Captions", L"Size"},
     };
     for (auto& [section, key] : rows) {  // available: the rows can be changed
         CAPTURE(settings::Narrow(section));
@@ -453,10 +454,6 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
         auto& s = Find(section, key);
         CHECK((!s.enabled || s.enabled()));
     }
-    auto& flash = Find(L"Vision", L"FlashReduction");
-    REQUIRE(flash.enabled);
-    CHECK_FALSE(flash.enabled());
-    CHECK(std::string(flash.disabledHint) == "Coming in a later update");
     // The Controller tab's rows other than the master switch wait for it (RemapOn is false in the unit tests).
     // Reset (actions and gear stepping) works with remapping off too: the gear rows do.
     CHECK_FALSE(Find(L"Controller", L"ResetButtons").enabled);
