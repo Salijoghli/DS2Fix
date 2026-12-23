@@ -177,10 +177,10 @@ int Fire(void* obj, const char* event) {  // 1 / 0 = the game's result, -1 = fai
 }
 
 // The flag's value ("True", "False", "" = never set), "?" if the read failed.
-void ReadFlag(void* world, const char* flag, char* out, size_t cap) {
+void ReadFlag(void* world, const char* flag, char* out, size_t cap, const char* levelName = kLevel) {
     Name level = 0, f = 0, v = 0;
     __try {
-        g_nameCtor(&level, kLevel, false);
+        g_nameCtor(&level, levelName, false);
         g_nameCtor(&f, flag, false);
         g_getFlag(nullptr, &v, reinterpret_cast<const Name*>(static_cast<char*>(world) + kWorldName), &level, &f);
         const char* s = v ? g_nameStr(&v) : "";
@@ -401,6 +401,14 @@ bool TestMove(void* obj, const float pos[3]) {
 void TestCounts(int stone, int* fires, int* pickups, int* misses) {
     const StoneState& ss = g_stones[stone < 0 || stone >= kNumStones ? 0 : stone];
     *fires = ss.fires, *pickups = ss.pickups, *misses = ss.misses;
+}
+
+std::string SaveFlag(const char* level, const char* flag) {
+    void* player = g_getFlag && g_nameCtor && g_nameDtor && g_nameStr && g_getPlayer ? Player() : nullptr;
+    void* world = player ? WorldOf(player) : nullptr;
+    char value[32] = "?";
+    if (world) ReadFlag(world, flag, value, sizeof value, level);
+    return value;
 }
 
 void Install() {

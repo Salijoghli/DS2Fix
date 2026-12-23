@@ -35,13 +35,13 @@
 #include <string>
 
 #include "config.h"
-#include "dialogwidelogic.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/menutext.h"
 #include "fixes/rename.h"
 #include "gfx.h"
+#include "gfxdraw.h"
 #include "input.h"
 #include "log.h"
 #include "stonetablelogic.h"
@@ -49,7 +49,7 @@
 namespace fixes::stonetable {
 namespace {
 namespace st = ::stonetable;
-using Value = gfx::Value;
+using namespace gfxdraw;
 
 constexpr const char* kWindow = "ui_merchant/blackrootmenu";
 constexpr const char* kPrompt = "Combinations";
@@ -57,7 +57,6 @@ const std::string kPage = "_root.m_PageMC";
 const std::string kList = kPage + ".ds2fixStones";
 const std::string kName = kPage + ".ds2fixBonusName", kValue = kPage + ".ds2fixBonusValue";
 const std::string kStoneName = kPage + ".ds2fixStoneName";
-constexpr const char* kFmt = "_root.ds2fixStoneFmt";
 constexpr const char *kFontSmall = "$MenuFontSmall", *kFontLarge = "$MenuFontLarge";
 
 // Page coordinates (1280 x 720). The game's box is 153..417 x 195..525, the held stones 175..398, down to 440.
@@ -100,99 +99,14 @@ int g_art = 0;               // the list's box: index into kBoxArt being loaded,
 int g_artFrames = 0;
 int g_logs = 0;
 
-bool Num(void* root, const std::string& path, double& out) { return gfx::GetNumber(root, path.c_str(), out); }
-void Set(void* root, const std::string& path, double v) { gfx::SetNumber(root, path.c_str(), v); }
-void Show(void* root, const std::string& path, bool v) { gfx::SetBool(root, (path + "._visible").c_str(), v); }
-Value N(double v) { return Value::Number(v); }
-Value S(const char* v) { return Value::String(v); }
-bool IsObject(const Value& v) { return (v.type & 0x8F) >= 8 && (v.type & 0x8F) <= 11; }
-
 void Log(const std::string& line) {
     if (g_logs < 60) logger::Write("Stones: " + line);
     ++g_logs;
 }
 
-// A one-line text field in `parent` with the window's own text format (the merchant's name), our font, size and colour.
 bool Field(void* root, const std::string& parent, const std::string& name, double depth, double x, double y, double w,
            const char* font, double size, double color, const char* align) {
-    gfx::Call(root, parent + ".createTextField", {S(name.c_str()), N(depth), N(x), N(y), N(w), N(size * 1.5)});
-    const std::string f = parent + "." + name, model = kPage + ".m_MerchantName";
-    double probe = 0;
-    if (!Num(root, f + "._x", probe)) return false;
-    Value fmt;
-    bool ok = gfx::InvokeResult(root, (model + ".getTextFormat").c_str(), nullptr, 0, fmt) && IsObject(fmt) &&
-              gfx::SetValue(root, kFmt, fmt);
-    gfx::ReleaseValue(fmt);
-    if (!ok) return false;
-    const std::string t = kFmt;
-    gfx::SetString(root, (t + ".align").c_str(), align);
-    gfx::SetString(root, (t + ".font").c_str(), font);
-    Set(root, t + ".size", size);
-    Set(root, t + ".color", color);
-    double embed = 1;
-    Num(root, model + ".embedFonts", embed);
-    gfx::SetBool(root, (f + ".embedFonts").c_str(), embed != 0);
-    for (const char* off : {".selectable", ".multiline", ".wordWrap", ".html"}) gfx::SetBool(root, (f + off).c_str(), false);
-    Value fv;
-    if (gfx::GetValue(root, kFmt, fv)) gfx::Invoke(root, (f + ".setNewTextFormat").c_str(), &fv, 1);
-    gfx::ReleaseValue(fv);
-    return true;
-}
-
-// The text already in the field at another size.
-void Resize(void* root, const std::string& f, double size) {
-    Value fmt;
-    if (gfx::InvokeResult(root, (f + ".getTextFormat").c_str(), nullptr, 0, fmt) && IsObject(fmt) &&
-        gfx::SetValue(root, kFmt, fmt)) {
-        Set(root, std::string(kFmt) + ".size", size);
-        Value fv;
-        if (gfx::GetValue(root, kFmt, fv)) gfx::Invoke(root, (f + ".setTextFormat").c_str(), &fv, 1);
-        gfx::ReleaseValue(fv);
-    }
-    gfx::ReleaseValue(fmt);
-}
-
-double Width(void* root, const std::string& f) {
-    double w = 0;
-    Num(root, f + ".textWidth", w);
-    return w;
-}
-
-// The field's text, made smaller until it fits `width` (long names in other languages). Returns its width.
-double Text(void* root, const std::string& f, const char* text, double size, double width) {
-    gfx::SetString(root, (f + ".text").c_str(), text);
-    double w = Width(root, f);
-    for (double s = size - 1; w > width && s > size * 0.6; s -= 1) {
-        Resize(root, f, s);
-        w = Width(root, f);
-    }
-    return w;
-}
-
-void Clip(void* root, const std::string& parent, const std::string& name, double depth) {
-    gfx::Call(root, parent + ".createEmptyMovieClip", {S(name.c_str()), N(depth)});
-}
-
-// A filled rectangle; rough: with the uneven ink edge of the game's boxes.
-void Fill(void* root, const std::string& clip, double w, double h, double color, double alpha, bool rough) {
-    constexpr double kStep = 6;
-    gfx::Call(root, clip + ".beginFill", {N(color), N(alpha)});
-    gfx::Call(root, clip + ".moveTo", {N(0), N(0)});
-    if (rough) {
-        int n = 0;
-        auto edge = [&] { return ::dialogwide::InkEdge(++n) * 1.5; };
-        auto to = [&](double x, double y) { gfx::Call(root, clip + ".lineTo", {N(x), N(y)}); };
-        for (double x = kStep; x < w; x += kStep) to(x, -edge());
-        for (double y = 0; y < h; y += kStep) to(w + edge(), y);
-        for (double x = w; x > 0; x -= kStep) to(x, h + edge());
-        for (double y = h; y > 0; y -= kStep) to(-edge(), y);
-    } else {
-        gfx::Call(root, clip + ".lineTo", {N(w), N(0)});
-        gfx::Call(root, clip + ".lineTo", {N(w), N(h)});
-        gfx::Call(root, clip + ".lineTo", {N(0), N(h)});
-    }
-    gfx::Call(root, clip + ".lineTo", {N(0), N(0)});
-    gfx::Call(root, clip + ".endFill");
+    return gfxdraw::Field(root, kPage + ".m_MerchantName", parent, name, depth, x, y, w, font, size, color, align);
 }
 
 // The list's box in the game's own art: the texture in a clip, cut to the box and stretched to the list's width.

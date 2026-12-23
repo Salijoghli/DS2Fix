@@ -119,6 +119,7 @@
 
 #include "config.h"
 #include "diag/perf.h"
+#include "fixes/devtools.h"
 #include "fixes/dialogwide.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -129,6 +130,7 @@
 #include "hudhidelogic.h"
 #include "hudpresetlogic.h"
 #include "hudstartlogic.h"
+#include "mazebooklogic.h"
 #include "minimapmovelogic.h"
 #include "gfx.h"
 #include "input.h"
@@ -154,7 +156,11 @@ struct Element {
 };
 // [HUD] part rows (hudhidelogic.h), in hudhide::Part order: Auto / Always / Hidden.
 std::atomic<int> g_mode[hudhide::kPartCount] = {};
-bool PartHidden(int part) { return g_mode[part].load(std::memory_order_relaxed) == hudhide::kHidden; }
+std::atomic<bool> g_noMap{false};  // Death is in a level the game has no map of (UpdateNoMap)
+bool PartHidden(int part) {
+    return g_mode[part].load(std::memory_order_relaxed) == hudhide::kHidden ||
+           (part == hudhide::kMinimap && g_noMap.load(std::memory_order_relaxed));
+}
 // Widgets hidden with SetVisible(false) (Hidden). The other parts are hudcanvas / own-movie clips: the Soul Splitter
 // prompt (ApplySplitterPrompt), the wrath quick menu, the potion slots, the health bars and the minimap's picture
 // (ApplyHiddenClips).
@@ -2485,7 +2491,33 @@ void ApplyHiddenClip(void* root, HiddenClip& c, bool hide, bool visibleAfter) {
     }
 }
 
+// The levels of the Soul Arbiter's Maze have no map: the minimap (picture and markers) is hidden there. Where Death is comes
+// from the once-a-second snapshot, so it is looked at twice a second.
+void UpdateNoMap() {
+    static double next = 0;
+    const double now = timing::Seconds();
+    if (now < next) return;
+    next = now + 0.5;
+    const wherelogic::Snapshot w = devtools::WhereNow();
+    if (!w.ok) return;
+    bool none = false;
+    if (w.mapArea == "Z2_MD5") {
+        const wherelogic::Spot s = wherelogic::Locate(w.world, w.pos);
+        none = s.region >= 0 && ::mazebook::NoMap(devplaces::kRegions[s.region].name);
+    }
+    if (none == g_noMap.load(std::memory_order_relaxed)) return;
+    g_noMap.store(none);
+    logger::Info("HUD: minimap {}", none ? "hidden (the maze's levels have no map)" : "back (out of the maze's levels)");
+    for (auto& e : g_elements) {
+        if (e.part != hudhide::kMinimap) continue;
+        const bool was = e.hide;
+        e.hide = PartHidden(e.part);
+        if (was && !e.hide) e.reshow = true;
+    }
+}
+
 void ApplyHiddenClips(void* hud) {
+    UpdateNoMap();
     void* root = MainHudRoot(hud);
     if (!root) return;
     if (!g_wrathIdLogged) {  // which control the Hud's HudWrathID names (for the notes; the clip path does the hiding)

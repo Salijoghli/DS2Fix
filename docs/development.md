@@ -22,7 +22,7 @@ tag their facts: **[C]** confirmed from code or data, **[L]** likely, **[U]** un
 | [HUD](#hud) | [How HUD hiding works](#how-hud-hiding-works), [How the boss name works](#how-the-boss-name-works), [The HUD in its layout from the first frame](#the-hud-in-its-layout-from-the-first-frame), [DS2Fix's own viewport coming back as the game's](#ds2fixs-own-viewport-coming-back-as-the-games), [The gear icon's measured content](#the-gear-icons-measured-content), [The gear icon's companions and the potion slots on wide screens](#the-gear-icons-companions-and-the-potion-slots-on-wide-screens), [Movies drawn lately (`hud::RecentMovies`)](#movies-drawn-lately-hudrecentmovies), [How the damage numbers guard works](#how-the-damage-numbers-guard-works), [How the high-damage fix works](#how-the-high-damage-fix-works), [How the UI memory fix works](#how-the-ui-memory-fix-works) |
 | [Map and minimap](#map-and-minimap) | [How the world map fix works](#how-the-world-map-fix-works), [How the minimap markers work](#how-the-minimap-markers-work-wide-screens-20) |
 | [DS2Fix's menus and the game's menus](#ds2fixs-menus-and-the-games-menus) | [How the menu works](#how-the-menu-works), [How the Mod Settings page works](#how-the-mod-settings-page-works), [The game's menus behind the Mod Settings page](#the-games-menus-behind-the-mod-settings-page), [How Restart from checkpoint works](#how-restart-from-checkpoint-works), [The pause menu on wide screens](#the-pause-menu-on-wide-screens-issue-5), [Pause menu rows after a resolution change while it is open](#pause-menu-rows-after-a-resolution-change-while-it-is-open), [The health block on the Character Stats panel](#the-health-block-on-the-character-stats-panel-wide-screens-issue-3), [How the menu text size and the item name tags work](#how-the-menu-text-size-and-the-item-name-tags-work) |
-| [Inventory, items and loot](#inventory-items-and-loot) | [How the item panel explanations work](#how-the-item-panel-explanations-work), [How the inventory size works](#how-the-inventory-size-works), [How turning Death in the inventory works](#how-turning-death-in-the-inventory-works), [How the armor and weapon appearance works](#how-the-armor-and-weapon-appearance-works), [How weapon renaming works](#how-weapon-renaming-works), [How the sacrifice carry-over works](#how-the-sacrifice-carry-over-works), [How Blackroot's combinations work](#how-blackroots-combinations-work), [How the relic rewards work](#how-the-relic-rewards-work), [How the shop popup fix works](#how-the-shop-popup-fix-works), [How the game rolls loot](#how-the-game-rolls-loot), [Chest loot bands](#chest-loot-bands-srcfixeschestbandscpp), [Cut content](#cut-content), [Cut weapons in chests](#cut-weapons-in-chests-srcfixescutweaponscpp) |
+| [Inventory, items and loot](#inventory-items-and-loot) | [How the item panel explanations work](#how-the-item-panel-explanations-work), [How the inventory size works](#how-the-inventory-size-works), [How turning Death in the inventory works](#how-turning-death-in-the-inventory-works), [How the armor and weapon appearance works](#how-the-armor-and-weapon-appearance-works), [How weapon renaming works](#how-weapon-renaming-works), [How the sacrifice carry-over works](#how-the-sacrifice-carry-over-works), [How Blackroot's combinations work](#how-blackroots-combinations-work), [How the Soul Arbiter's Maze book works](#how-the-soul-arbiters-maze-book-works), [How the relic rewards work](#how-the-relic-rewards-work), [How the shop popup fix works](#how-the-shop-popup-fix-works), [How the game rolls loot](#how-the-game-rolls-loot), [Chest loot bands](#chest-loot-bands-srcfixeschestbandscpp), [Cut content](#cut-content), [Cut weapons in chests](#cut-weapons-in-chests-srcfixescutweaponscpp) |
 | [Input and controller](#input-and-controller) | [How key combos work](#how-key-combos-work), [Controller bindings](#controller-bindings), [How the accessibility input options work](#how-the-accessibility-input-options-work) |
 | [Sound, subtitles and narration](#sound-subtitles-and-narration) | [How the sound fix works](#how-the-sound-fix-works), [How the subtitle options work](#how-the-subtitle-options-work), [How menu narration works](#how-menu-narration-works) |
 | [Enemies, Dust and puzzle rescues](#enemies-dust-and-puzzle-rescues) | [How enemy level scaling works](#how-enemy-level-scaling-works), [How the enemy randomizer works](#how-the-enemy-randomizer-works), [How the Dust fix works (frozen in the air)](#how-the-dust-fix-works-frozen-in-the-air), [How the stuck puzzle rescues work (push balls, Karn)](#how-the-stuck-puzzle-rescues-work-push-balls-karn), [How the three hang fixes work (#48 Phasewalker, #19 stuck scene, #18 invisible menu)](#how-the-three-hang-fixes-work-48-phasewalker-19-stuck-scene-18-invisible-menu) |
@@ -3924,6 +3924,38 @@ to 475 for it, and the clip `ds2fixStones` with the list. The slots are read at 
 
 Logged: `Stones: window set up ...`, `Stones: <n> red, <n> blue, <n> yellow placed: <bonus>`, `Stones: list of combinations
 opened / closed`.
+
+### How the Soul Arbiter's Maze book works
+
+`src/fixes/mazebook.cpp`, table and rules in `src/mazebooklogic.h` (`test_mazebook`), drawing helpers shared with Blackroot's window
+in `src/gfxdraw.h`.
+
+**The maze.** `z2_world` has one `plinthmanager` per level (regions `Z2_MD5_Rm02`, `Rm04` ... `Rm20`): `PortalNames` are its four
+portals in the order north, south, east, west; `Sequences` holds two lists of portal numbers, one with the next level's
+waypoint, one with the secret room's. `zone02_md5/plinthmanager` (`media/scripts.obsp`) adds each portal used to
+`currentSequence` and compares it number by number. The scrolls (`$Item.Quest.MazeScroll_LevelNN[_Special].PickupDetails`)
+say the same for 19 of the 20 ways; level 5's secret scroll says W S N, the level data W N S. Published guides have W N S too;
+that way was not walked in the game for this.
+Secret rooms hold a `chest_normal_loot_large`, on level 5 `legd_pickup_blackdemise`. The Soul Arbiter: `items/talisman_gold`
+(given by the level script) and the table `Loot_Boss_SoulArbiter` with the Executioner's Hooks.
+
+**The book.** Window `ui_arbiter/arbiterbookbase`, movie `ui_arbiter/ArbiterBook.swf`. Its rows `m_PageMC.m_Item1..10` get
+`{level, levelComplete, secretComplete}` from the script's `getLevelStatusString` (save flags `Z2_MD5_RmNN_Unlocked` and
+`_PlayerGotSecret`).
+- **The marks.** `ArbiterListItemRenderer.updateAfterStateChange` sets `m_LevelComplete` / `m_SecretComplete` visible or not only
+  `if (m_Background != null)`, and the row's sprite has no part of that name, so both words always show. The data is right;
+  DS2Fix applies it to the rows at every draw (each change of a row's look puts fresh texts in). The movie marks a level when
+  the next one is reached, so the last one never; there the flag `Z2_MD5_Rm11_Enc_Complete` counts.
+- **The list.** A clip `ds2fixMaze` over the two boxes on the right. The way letters come from level 1's two scrolls, so they are
+  the ones of the game's language; the order is always the table's.
+- **The prompt.** The window's script sets only Accept and Back on the bar and its movie ignores CONTEXT2, so all three prompts
+  are shown through `navbar::SetPrompts` while the book is open.
+
+**The minimap** is hidden while Death's region is one of the levels (`mazebook::NoMap`, `UpdateNoMap` in hud.cpp, looked at twice a
+second), the same way as with `[HUD] Minimap = Hidden`: the widget for its markers, the clip for its picture.
+
+Logged: `Maze: level <n>: <way> | <secret> | <reward>`, `Maze: levels (C complete, S secret found): ...`, `Maze: directions opened /
+closed`, `HUD: minimap hidden (the maze's levels have no map)` / `back (...)`.
 
 ### How the relic rewards work
 

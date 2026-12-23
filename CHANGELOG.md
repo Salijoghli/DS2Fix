@@ -18,6 +18,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   out are dimmed. The list follows **Menu text size**.
 - **Letters on stones** (Accessibility > Vision, off by default): P, M or R on Blackroot's three kinds of stones, which
   otherwise differ only in colour, and the name of the stone you are on. Also on while the colour-blind filter is on.
+- **The Soul Arbiter's Maze tells you the way**: **Directions** (Y, Tab or a click) in the book at its entrance lists all ten
+  levels: the way to the stairs, the way to the secret room and what waits there.
 - **Ostegoth shows what a Lost Relic gives** before you sell it: gilt, health and wrath, or skill points, for the relics you
   have and for a single one. More Info has the extra for the last of its kind.
 
@@ -39,6 +41,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Fixes
 - **Skeleton bones no longer stop Death**: a killed skeleton's bones lie around for a few seconds, and a few of them together
   could hold him like a wall. He walks through them now; they look as before.
+- **The Soul Arbiter's Maze**: its book called every level Complete and its Secret found, also the ones you had never finished.
+  Now only what you have done is marked. The minimap, an empty circle inside the maze's levels, is hidden there.
 - **Mod Settings**: clicking the lowest row of a page that scrolls changes it, instead of only moving the page. The strip with
   the tab icons no longer has an empty end when you play with the keyboard.
 - **Controller remapping**: the prompts in the game (the button over Talk, "Switch Forms" and the others) show the button you
