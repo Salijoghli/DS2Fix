@@ -104,7 +104,7 @@ void OnFadeFinal(SafetyHookContext& ctx) {
     }
 }
 
-void LoadSettings() { g_enabled = config::GetBool(L"Lighting", L"StableLights", false); }
+void LoadSettings() { g_enabled = config::GetBool(L"Lighting", L"StableLights", true); }
 }  // namespace
 
 void Reload() { LoadSettings(); }
