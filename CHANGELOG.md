@@ -61,8 +61,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   is closer to his height. The game often picked the other one.
 - **Render scale below 100 %**: lamps and candles lit the wrong places, so dark rooms were partly black, and the glow of bright
   things came from the wrong part of the picture. Both look as at full size now.
-- **The Foundry, third heartstone**: Karn is really asked again now when he leaves the corrupted heartstone lying. The fix was in
-  since v0.6.1, but it waited for the fight in that room to be over, and that fight only starts once he has the stone.
+- **The Foundry, all three heartstones**: Karn is asked again when he leaves one lying for 30 seconds. New for the first one (the room
+  doesn't collapse a second time), and it really works for the third now: that fix was in since v0.6.1, but it waited for the
+  fight in that room to be over, and the fight only starts once he has the stone.
 - **Blackroot on wide screens**: the black bar behind his name goes on to the screen's edge, as in the other menus.
 
 ## v1.0.0
