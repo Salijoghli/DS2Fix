@@ -16,7 +16,7 @@
 namespace scalinglogic {
 
 constexpr int kMaxLevel = 100;     // sanity bound; the game's own cap (MaxNGPPlayerLevel) is far below this
-constexpr int kMaxBelow = 10;      // LevelsBelow range 1..kMaxBelow
+constexpr int kMaxBelow = 10;      // BelowYou range 0..kMaxBelow
 constexpr int kDefaultBelow = 2;
 
 enum class Mode { Match, Below };

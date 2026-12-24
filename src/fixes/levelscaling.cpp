@@ -484,15 +484,12 @@ void OnTick() {
 }  // namespace
 
 bool Enabled() { return kAvailable && config::GetBool(kSection, L"Enabled", false); }
-bool BelowModeEnabled() {
-    return Enabled() && _wcsicmp(config::GetString(kSection, L"Mode").c_str(), L"Below") == 0;
-}
 
 void Reload() {
     bool enabled = kAvailable && config::GetBool(kSection, L"Enabled", false);
-    int mode = _wcsicmp(config::GetString(kSection, L"Mode").c_str(), L"Below") == 0 ? 1 : 0;
-    int below = config::GetInt(kSection, L"LevelsBelow", scalinglogic::kDefaultBelow);
-    below = scalinglogic::Clamp(below, 1, scalinglogic::kMaxBelow);
+    // Not the old LevelsBelow: ini files from 1.0 carry a 2 there that never counted (Mode = Match).
+    int below = scalinglogic::Clamp(config::GetInt(kSection, L"BelowYou", 0), 0, scalinglogic::kMaxBelow);
+    const int mode = below > 0 ? 1 : 0;  // 0 levels below = the player's own level
     bool bosses = config::GetBool(kSection, L"Bosses", false);
     bool changed = enabled != g_enabled || mode != g_mode || below != g_below || bosses != g_bosses;
     g_enabled = enabled;

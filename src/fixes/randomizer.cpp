@@ -498,7 +498,8 @@ void StepPackages(double now) {
 
 // ---- hooks (game thread)
 
-void* __fastcall SpawnDetour(void* sp, void** out) {
+// extra: 0 = the spawn point's own enemy, 1.. = one more of it (another draw).
+void* SpawnOne(void* sp, void** out, int extra) {
     if (!g_enabled || !sp || !OnGameThread()) return g_spawnHook.call<void*>(sp, out);
     double now = timing::Seconds();
     Observe(sp, now);
@@ -520,6 +521,7 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
     Pos(sp, &at);
     std::string point = PointName(sp, pn, sizeof pn) ? std::string(pn)
                                                      : std::format("spawn point at ({:.0f}, {:.0f}, {:.0f})", at.x, at.y, at.z);
+    if (extra) point += "#" + std::to_string(extra);
     ++g_spawnCounter;
     req.key = g_stable ? rl::StableKey(g_seed, point) : rl::RandomKey(g_nonce, g_spawnCounter);
 
@@ -598,8 +600,46 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
         if (info.monster) info.level = ReadLevel(info.monster);
         LogSkip(point, req.cls, d.outcome);
     }
-    if (g_testListener) g_testListener(info);
+    if (g_testListener && !extra) g_testListener(info);
     return result;
+}
+
+std::atomic<double> g_amount{1};
+std::atomic<int> g_extras{0};
+constexpr int kXpScale = 0x158;  // AISpawnPoint: float, copied to the enemy
+
+void ReleaseSpawned(void* h) { levelscaling::test::Release(h); }
+
+// More enemies: the extra ones first, the spawn point's own one last, so that everything that follows its enemy (the fight that
+// waits for it to die, the respawn, the scripts) follows the original. The extra ones carry no scripted name and half the XP.
+void* __fastcall SpawnDetour(void* sp, void** out) {
+    const double amount = g_amount.load(std::memory_order_relaxed);
+    if (amount > 1 && sp && OnGameThread()) {
+        Name cls = 0, npc = 0, xp = 0;
+        if (ReadName(sp, kClassToSpawn, &cls) && cls && ReadName(sp, kNpcName, &npc) && ReadName(sp, kXpScale, &xp)) {
+            const std::string c = rl::Lower(Text(&cls));
+            char pn[160];
+            const std::string point = PointName(sp, pn, sizeof pn) ? pn : "";
+            const int n = rl::Extras(amount, rl::GroupOf(c), rl::StableKey(g_seed, "more " + point));
+            for (int i = 1; i <= n; ++i) {
+                float half = 0;
+                std::memcpy(&half, &xp, sizeof half);
+                half *= rl::kExtraXp;
+                if (npc) WriteName(sp, kNpcName, 0);
+                std::memcpy(static_cast<char*>(sp) + kXpScale, &half, sizeof half);
+                void* one = nullptr;
+                SpawnOne(sp, &one, i);
+                std::memcpy(static_cast<char*>(sp) + kXpScale, &xp, sizeof half);
+                if (npc) WriteName(sp, kNpcName, npc);
+                if (one) {
+                    ++g_extras;
+                    if (g_extras <= 300) logger::Info("MoreEnemies: {} ({}): one more, {}", point, c, Hex(one));
+                    ReleaseSpawned(one);
+                }
+            }
+        }
+    }
+    return SpawnOne(sp, out, 0);
 }
 
 void __fastcall TickDetour(void* sp, float dt) {
@@ -644,6 +684,9 @@ void Reload() {
     bool enabled = (kAvailable || g_forTest) && (game || _wcsicmp(from.c_str(), L"Same area") == 0);
     bool stable = config::GetBool(kSection, L"Stable", true);
     int seed = config::GetInt(kSection, L"Seed", 1);
+    const std::wstring more = config::GetString(kSection, L"Amount");
+    const double amount = kAvailable || g_forTest ? rl::AmountOf(std::string(more.begin(), more.end())) : 1;
+    if (g_amount.exchange(amount) != amount) logger::Info("MoreEnemies: {}x", amount);
     if (seed < 0 || seed > 9999) seed = 1;
     bool was = g_enabled.exchange(enabled);
     bool wasStable = g_stable.exchange(stable);
