@@ -34,4 +34,9 @@ struct Spawn {
 };
 void SetTestListener(void (*fn)(const Spawn&));
 int Swaps();  // swaps since the game started
+// Test only (dev rndwhole / rndforce / classload): draw from every listed type of the game (2: also for enemies with an
+// NPCName; force: always this type), load one type as the spawn would and time it, and the list of types.
+std::string SetTestWhole(int mode, const std::string& force);
+std::string TestLoadClass(const std::string& cls);
+std::string TestTypes();
 }  // namespace fixes::randomizer

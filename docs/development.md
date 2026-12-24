@@ -4888,6 +4888,19 @@ as they are.
 Not randomized: enemies placed as objects of their own (above) and the horde spawners' enemies (`0x140740838` creates
 them directly, not through `AISpawnPoint::spawn`).
 
+**Types from the whole game** (test only so far). Three things a type from elsewhere needs:
+
+1. *Its resource package.* The script class of any type can be created anywhere (all 58 in 1 to 5 ms), but its model, animations and
+   sounds are in a resource package (`media/manifest.bin`, one per class package: "legion", "skeleton", ...) that a level loads
+   only for the types it lists. Without it the enemy is there, in combat, invisible and unable to move. `respackage.cpp` asks the
+   game's package manager for it the way a picked-up weapon does (`kPackageId`, `kPackageLoadUse`): in the background, with
+   what it depends on; it stays loaded across worlds.
+2. *An entrance it knows.* A spawn point's `SpawnEmergeState` (`spawnceiling`, `spawnvertical`, `spawnhollow`) is a move of the original;
+   another type waits in it for good (script state SpawnEmerge). For the call the state is cleared, so the type uses its own
+   default: from a ceiling point it drops to the floor, from a wall niche it walks out.
+3. *The level of the type it stands in for.* The region table often has no fitting value for it (level 31 or 1 beside level
+   27 skeletons). `OwnLevel` asks the table with the original type's column and sets that level before the object's init.
+
 ### How the skeleton bones fix works
 
 A killed skeleton falls apart into loose ragdoll bones. Until the game removes the dead skeleton some seconds later, each

@@ -45,12 +45,15 @@
 
 #include "bosslogic.h"
 #include "diag/diag.h"
+#include "d3d9hook.h"
 #include "devplaces_list.h"
 #include "fixes/appearance.h"
 #include "fixes/arena.h"
 #include "fixes/bloodless.h"
 #include "fixes/leveldefer.h"
 #include "fixes/lightfade.h"
+#include "fixes/randomizer.h"
+#include "fixes/respackage.h"
 #include "fixes/rolleyball.h"
 #include "fixes/camera.h"
 #include "fixes/captions.h"
@@ -1122,6 +1125,24 @@ void Execute(void* movie, const std::string& raw) {
         transition::SetTestEarly(arg == "1");
         return Note("transearly " + arg);
     }
+    if (cmd == "rndwhole") {  // test only: rndwhole=<0|1|2>[/<class>]
+        size_t bar = arg.find('/');
+        return Note(randomizer::SetTestWhole(std::atoi(arg.c_str()), bar == std::string::npos ? "" : arg.substr(bar + 1)));
+    }
+    if (cmd == "pkgload") {  // test only: pkgload=<package>[,<package>...]: the game loads them in the background
+        std::vector<int> ids;
+        std::string out;
+        for (size_t at = 0; at <= arg.size();) {
+            size_t comma = std::min(arg.find(',', at), arg.size());
+            std::string one = Trim(arg.substr(at, comma - at));
+            int id = respackage::Id(one);
+            out += " " + one + "=" + std::to_string(id);
+            if (id >= 0) ids.push_back(id);
+            at = comma + 1;
+        }
+        return Note("pkgload" + out + (respackage::Load(ids) ? ": asked for" : ": nothing asked for"));
+    }
+    if (cmd == "classload") return Note(arg.empty() ? randomizer::TestTypes() : randomizer::TestLoadClass(arg));
     if (cmd == "lightwatch") {  // test only: lights that popped since the last lightwatch=1 (#67)
         return Note("lightwatch " + lightfade::TestWatch(arg == "1"));
     }
@@ -1162,6 +1183,7 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "menustuck") menustuck::SetTestEnabled(on);
         else if (name == "scenestuck") cutsceneskip::SetTestStuckScene(on);
         else if (name == "rays") postfx::SetTestRaysFix(on);
+        else if (name == "rsview") d3d9hook::SetTestViewportFix(on);
         else if (name == "heartstone") foundry::SetTestEnabled(on);
         else if (name == "keysave") keybinds::SetTestSaveEnabled(on);
         else if (name == "gnomad") gnomad::SetTestEnabled(on);
