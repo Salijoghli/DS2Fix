@@ -1,15 +1,15 @@
 // Junk: the player marks items in the inventory and sells them there, without a merchant.
 //
-// - J (left stick click) marks the highlighted item, or takes the mark off. Not for the equipped piece, nor for what the game
-//   doesn't let him drop (the entry's own canDrop), nor for potions and the like. Marked tiles say "Junk" in their lower
-//   left corner.
-// - K (right stick click) shows how many are marked and what they bring; a second press within 4 s sells them: each is
-//   taken out with the game's own Container::removeItem and the gilt goes to the player as from a merchant, but only a share
-//   ([Shop] JunkPercent, 40) of what a merchant pays (20 % of the item's value, item vtable +0x470).
+// - The item menu (Accept on an item: Equip, Drop, ...) has "Mark as junk", or "Not junk" for a marked one. Not for the
+//   equipped piece, nor for what the game doesn't offer to drop, nor for potions and the like. Marked tiles say "Junk" in
+//   their lower left corner.
+// - While something is marked, in whatever category, the bar at the bottom has "Sell junk (N)" (K, right stick click, or a
+//   click on it; navbar::SetExtra). The game's own Yes / No box asks (native::AskInInventory); on Yes each item is taken out
+//   with the game's own Container::removeItem and the gilt goes to the player as from a merchant, but only a share ([Shop]
+//   JunkPercent, 40) of what a merchant pays (20 % of the item's value, item vtable +0x470).
 // - A marked item that is equipped by then is skipped and keeps its mark.
 // - The marks are kept in DS2Fix_junk.txt next to the game (junklogic.h, Key: class, name, level, value). Nothing is ever
 //   marked or sold by itself.
-// - The line under the button bar names both keys for the device used last.
 #include "fixes/junk.h"
 
 #include <windows.h>
@@ -21,6 +21,8 @@
 #include <cstdio>
 #include <format>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "config.h"
@@ -30,6 +32,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/navbar.h"
 #include "fixes/rename.h"
 #include "gfx.h"
 #include "gfxdraw.h"
@@ -37,6 +40,7 @@
 #include "junklogic.h"
 #include "log.h"
 #include "memory.h"
+#include "menu/native.h"
 #include "patches.h"
 #include "scriptvm.h"
 #include "timing.h"
@@ -51,26 +55,24 @@ const std::string kPage = "_root.m_PageMC";
 const std::string kSel = kPage + ".m_ItemSelection";
 const std::string kInv = kSel + ".m_Inventory";
 const std::string kModel = kSel + ".m_ItemHeader.textField";
-const std::string kLine = kPage + ".ds2fixJunk";
 constexpr const char* kFont = "$MenuFontMedium";
-constexpr double kLineX = 100, kLineY = 664, kLineW = 900, kLineSize = 18;  // page coordinates (1280 x 720)
-constexpr double kTagSize = 13, kTagColor = 0xFFE070, kGrey = 0xB0B0B0, kWhite = 0xFFFFFF;
+constexpr double kTagSize = 13, kTagColor = 0xFFE070;
 constexpr int kTiles = 42;
 constexpr int kValueSlot = 0x470;      // item vtable: float value()
 constexpr int kEquippedByte = 0x330;   // EquippableItem: Equipped
 using RemoveItem_t = void(__fastcall*)(void* container, void** item);  // the handle's reference is consumed
 RemoveItem_t g_remove = nullptr;
 
-std::atomic<bool> g_on{true}, g_front{false}, g_mark{false}, g_sell{false};
+std::atomic<bool> g_on{true}, g_front{false}, g_press{false};  // g_press: the Sell junk key
 std::atomic<int> g_percent{jl::kDefaultPercent};
 std::wstring g_file;
 // Game thread.
 std::atomic<DWORD> g_gameThread{0};
 jl::Marks g_marks;
 void* g_window = nullptr;
-bool g_failed = false, g_built = false, g_wasPad = false;
-double g_askUntil = 0, g_noteUntil = 0;
-std::string g_note, g_shown;
+bool g_failed = false, g_sell = false, g_retag = false;
+void* g_popupItem = nullptr;  // the item the item menu was opened for; only compared and used while that menu is up
+bool g_asking = false;  // Draw makes the movie call the game: the question is put inside that call (OnExternal)
 int g_frame = 0;
 
 void Load() {
@@ -139,67 +141,18 @@ Lot Marked() {
 void Sound(void* root, const char* name) {
     gfx::Call(root, "_root.PlaySound", {Value::Bool(true), S(name), S("")});
 }
-void Note(std::string text) {
-    g_note = std::move(text);
-    g_noteUntil = timing::Seconds() + 3;
-}
-
 std::string Tile(int k) { return kInv + ".m_InventoryListRenderer" + std::to_string(k + 1); }
 
-// The item a tile shows (null: none), and whether the game lets the player drop it.
-void* TileItem(void* root, int k, bool* canDrop = nullptr) {
+void* TileItem(void* root, int k) {  // the item a tile shows (null: none)
     std::string container;
-    double index = -1, drop = 0;
+    double index = -1;
     const std::string d = Tile(k) + ".data";
     if (!gfx::GetString(root, (d + ".container").c_str(), container) || !Num(root, d + ".containerIndex", index)) return nullptr;
-    if (canDrop) *canDrop = Num(root, d + ".canDrop", drop) && drop != 0;
     return rename::FindItem(container.c_str(), static_cast<int>(index));
 }
 
-void ToggleMark(void* root) {
-    double sel = -1;
-    if (!Num(root, kInv + ".m_InventoryList.selectedIndex", sel) || sel < 0) return;
-    for (int k = 0; k < kTiles; ++k) {
-        double index = -1;
-        if (!Num(root, Tile(k) + ".index", index) || index != sel) continue;
-        bool canDrop = false;
-        void* item = TileItem(root, k, &canDrop);
-        if (!item) {
-            std::string c;
-            double at = -1;
-            gfx::GetString(root, (Tile(k) + ".data.container").c_str(), c);
-            Num(root, Tile(k) + ".data.containerIndex", at);
-            logger::Info("Junk: no item behind tile {} (container '{}', index {})", k + 1, c, at);
-            return;
-        }
-        const std::string name = rename::Translate(rename::DisplayName(item));
-        if (!rename::IsEquippable(item) || Equipped(item) || !canDrop) {
-            Sound(root, "UI_error");
-            Note(rename::IsEquippable(item) && Equipped(item) ? name + " is equipped" : name + " can't be sold");
-            return;
-        }
-        const bool now = g_marks.Toggle(KeyOf(item));
-        Save();
-        Sound(root, now ? "UI_info_window_opens" : "UI_info_window_closes");
-        logger::Info("Junk: {} {} ({} gilt)", name, now ? "marked" : "not junk any more", jl::JunkPrice(ValueOf(item), g_percent));
-        return;
-    }
-}
-
 void Sell(void* root) {
-    const double now = timing::Seconds();
-    Lot lot = Marked();
-    if (lot.items.empty()) {
-        Sound(root, "UI_error");
-        Note("No junk marked");
-        return;
-    }
-    if (now > g_askUntil) {
-        g_askUntil = now + jl::kConfirmSeconds;
-        Sound(root, "UI_info_window_opens");
-        return;
-    }
-    g_askUntil = 0;
+    const Lot lot = Marked();
     int sold = 0, gilt = 0;
     for (const rename::Held& h : lot.items) {  // each one's price and key before it is gone
         const std::string key = KeyOf(h.item), name = rename::Translate(rename::DisplayName(h.item));
@@ -218,8 +171,7 @@ void Sell(void* root) {
         logger::Info("Junk: sold {} for {} gilt", name, price);
     }
     Save();
-    Sound(root, "UI_merchant_transaction");
-    Note(sold ? std::format("Sold {} for {} gilt", jl::Items(sold), jl::Thousands(gilt)) : std::string("Nothing was sold"));
+    Sound(root, sold ? "UI_merchant_transaction" : "UI_error");
     logger::Info("Junk: {} sold for {} gilt ({} % of a merchant's price)", jl::Items(sold), gilt, g_percent.load());
     gfx::ForwardInvoke(root, "_root.refreshItemInventory", nullptr, 0);
     gfx::ForwardInvoke(root, "_root.refreshInformation", nullptr, 0);
@@ -244,55 +196,35 @@ void Tags(void* root) {
     }
 }
 
-void Line(void* root) {
-    const double now = timing::Seconds();
-    const bool pad = input::PadUsedLast();
-    const char* mark = pad ? "LS" : "J";
-    const char* sell = pad ? "RS" : "K";
-    std::string text;
-    double color = kGrey;
-    Lot lot = Marked();
-    if (now < g_askUntil && !lot.items.empty()) {
-        text = std::format("Sell {} for {} gilt?  {} again: yes", jl::Items(static_cast<int>(lot.items.size())), jl::Thousands(lot.gilt), sell);
-        color = kWhite;
-    } else if (now < g_noteUntil) {
-        text = g_note;
-        color = kWhite;
-    } else {
-        text = std::format("{}  Junk", mark);
-        if (!lot.items.empty())
-            text += std::format("        {}  Sell junk: {}, {} gilt", sell, jl::Items(static_cast<int>(lot.items.size())), jl::Thousands(lot.gilt));
-    }
-    if (text == g_shown) return;
-    g_shown = text;
-    Set(root, kLine + ".textColor", color);
-    Text(root, kLine, text.c_str(), kLineSize, kLineW - 10);
+// "Sell junk (N)" in the bar at the bottom while something is marked.
+void Button() {
+    const size_t n = g_window && !appearancemenu::CatalogOn() && !rename::Editing() ? Marked().items.size() : 0;
+    navbar::SetExtra(n ? std::format("Sell junk ({})", n) : std::string(), "K", 'K');
 }
 
 void Draw(void* root) {
     if (root != itemhelp::InventoryRoot()) return;
-    double v = 0;
-    double shown = 0;
-    Num(root, kSel + "._visible", shown);
-    if (!Num(root, kLine + "._x", v)) {
-        if (!shown || !Field(root, kModel, kPage, "ds2fixJunk", 16310, kLineX, kLineY, kLineW, kFont, kLineSize, kGrey, "left")) return;
-        g_shown.clear();
-        g_built = true;
+    const bool sell = g_sell && !gamestate::OverlayWindowNow();  // Yes: once the box is gone
+    if (sell) {
+        g_sell = false;
+        Sell(root);
     }
-    double popup = 0, feed = 0;
-    Num(root, kInv + ".m_SelectionPopup._visible", popup);
-    Num(root, "_root.g_FeedMode", feed);
-    const bool usable = shown != 0 && popup == 0 && feed == 0 && !appearancemenu::CatalogOn() && !rename::Editing();
-    const bool mark = g_mark.exchange(false), sell = g_sell.exchange(false);
-    Show(root, kLine, usable);
-    if (usable && mark) {
-        g_askUntil = 0;
-        ToggleMark(root);
+    if (g_press.exchange(false) && !gamestate::OverlayWindowNow() && !Marked().items.empty()) {
+        double popup = 0, feed = 0;
+        Num(root, kInv + ".m_SelectionPopup._visible", popup);
+        Num(root, "_root.g_FeedMode", feed);
+        if (popup == 0 && feed == 0 && !appearancemenu::CatalogOn() && !rename::Editing()) {
+            // ForwardInvoke: the game sets up the box inside this call, and its texts must reach the Invoke filters.
+            const Value a[3] = {Value::Bool(true), S("UI_info_window_opens"), S("")};
+            g_asking = true;
+            gfx::ForwardInvoke(root, "_root.PlaySound", a, 3);
+            g_asking = false;
+        }
     }
-    if (usable && sell) Sell(root);
-    if (mark || sell || ++g_frame % 8 == 0) {
+    if (sell || g_retag || ++g_frame % 8 == 0) {
+        g_retag = false;
         Tags(root);
-        if (usable) Line(root);
+        Button();
     }
 }
 
@@ -318,25 +250,25 @@ void Tick() {
     void* active = g_on ? gamestate::ActiveWindowNow() : nullptr;
     const char* name = active ? gamestate::WindowName(active) : nullptr;
     void* window = name && _stricmp(name, kWindow) == 0 ? active : nullptr;
+    g_front.store(window && !g_failed && !gamestate::OverlayWindowNow(), std::memory_order_relaxed);
     if (window != g_window) {
         g_window = window;
         g_failed = false;
-        g_askUntil = g_noteUntil = 0;
-        g_mark = g_sell = false;
-        g_shown.clear();
+        g_sell = false;
+        g_press = false;
+        g_popupItem = nullptr;
+        if (!window) navbar::SetExtra({}, "", 0);
     }
-    g_front.store(window && !g_failed && !gamestate::OverlayWindowNow(), std::memory_order_relaxed);
 }
 
 bool Listening() { return g_front.load(std::memory_order_relaxed) && input::IsGameActive() && !input::TextEntry(); }
 
 void OnKey(RAWKEYBOARD& k) {  // window thread
-    static bool down[2] = {};
-    if (k.VKey != 'J' && k.VKey != 'K') return;
-    const int i = k.VKey == 'K';
-    const bool press = !(k.Flags & RI_KEY_BREAK), fresh = press && !down[i];
-    down[i] = press;
-    if (fresh && Listening() && !input::KeyDown(VK_MENU) && !input::KeyDown(VK_CONTROL)) (i ? g_sell : g_mark).store(true);
+    static bool down = false;
+    if (k.VKey != 'K') return;
+    const bool press = !(k.Flags & RI_KEY_BREAK), fresh = press && !down;
+    down = press;
+    if (fresh && Listening() && !input::KeyDown(VK_MENU) && !input::KeyDown(VK_CONTROL)) g_press.store(true);
 }
 
 void OnPad(DWORD user, WORD& buttons) {
@@ -344,9 +276,25 @@ void OnPad(DWORD user, WORD& buttons) {
     if (user >= XUSER_MAX_COUNT) return;
     const WORD fresh = buttons & ~last[user];
     last[user] = buttons;
-    if (!Listening()) return;
-    if (fresh & XINPUT_GAMEPAD_LEFT_THUMB) g_mark.store(true);
-    if (fresh & XINPUT_GAMEPAD_RIGHT_THUMB) g_sell.store(true);
+    if ((fresh & XINPUT_GAMEPAD_RIGHT_THUMB) && Listening()) g_press.store(true);
+}
+
+void AskSell() {
+    const Lot lot = Marked();
+    if (lot.items.empty()) return;
+    std::vector<std::string> names;
+    for (const rename::Held& h : lot.items) names.push_back(rename::Translate(rename::DisplayName(h.item)));
+    const std::string text = jl::Question(names, lot.gilt);  // the box shows it as plain text
+    if (!::menu::native::AskInInventory("Sell junk", text, [] { g_sell = true; }))
+        logger::Write("Junk: the question before selling could not be asked; nothing sold");
+}
+
+bool OnExternal(void* root, const char*, Value*, unsigned) {
+    if (g_asking && root == itemhelp::InventoryRoot()) {
+        g_asking = false;
+        AskSell();
+    }
+    return false;
 }
 }  // namespace
 
@@ -354,6 +302,30 @@ void Reload() {
     const int percent = config::GetInt(L"Shop", L"JunkPercent", jl::kDefaultPercent);
     g_on = percent > 0;
     g_percent = jl::ClampPercent(percent);
+}
+
+std::vector<PopupRow> PopupRows(void* item, bool canDrop) {
+    std::vector<PopupRow> rows;
+    g_popupItem = nullptr;
+    if (!g_on || !item || !g_window) return rows;
+    if (canDrop && rename::IsEquippable(item) && !Equipped(item)) {
+        g_popupItem = item;
+        rows.push_back({g_marks.Has(KeyOf(item)) ? "Not junk" : "Mark as junk", "ds2fix_junk"});
+    }
+    return rows;
+}
+
+bool OnPopupRow(const char* id) {
+    if (std::string_view(id) != "ds2fix_junk") return false;
+    if (void* item = std::exchange(g_popupItem, nullptr); item && item == itemhelp::HighlightedItem()) {
+        const bool now = g_marks.Toggle(KeyOf(item));
+        Save();
+        g_retag = true;
+        Sound(itemhelp::InventoryRoot(), now ? "UI_info_window_opens" : "UI_info_window_closes");
+        logger::Info("Junk: {} {} ({} gilt)", rename::Translate(rename::DisplayName(item)), now ? "marked" : "not junk any more",
+                     jl::JunkPrice(ValueOf(item), g_percent));
+    }
+    return true;
 }
 
 void Install(const std::wstring& gameDir) {
@@ -370,6 +342,7 @@ void Install(const std::wstring& gameDir) {
     Load();
     framelimiter::AddTickListener(&Tick);
     hud::AddDrawListener(&OnDraw);
+    gfx::AddExternalFilter(&OnExternal);
     input::AddKeyFilter(&OnKey);
     input::AddPadFilter(&OnPad);
     logger::Info("Junk: {}, {} marked, {} % of a merchant's price", g_on.load() ? "installed" : "installed, off", g_marks.Size(), g_percent.load());

@@ -35,6 +35,10 @@ void SetTestDrop(int drop);
 // fixes/sacrifice's warning before a legendary is sacrificed (the game's possessed weapon popup, its own title and
 // buttons).
 void SetPopupText(const char* key, const std::string& text);
+// The game's own Yes / No box over the inventory (the one it asks with before a sacrifice), with this title and text (plain).
+// Only from inside a call the inventory movie is making (an ExternalInterface filter). yes() runs on the game thread when Yes
+// is chosen; the game itself is told No, so nothing of its own happens. False if it could not be asked.
+bool AskInInventory(const std::string& title, const std::string& text, void (*yes)());
 // getActiveSaveSlot (int(void*), `this` unused: the active save slot), taken from Save.loadContinueGame before
 // Restart from checkpoint hooks it; 0 if not found. For fixes/title, which must not resolve that hooked pattern again.
 uintptr_t ActiveSaveSlotFunction();
