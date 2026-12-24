@@ -101,6 +101,7 @@ std::atomic<uint32_t> g_seed{1};
 uint64_t g_nonce = 0, g_spawnCounter = 0;
 std::atomic<int> g_swaps{0};
 void (*g_testListener)(const Spawn&) = nullptr;
+void (*g_spawnWatch)(const char*, void*) = nullptr;
 
 // One reference per listed type, taken once from a spawn point's ClassToSpawn and never given back (a few dozen
 // interned names), so a type stays usable after the spawn point it was seen on is unloaded.
@@ -639,7 +640,12 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
             }
         }
     }
-    return SpawnOne(sp, out, 0);
+    void* r = SpawnOne(sp, out, 0);
+    if (auto* watch = g_spawnWatch) {
+        Name cls = 0;
+        if (sp && OnGameThread() && ReadName(sp, kClassToSpawn, &cls) && cls) watch(rl::Lower(Text(&cls)).c_str(), HandleTarget(out));
+    }
+    return r;
 }
 
 void __fastcall TickDetour(void* sp, float dt) {
@@ -700,6 +706,7 @@ void Reload() {
 }
 
 void SetTestListener(void (*fn)(const Spawn&)) { g_testListener = fn; }
+void SetSpawnWatch(void (*fn)(const char*, void*)) { g_spawnWatch = fn; }
 int Swaps() { return g_swaps; }
 
 std::string SetTestWhole(int mode, const std::string& force) {

@@ -33,6 +33,9 @@ struct Spawn {
     double ms = 0;        // how long the game's spawn took (a type that had to be loaded first shows as a stall)
 };
 void SetTestListener(void (*fn)(const Spawn&));
+// Every AI spawn, bosses included, right after it was made: its class and the object (nullptr if nothing was made). Game
+// thread; one listener (fixes/rematch.cpp).
+void SetSpawnWatch(void (*fn)(const char* cls, void* monster));
 int Swaps();  // swaps since the game started
 // Test only (dev rndwhole / rndforce / classload): draw from every listed type of the game (2: also for enemies with an
 // NPCName; force: these types in turn, comma-separated), load one type as the spawn would and time it, and the list of types.

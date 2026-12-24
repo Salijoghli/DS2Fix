@@ -26,6 +26,7 @@ namespace fixes::cutsceneskip { void Reload() {} }
 namespace menu { void Reload() {} }
 namespace diag { void ExportPrompt() {} const char* ExportStatus() { return ""; } const char* ExportPageStatus() { return ""; } }
 namespace menu::cameditor { void Open() {} bool Available() { return true; } }
+namespace menu::bosslist { void Open() {} bool Available() { return true; } }
 namespace fixes::waypoint { void Reload() {} }
 namespace fixes::collectibles { void Reload() {} }
 namespace fixes::inventory { void Reload() {} }

@@ -154,6 +154,7 @@ void __fastcall LoadGameDetour(void* mgr, int slot) {
         logger::Info("Title: save slot {} asked to load {:.2f} s after launch", slot, now);
     }
     g_loadGameHook.call<void>(mgr, slot);
+    ::menu::native::NoteSaveLoad();
 }
 
 // The press-any-key screen's exit reached the game (the key press, after the button's animation).

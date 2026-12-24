@@ -4839,6 +4839,22 @@ the new maximum) and every boss put back to its own level. It needs a save where
 re-enter an area). The flag file also installs the scaling while it is still disabled (`kAvailable = false`). See an
 in-game check.
 
+### How the boss rematch works
+
+`src/fixes/rematch.cpp` (the steps in `src/rematchlogic.h`, unit tested), the list `src/menu/bosslist.cpp` (opens and blocks input like
+the camera editor).
+
+1. Start: the save guard of `savebackup` goes on (the game's writes to a save slot go to a temp folder, its Steam Cloud writes are
+   dropped, loads still read the real file), achievement unlocks are held. Then the toolkit's `boss=<key>/skip` sets the flags the fight
+   needs, travels there and starts it as the level script does.
+2. Fight: the boss is the object its spawn point made (`randomizer::SetSpawnWatch`: some bosses are never registered with the boss manager
+   and have no boss bar), or the registered one. It counts as begun when the start command waits for the boss and he has been there for 2 s
+   of gameplay: Gorewood is there, asleep, before Death walks into his trigger. The clock runs in gameplay only.
+3. Won: health 0 for 1 s with no other object of the class alive (phases). The time is shown for 6 s, then the save is loaded as
+   "Restart from checkpoint" does. Dying loads it anyway.
+4. The guard goes off only after a load was taken by the game (`native::SaveLoads`) and Death is back in gameplay, or without a player for
+   5 s (the title). The game does autosave when a boss dies: that write went to the temp folder, the slot file kept its hash.
+
 ### How the junk sale works
 
 `src/fixes/junk.cpp`, `src/junklogic.h`. A merchant's price is the item's value (item vtable +0x470, float) times the merchant

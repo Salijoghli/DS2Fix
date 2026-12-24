@@ -3,6 +3,7 @@
 #include <string>
 
 struct IDirect3DDevice9;
+struct ImFont;
 
 namespace menu {
 // Registers the D3D9 callbacks; call from DllMain before the device is created.
@@ -11,6 +12,10 @@ void Reload();  // re-read the menu key
 bool IsOpen();
 // Opens the menu at the next frame (any thread). Used by the pause menu's "Mod Settings" entry when there is no Options row.
 void Open();
+// A serif font like the game's menus for a panel over the game (menu/bosslist.cpp), kSerifPx high as baked; nullptr if Windows
+// has none (Wine): the panel uses the default one. Present thread.
+inline constexpr float kSerifPx = 40;
+ImFont* SerifFont();
 // Closes the menu now (Present thread: the camera editor closes it before returning to gameplay).
 void Close();
 // Shows `text` in a small box at the top of the screen for `seconds`, menu open or not (Mod Settings, gameplay). Any

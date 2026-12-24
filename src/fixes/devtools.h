@@ -148,6 +148,8 @@ std::string WhereLine();
 std::vector<std::string> PositionNames();
 // The world map's centre (the cursor) is known (map open now or seen).
 bool MapCursor(float& x, float& y);
+// boss= has made its start (travel, flags, the walk into the trigger) and waits for the boss. Game thread.
+bool BossWaiting();
 // Local test tools. Any thread.
 bool Idle();                                 // nothing queued or running
 bool Unqueue(const std::string& command);    // drops the last queued copy that has not started

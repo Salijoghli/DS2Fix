@@ -261,6 +261,8 @@ using GetPlayer_t = void*(__fastcall*)(void*);
 using GetPos_t = float*(__fastcall*)(void*, float*);
 GetPlayer_t g_getPlayer = nullptr;  // the game's getPlayer (patch cheats.getPlayer)
 SafetyHookInline g_loadHook;        // Save.loadContinueGame
+std::atomic<unsigned> g_saveLoads{0};
+void* g_scriptMovie = nullptr;  // Script goes through this movie instead of the one whose call is being answered
 int g_loadResult = -1;              // its last result while we watch: -1 not seen, 0 refused, 1 queued
 
 // The player's position (vtbl +0x70, Actor position getter; as an in-game check). False if there is no player.
@@ -304,6 +306,7 @@ bool __fastcall LoadContinueDetour(void* save) {
     bool ok = g_loadHook.call<bool>(save);
     g_saveMgr = save;
     g_loadResult = ok ? 1 : 0;
+    if (ok) ++g_saveLoads;
     if (ok) fixes::loadtimes::NoteTrigger("checkpoint reload (death or the game's Load Last Save)");
     int slot = -1;
     if (ok) slot = *reinterpret_cast<const int*>(static_cast<const char*>(save) + 0x1E8);
@@ -456,7 +459,7 @@ bool Script(const char* object, const char* fn, std::initializer_list<const char
         if (!text.empty()) text += ", ";
         text += num ? std::string(arg + 1) : "\"" + std::string(arg) + "\"";
     }
-    bool ok = gfx::CallGame("A", a, n);
+    bool ok = g_scriptMovie ? gfx::CallGameOn(g_scriptMovie, "A", a, n) : gfx::CallGame("A", a, n);
     logger::Info("Restart from checkpoint: script {}.{}({}){}", object, fn, text,
                  ok ? "" : " NOT called (no movie call to go through)");
     return ok;
@@ -1593,6 +1596,14 @@ PauseInfo GetPauseInfo() {
 }
 
 void ArmTestRestart() { g_armRestart = true; }
+bool ReloadLastSave(void* movie) {
+    g_scriptMovie = movie;
+    bool ok = Restart();
+    g_scriptMovie = nullptr;
+    return ok;
+}
+unsigned SaveLoads() { return g_saveLoads; }
+void NoteSaveLoad() { ++g_saveLoads; }
 
 uintptr_t ActiveSaveSlotFunction() { return g_activeSlotFn; }
 

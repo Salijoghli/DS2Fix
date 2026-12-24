@@ -14,6 +14,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/postfx.h"
 #include "log.h"
+#include "menu/bosslist.h"
 #include "menu/cameditor.h"
 #include "menu/menu.h"
 #include "menu/photomode.h"
@@ -56,7 +57,7 @@ int64_t NowMs() { return static_cast<int64_t>(GetTickCount64()); }
 void OnTick() {
     bool want = false;
     if (g_enabled.load(std::memory_order_relaxed) && fl::Paused() && !fl::Loading() && !fl::Frozen() &&
-        !::menu::IsOpen() && !::menu::photomode::Busy() && !::menu::cameditor::Busy()) {
+        !::menu::IsOpen() && !::menu::photomode::Busy() && !::menu::cameditor::Busy() && !::menu::bosslist::Busy()) {
         const char* w = fixes::gamestate::ActiveWindowName();
         want = w && _stricmp(w, "ui_core/pausemenu") == 0;
     }

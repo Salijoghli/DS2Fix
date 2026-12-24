@@ -1929,6 +1929,7 @@ size_t Pending() {
     return g_queue.size();
 }
 
+bool BossWaiting() { return g_run.phase == Phase::BossWait; }
 bool Idle() {
     std::lock_guard lk(g_m);
     return g_queue.empty() && g_busy.empty() && !g_nowReq;
