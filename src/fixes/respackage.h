@@ -11,4 +11,6 @@ bool Available();
 int Id(const std::string& name);  // -1: no such package
 // Loads them in the background; they stay loaded (one reference each, never given back). False: nothing asked for.
 bool Load(const std::vector<int>& ids);
+void* LastRequest();  // the newest request (null: none)
+bool Done(void* request);  // everything it asked for is loaded
 }  // namespace fixes::respackage

@@ -11,7 +11,7 @@ namespace fixes::levelscaling {
 // Not tested in game yet: while false the fix is not installed, [LevelScaling] in DS2Fix.ini is ignored and the
 // Mod Settings rows are greyed out. Set to true once it has been tested. The in-game check's flag file
 // (DS2Fix_scalingtest) installs it anyway for that session, so it can be tested before (the ini is still ignored).
-constexpr bool kAvailable = false;
+constexpr bool kAvailable = true;
 inline bool Available() { return kAvailable; }
 
 void Install(const std::wstring& gameDir);

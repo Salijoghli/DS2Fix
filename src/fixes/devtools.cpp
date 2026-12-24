@@ -1140,7 +1140,8 @@ void Execute(void* movie, const std::string& raw) {
             if (id >= 0) ids.push_back(id);
             at = comma + 1;
         }
-        return Note("pkgload" + out + (respackage::Load(ids) ? ": asked for" : ": nothing asked for"));
+        return Note("pkgload" + out + (respackage::Load(ids) ? std::format(": asked for, request {}", respackage::LastRequest())
+                                                                   : std::string(": nothing asked for")));
     }
     if (cmd == "classload") return Note(arg.empty() ? randomizer::TestTypes() : randomizer::TestLoadClass(arg));
     if (cmd == "lightwatch") {  // test only: lights that popped since the last lightwatch=1 (#67)

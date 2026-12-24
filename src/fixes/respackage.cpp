@@ -50,25 +50,39 @@ int IdGuarded(const char* text) {
     }
 }
 
-bool LoadGuarded(const IdArray* ids) {
-    void* request = nullptr;  // kept on purpose: it holds the packages
+std::vector<void*> g_requests;  // kept on purpose: they hold the packages
+
+bool LoadGuarded(const IdArray* ids, void** out) {
+    void*& request = *out;
     __try {
         void* m = *g_manager;
         if (!m) return false;
         g_load(m, &request, ids);
-        return true;
+        return request != nullptr;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
 }
 }  // namespace
 
+bool Done(void* request) {
+    constexpr int kDone = 0x30;  // request object: 1 once all its packages are in (0.3 to 0.5 s for a few)
+    __try {
+        return request && static_cast<const uint8_t*>(request)[kDone] == 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 bool Available() { return Resolve(); }
+void* LastRequest() { return g_requests.empty() ? nullptr : g_requests.back(); }
 int Id(const std::string& name) { return Resolve() ? IdGuarded(name.c_str()) : -1; }
 
 bool Load(const std::vector<int>& ids) {
     if (ids.empty() || !Resolve()) return false;
     IdArray a{ids.data(), static_cast<int>(ids.size()), static_cast<uint32_t>(ids.size()) | 0x80000000u};
-    return LoadGuarded(&a);
+    void* request = nullptr;
+    if (!LoadGuarded(&a, &request)) return false;
+    g_requests.push_back(request);
+    return true;
 }
 }  // namespace fixes::respackage

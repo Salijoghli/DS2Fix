@@ -16,7 +16,6 @@ Everything DS2Fix does, with its settings. The [README](../README.md) is the sho
   - [Accessibility](#accessibility)
   - [World map, saves and extras](#world-map-saves-and-extras)
   - [Logs and problem reports](#logs-and-problem-reports)
-- [Not available yet](#not-available-yet)
 - More about single features
   - [The camera editor](#the-camera-editor), [camera and aiming](#camera-and-aiming), [photo mode](#photo-mode)
   - [Gear switching and Soul Splitter](#gear-switching-and-soul-splitter), [controller
@@ -246,6 +245,8 @@ These are always on and have no settings.
 | Directions for the Soul Arbiter's Maze | The book at the entrance lists the way through each level once you have its scroll. See [Directions for the Soul Arbiter's Maze](#directions-for-the-soul-arbiters-maze). | Always on |
 | Save backups | Copies a save before the game overwrites it and keeps the newest 20 of each slot. See [Restoring a save backup](#restoring-a-save-backup). | General > Saves and reports > **Back up saves** (on by default) `[SaveBackup] Enabled` |
 | New Game Plus again | After finishing a New Game Plus run, the game asks again whether to start New Game Plus. You keep level, gear, skills and gilt. The new run is as hard as your first New Game Plus. | Always on |
+| Random enemies | Regular enemies spawn as other regular enemies of the same size, at the level of the one they replace. **All areas**: any of them can turn up anywhere; needs about 1 GB more memory until the game closes. **Same area**: only types the area already uses; many areas have just one. Bosses never change. XP and loot are the new enemy's. | General > Enemy randomizer > **Random enemies** (Off, Same area or All areas; default Off) `[Randomizer] Enemies`<br>**Same swaps every time** (on by default) `[Randomizer] Stable`<br>**Seed** `[Randomizer] Seed` |
+| Enemy level scaling | Enemies below your level are raised to it when they spawn, with the health, damage and XP of that level. Never lowers an enemy. | General > Enemy level scaling > **Enemy level scaling** (off by default) `[LevelScaling] Enabled`<br>**Scale enemies to** (Match or Below) `[LevelScaling] Mode`<br>**Levels below yours** `[LevelScaling] LevelsBelow`<br>**Scale bosses too** (off by default) `[LevelScaling] Bosses` |
 | Cheats | God mode, multipliers, gilt, levels, missing collectibles and more. See [Cheats](#cheats). | Cheats > **Enable cheats** (off by default) `[Cheats] Enabled` |
 
 ### Logs and problem reports
@@ -256,14 +257,6 @@ These are always on and have no settings.
 | Log | `DS2Fix.log`, next to the game. The logs of the last 5 sessions are kept. It notes your system and settings, load times, long frames and what caused them, and what the fixes did. | Always on |
 | Crash and freeze files | After a crash or a long freeze, a dump file (`DS2Fix_crash_...dmp` or `DS2Fix_hang_...dmp`) is saved next to the game. The newest 5 crash dumps are kept. | Always on |
 | Game version notice | DS2Fix is made for the default Steam version. On another version some features stay off. A **Game version** row in the General tab then lists them and says how to get the right version back. | Shows only when needed |
-
-## Not available yet
-
-These are in the General tab but don't work yet. Their rows are greyed out ("Coming in a later update"), and their
-lines in `DS2Fix.ini` are ignored.
-
-- **Enemy randomizer** (`[Randomizer]`): regular enemies spawn as another type of the same size from the area
-- **Enemy level scaling** (`[LevelScaling]`): enemies below your level are raised to it
 
 ## More about single features
 
