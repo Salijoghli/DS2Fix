@@ -324,7 +324,7 @@ inline Decision Pick(const Request& r, const std::vector<Candidate>& cands) {
     return d;
 }
 
-// [Randomizer] Enemies = + Bosses: which boss comes instead of the enemy of this spawn point, nullptr for none (nearly always).
+// Which boss comes instead of the enemy of this spawn point, nullptr for none (nearly always).
 // Outdoors ("..._OS_..." regions) any walking enemy can be one, 1 in 40; elsewhere only a big one, whose place has the room, 1 in 8
 // (outdoors too). Never for one of the extra enemies.
 inline constexpr int kBossOneIn = 40, kBossOneInBig = 8;

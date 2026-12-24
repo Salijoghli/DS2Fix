@@ -4899,18 +4899,12 @@ The replacement has to be:
   `prowler_hard` 17; Kingdom of the Dead overworld: skeletons 13-14, the `_hard` skeletons 17; the crypts: skeletons 13,
   `ice_skeleton` 16), so a swap across tiers would put a level 17 enemy into a level 2 area. Within a tier the area's
   levels differ by at most 3 (stalkers a level or two above constructs);
-- used by the loaded area: the `ClassToSpawn` of a spawn point that updated in the last 3 seconds (`0x14050378C`,
-  spawn points update while their part of the world is loaded) or of the same arena fight, seen there with the same
-  `SpawnEmergeState`;
-- already in the game's class registry (looked up without loading), so nothing has to be loaded for it, or used by
-  the encounter that is spawning (the game loads its types in that step anyway; without this the first spawns of a
-  load, whose order changes from load to load, kept their type on one load and swapped on the next: seen in game).
+- in memory: the packages (models, animations) of all listed types and the bosses are asked for once, as early as the title screen;
+  until they are in, spawns keep their type.
 
-The original type takes part in the draw, so some enemies stay as they are; a spawn point whose area has no other
-type of its group keeps its type. With **Same swaps every time** the draw comes from the seed and the spawn point's
-name, so the same spawn point gets the same type on every load as long as the same types are around.
+The original type takes part in the draw, so some enemies stay as they are. Every spawn is a new draw, also of the same spawn point.
 
-**Bosses** (`Enemies = + Bosses`): `PickBoss` (randomizerlogic.h) draws from the spawn point's key, so a spot keeps its boss with Stable on:
+**Bosses**: `PickBoss` (randomizerlogic.h) draws one now and then:
 outdoors (`_OS_` regions) 1 in 40 walking enemies, 1 in 8 where an elite or large enemy stands, indoors only the latter (room). Never for
 named enemies, flying ones or the extra ones of Amount. `kBosses` holds the 13 types that chased, hurt and died in a Forge Lands meadow
 without their own arena; its comment names the ones left out and why. Checked: 1 boss among 77 enemies on a tour of the areas; ten forced
@@ -4937,7 +4931,7 @@ as they are.
 Not randomized: enemies placed as objects of their own (above) and the horde spawners' enemies (`0x140740838` creates
 them directly, not through `AISpawnPoint::spawn`).
 
-**All areas** (`[Randomizer] Enemies = All areas`): every listed type of the same size and tier takes part, except the three
+**The draw** (`[Randomizer] Enabled`): every listed type of the same size and tier takes part, except the three
 `*_common` templates, also for spawn points with an `NPCName` (the enemy keeps the name; checked in the scripted arena
 `Z1_OS_06_01`: same waves, same "fight over", same gates as without). What a type from elsewhere needs:
 

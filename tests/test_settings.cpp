@@ -283,9 +283,9 @@ TEST_CASE("set= values are parsed per kind and clamped to the range") {
     CHECK_FALSE(settings::Parse(bloom, L"lots", v, err));
     CHECK_FALSE(settings::Parse(bloom, L"", v, err));
     CHECK_FALSE(settings::Parse(bloom, L"1.5x", v, err));
-    auto& seed = Find(L"Randomizer", L"Seed");  // Int: rounded
-    CHECK(settings::Parse(seed, L"59.6", v, err));
-    CHECK(v.f == 60);
+    auto& below = Find(L"LevelScaling", L"BelowYou");  // Int: rounded
+    CHECK(settings::Parse(below, L"6.6", v, err));
+    CHECK(v.f == 7);
     auto& hide = Find(L"HUD", L"HideAll");  // Bool
     for (const wchar_t* t : {L"1", L"on", L"TRUE", L"yes"}) {
         CHECK(settings::Parse(hide, t, v, err));
