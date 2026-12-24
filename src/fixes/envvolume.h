@@ -20,6 +20,7 @@ unsigned CubelessSkipped();  // draws left out so far (checks)
 // everything right of x = 2500 pixels dark (Forge Lands, #8); DS2Fix makes it take the box path instead (Install()).
 // Always on (confirmed in play 2026-12-20); dev sw=volbox=0 for comparisons.
 bool BoxEnabled();
+void SetUncutEnabled(bool on);  // the box is never cut off at the far plane: always on; dev sw=volflat=0 for comparisons
 void SetBoxEnabled(bool on);
 unsigned BoxForced();  // volumes sent down the box path so far (checks)
 void Install();

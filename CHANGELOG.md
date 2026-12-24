@@ -54,6 +54,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   intro ones under **General**, **Try Vulkan again** is by the renderer. `DS2Fix.ini` stays as it was.
 
 ### Fixes
+- A black area with straight edges behind the title menu, with some saves: the area's ambient light was cut off where it reached past
+  the camera's view distance.
 - **Skeleton bones no longer stop Death**: a killed skeleton's bones lie around for a few seconds, and a few of them together
   could hold him like a wall. He walks through them now; they look as before.
 - **Push balls that fell out or got stuck really come back now** (the Drenchfort, the Shadow Helm's rotating bridge, the Abyssal

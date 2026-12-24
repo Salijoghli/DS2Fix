@@ -1213,11 +1213,12 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "headroom") dollrotate::SetHeadroom(on);
         else if (name == "cubeless") envvolume::SetCubelessEnabled(on);
         else if (name == "volbox") envvolume::SetBoxEnabled(on);
+        else if (name == "volflat") envvolume::SetUncutEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
         else return Fail("sw " + arg + ": arena, bloodless, menustuck, scenestuck, rays, heartstone, keysave, gnomad, levelhold, gearrefresh, ballfort, ballhelm, ballforge, bonepass, enemywins, splitgrip, nounder, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
                          "dust, liftride, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
-                         "cubeless, volbox, portalclip or occluders");
+                         "cubeless, volbox, volflat, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down

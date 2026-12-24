@@ -91,3 +91,20 @@ TEST_CASE("envvolume: a volume without cube maps (cave Z2_OS_08_06) is left out,
     const float notPos[4] = {29729.2f, -13898.2f, -2616.8f, 0.0f};
     CHECK_FALSE(SkipVolumeWithoutCubes(true, true, true, false, false, true, notPos, centre, size));
 }
+
+TEST_CASE("Ambient volume: the box is not cut off at the far plane") {
+    // A camera at (100, 0, 0) looking along +x, near 10, far 5000.
+    const float n = 10, f = 5000, a = f / (f - n);
+    const float m[16] = {0, 1, 0, 0, 0, 0, 1, 0, a, 0, 0, -a * 100 - n * a, 1, 0, 0, -100};
+    float z[4], farPlane = 0;
+    REQUIRE(Unclipped(m, z, farPlane));
+    CHECK(farPlane == doctest::Approx(f).epsilon(0.01));
+    for (float x : {150.0f, 4000.0f, 30000.0f}) {  // in front, however far: 0 < z < w
+        const float zz = z[0] * x + z[3], w = m[12] * x + m[15];
+        CHECK(zz > 0);
+        CHECK(zz < w);
+    }
+    CHECK(z[0] * 50 + z[3] < 0);  // behind the camera: still clipped
+    const float ident[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};  // the screen quad
+    CHECK_FALSE(Unclipped(ident, z, farPlane));
+}
