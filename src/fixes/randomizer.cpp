@@ -329,9 +329,10 @@ void LogSkip(const std::string& point, const std::string& cls, rl::Outcome o) {
 using NameCtor_t = void*(__fastcall*)(Name*, const char*, bool);
 NameCtor_t g_nameCtor = nullptr;
 std::atomic<int> g_whole{0};  // test: 1: every listed type may stand in, 2: also for enemies the scripts know by name
+std::atomic<bool> g_bosses{false};  // [Randomizer] Enemies = + Bosses (All areas, and now and then a boss)
 std::atomic<bool> g_poolGame{true};  // [Randomizer] Enemies = All areas
 void* g_packages = nullptr;  // the request for every listed type's package (game thread)
-bool g_packagesAsked = false, g_packagesReady = false;
+bool g_packagesAsked = false, g_packagesReady = false, g_packagesBosses = false;
 double g_packagesAt = 0;
 std::vector<std::string> g_force;  // game thread: these types in turn, whatever the size
 size_t g_forceNext = 0;
@@ -453,14 +454,15 @@ int OwnLevel(void* sp, const std::string& cls, const Name* name) {
 
 Seen* AnyType(std::string_view cls) {
     const rl::ClassEntry* e = rl::Find(cls);
-    if (!e) return nullptr;
+    const char* listed = e ? e->cls : rl::FindBoss(cls);
+    if (!listed) return nullptr;
     if (!g_nameCtor) g_nameCtor = reinterpret_cast<NameCtor_t>(memory::Resolve(patches::kNameCtor));
     if (!g_nameCtor) return nullptr;
-    Seen& s = g_all[rl::Lower(e->cls)];
+    Seen& s = g_all[rl::Lower(listed)];
     if (!s.name) {
         Name& slot = g_ownedNames.emplace_back(0);
-        if (!MakeName(&slot, std::string(e->cls).c_str())) return nullptr;
-        s.cls = rl::Lower(e->cls);
+        if (!MakeName(&slot, listed)) return nullptr;
+        s.cls = rl::Lower(listed);
         s.name = &slot;
     }
     return &s;
@@ -469,6 +471,7 @@ Seen* AnyType(std::string_view cls) {
 // The models and animations of every listed type, asked for once, as early as the title screen; about 1 GB of memory. They
 // stay until the game closes. Until they are in, spawns keep their type.
 void StepPackages(double now) {
+    if (g_packagesAsked && g_bosses && !g_packagesBosses && (g_packagesReady || !g_packages)) g_packagesAsked = g_packagesReady = false;  // bosses switched on later
     if (g_packagesReady || !g_enabled || !g_poolGame) return;
     if (!g_packagesAsked) {
         if (!respackage::Available()) {
@@ -477,14 +480,17 @@ void StepPackages(double now) {
         }
         std::vector<int> ids;
         std::string missing;
-        for (const rl::ClassEntry& e : rl::kClasses) {
-            if (rl::IsTemplate(e.cls)) continue;
-            std::string pack(e.cls);
-            pack.resize(std::min(pack.find('/'), pack.size()));
+        auto want = [&](std::string_view cls) {
+            const std::string pack(cls.substr(0, cls.find('/')));
             int id = respackage::Id(pack);
             if (id < 0) missing += " " + pack;
             else if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
-        }
+        };
+        for (const rl::ClassEntry& e : rl::kClasses)
+            if (!rl::IsTemplate(e.cls)) want(e.cls);
+        if (g_bosses)
+            for (const char* b : rl::kBosses) want(b);
+        g_packagesBosses = g_bosses;
         if (ids.empty()) return;  // the game's package list isn't there yet
         g_packagesAsked = true;
         g_packagesAt = now;
@@ -549,6 +555,14 @@ void* SpawnOne(void* sp, void** out, int extra) {
             from.push_back(s);
             d = {rl::Outcome::Swap, static_cast<int>(from.size()) - 1, 1};
         }
+
+    if (whole && g_bosses && g_force.empty() && !npc)
+        if (const char* boss = rl::PickBoss(group, point, extra, req.key))
+            if (Seen* s = AnyType(boss)) {
+                from.push_back(s);
+                d = {rl::Outcome::Swap, static_cast<int>(from.size()) - 1, 1};
+                logger::Info("Randomizer: {}: a boss, {}", point, boss);
+            }
 
     Spawn info;
     info.spawnPoint = sp;
@@ -686,7 +700,9 @@ uintptr_t CallTarget(uintptr_t insn) {
 
 void Reload() {
     const std::wstring from = config::GetString(kSection, L"Enemies");
-    bool game = _wcsicmp(from.c_str(), L"All areas") == 0;
+    const bool bosses = _wcsicmp(from.c_str(), L"+ Bosses") == 0;  // All areas, and now and then a boss
+    bool game = bosses || _wcsicmp(from.c_str(), L"All areas") == 0;
+    if (g_bosses.exchange(bosses) != bosses) logger::Info("Randomizer: bosses {}", bosses ? "now and then" : "never");
     bool enabled = (kAvailable || g_forTest) && (game || _wcsicmp(from.c_str(), L"Same area") == 0);
     bool stable = config::GetBool(kSection, L"Stable", true);
     int seed = config::GetInt(kSection, L"Seed", 1);
@@ -715,7 +731,7 @@ std::string SetTestWhole(int mode, const std::string& force) {
     for (size_t at = 0; at < force.size();) {
         size_t comma = std::min(force.find(',', at), force.size());
         types.push_back(force.substr(at, comma - at));
-        if (!rl::Find(types.back())) return "not a listed type: " + types.back();
+        if (!rl::Find(types.back()) && !rl::FindBoss(types.back())) return "not a listed type: " + types.back();
         at = comma + 1;
     }
     g_whole = mode;
