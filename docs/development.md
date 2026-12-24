@@ -4621,13 +4621,13 @@ conventions: an over-count).
 **Display**: `Board` (3 lines, newest at the bottom; a repeat of the same text refreshes its line; a full board drops its
 lowest-priority line, the oldest of those, for a new line of the same or higher priority: attacks > alerts / roars >
 world > movement; 2 s hold, 0.5 s fade). Text fields DS2Fix adds to the HUD movie (HUD update listener, game thread):
-`_root.ds2Cap0..2`, depth 15911.., `$MenuFontMedium` 22 (stage units, 1280 x 720 stage) white, `autoSize` centre,
-background box, scaled by Size; glyph check as the boss name's, and an arrow check (`◄►` against U+E000, the missing-glyph
-box): `LineText` puts `◄` / `►` or `<` / `>`, "(behind)". Place (`Anchor`, pixels): bottom of the lowest line at 66.5 % of
-the screen height, above the game's button prompts (a grab's ring starts at 68.5 %) and the boss name banner (71 %), which use the
-same middle column (at 78 % the lines covered both); it only moves up, to clear the subtitle line (`subtitles::LineOnScreen`, drawn in the last 250 ms)
-and the boss health bar (`hud::Measured` BossHealth), when they overlap the caption column (middle half of the screen)
-and reach into the lines; never above 50 %; a new screen size starts over. If the fields can't be made, the overlay
+`_root.ds2Cap0..2`, depth 15911.., `$MenuFontMedium` 22 (stage units, 1280 x 720 stage) #CCCCCC as the subtitles, `autoSize` centre,
+one box behind them, size and box from the subtitles' settings (`subtitles::LookNow`); glyph check as the boss name's, and an arrow check (`◄►` against U+E000, the missing-glyph
+box): `LineText` puts the text in square brackets, `◄` / `►` or `<` / `>` beside them, ", behind" inside. Place (`Anchor`, pixels): bottom of the
+lowest line at 89 % of the screen height, where the first subtitle line ends; while a line is up it only moves up, to right above the
+subtitle line (`subtitles::LineOnScreen`, drawn in the last 250 ms) or the boss health bar (`hud::Measured` BossHealth) when they overlap the
+caption column (middle half of the screen); never above 50 %; an empty board or a new screen size starts over. The button prompts keep off
+the lines as off the subtitles (`LinesOnScreen`, `SubtitleZoneNow` in fixes/hud.cpp). If the fields can't be made, the overlay
 (`Active` / `Draw`, menu.cpp) draws the lines at the same place.
 
 F2 > Dev > Testing "Captions: log sound event names" logs every event name once. Test aid: after two minutes of

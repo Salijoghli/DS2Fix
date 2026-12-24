@@ -745,13 +745,10 @@ std::vector<Setting> Build() {
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::audio::Reload, fixes::audio::MonoAvailable, kDesigned});
     // ---- Accessibility: sound captions
     add({"Accessibility/Sound", L"Captions", L"Enabled", "Sound captions",
-         "Short captions in the lower half of the screen: enemy attacks, heavy attacks, roars, summons, enemies appearing "
+         "Short captions where the subtitles are, [in brackets]: enemy attacks, heavy attacks, roars, summons, enemies appearing "
          "or noticing Death (enemies only), puzzle sounds, pickups, low health and quest updates, with an arrow (or "
-         "\"behind\") when the source is to the side or behind.",
+         "\"behind\") when the source is to the side or behind. They have the subtitles' size and background box.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
-         "Coming in a later update"});
-    add({"Accessibility/Sound", L"Captions", L"Size", "Caption size", "Size of the caption text in percent.",
-         K::Float, 100, 75, 250, "%.0f%%", nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
          "Coming in a later update"});
     // ---- Accessibility: input (fixes/accessinput.cpp; [Controls], [Controller])
     {

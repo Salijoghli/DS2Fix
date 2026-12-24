@@ -229,7 +229,7 @@ These are always on and have no settings.
 | Menu text size | Enlarges item descriptions, ability explanations, the Mod Settings tooltips and the pause menu. The game's other menus keep their size. | Accessibility > Text > **Menu text size** (100 to 150 %, default 100 %) `[MenuText] Size` |
 | Rarity and level in item names | Writes the rarity after an item's name, as in "Double Scythes (Possessed)", and "level too high" when Death can't use the item yet. The words are in English in every language. | Accessibility > Text > **Show item rarity** (on by default) `[ItemPanel] RarityName`<br>**Mark too-high levels** (off by default) `[ItemPanel] LevelMarker` |
 | Mono audio | Both ears hear the whole sound, left and right mixed together, for hearing on one side or a single earbud. | Accessibility > Sound > **Mono audio** (off by default) `[Audio] Mono` |
-| Sound captions | Short captions for enemy attacks and other important sounds. See [Sound captions](#sound-captions). | Accessibility > Sound > **Sound captions** (off by default) `[Captions] Enabled`<br>**Caption size** (75 to 250 %, default 100 %) `[Captions] Size` |
+| Sound captions | Short captions for enemy attacks and other important sounds. See [Sound captions](#sound-captions). | Accessibility > Sound > **Sound captions** (off by default) `[Captions] Enabled` |
 | Menu narration | Windows text-to-speech reads out the menus. See [Menu narration](#menu-narration). | Accessibility > Narration > **Menu narration** (off by default) `[Narration] Enabled`<br>**Voice** (the voice set in Windows by default) `[Narration] Voice`<br>**Speech rate** (-10 to 10, default 0) `[Narration] Rate`<br>**Speech volume** (0 to 100 %, default 100 %) `[Narration] Volume` |
 | Lock-on toggle | On a controller, one press of LT locks on and the next lets go, so you don't have to hold it. Not while riding Despair. The keyboard has the game's own Focus Toggle key for this. | Accessibility > Controls > **Lock-on toggle (pad)** (off by default) `[Controls] LockOnToggle` |
 | Button mashing | For grabs, struggles and weapon clashes. **Press** is the game's way, **Hold** counts holding the button as 10 presses a second, and **Automatic** needs no button at all. | Accessibility > Controls > **Button mashing** (Press, Hold or Automatic; default Press) `[Controls] ButtonMashing` |
@@ -548,15 +548,16 @@ the maze's levels, is hidden there.
 
 ### Sound captions
 
-Captions show in the lower half of the screen, above the button prompts and the subtitles. At most three lines show at
-a time, and each fades after 2 seconds.
+Captions show where the subtitles are, in square brackets: `[Enemy attack]`. While someone speaks they sit right above the
+subtitle. They have the subtitles' size and background box (Accessibility > Subtitles). At most
+three lines show at a time, and each fades after 2 seconds.
 
 - **Enemies**: attacks, heavy attacks, roars, summoning, enemies that appear or notice Death. A boss's name comes in
   front.
 - **The world**: puzzles right or wrong, switches, barriers, relics and pages, low health, level up, wrath full and
   quest updates.
 
-An arrow shows the side a sound comes from, and "(behind)" a sound from behind. Allies never cause captions.
+An arrow shows the side a sound comes from, and "[Roar, behind]" a sound from behind. Allies never cause captions.
 
 ### Menu narration
 
