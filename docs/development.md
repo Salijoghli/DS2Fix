@@ -1018,6 +1018,12 @@ How the scene gets smaller (all at the D3D9 level, no engine patch):
 - The light pre-pass shaders find their buffer texel from VPOS: `uv = (vPos + 0.5) * ScreenDimensions.zw` (pixel
   shader c0 in ~640 shaders of Darksiders2.dsl). The engine fills ScreenDimensions from the target it binds, so it is
   already the scene size (trace: 1971, 1109, 1/1971, 1/1109 at 77 % of 2560x1440): nothing to patch.
+- `gViewport` (pixel shader c50, engine-wide: the viewport's x, y, width, height as a share of the target) does need a patch: the
+  engine divides its own full-size numbers by the scaled target's real size (or the other way round), so the whole target came
+  out as 2 (lamp lights in the light pre-pass, which read depth and normals with it) or 0.5 (tone mapping, which reads the bloom
+  with it) at 50 %. `renderscale::FixViewportShare` puts exactly those two values back to 1 inside the view render. Checked in
+  Z2_MD3_Rm09 (lamps and candles) against 100 %: 32 % of the picture's tiles off before, 7 to 8 % after at 50, 67 and 75 %, the
+  same as between two pictures at 100 % (flickering candles). Test only: dev `sw=rsview=0`.
 - The shadow passes bind the back buffer as a dummy colour target next to the shadow depth surface; inside the view
   that is the proxy too (smaller than the depth surface: allowed).
 - The view render (0x14076BD74, postfx's detour) runs inside `d3d9hook::ViewScope`: binding the back buffer there binds

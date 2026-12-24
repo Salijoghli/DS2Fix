@@ -395,6 +395,7 @@ Twin g_twins[kMaxTwins];
 int g_twinCount = 0;
 bool g_twinFailedLogged = false;
 std::atomic<unsigned long long> g_rsTwinBinds{0}, g_rsDimsPatched{0};
+std::atomic<bool> g_rsViewportFix{true};  // dev sw=rsview
 // The scaled textures the game made (pointer + level 0), to tell them apart without a private-data query per bind.
 struct ScaledTex {
     IDirect3DTexture9* tex;
@@ -795,6 +796,19 @@ HRESULT STDMETHODCALLTYPE HookSetPsConstF(IDirect3DDevice9* device, UINT start, 
             data = patched;
         }
     }
+    constexpr UINT kVp = renderscale::kViewportRegister;
+    if (data && t_view > 0 && !t_own && start <= kVp && start + count > kVp && count <= 32 &&
+        g_rsApplied.load(std::memory_order_relaxed) < 100) {  // the 3D picture is smaller: gViewport as at full size
+        unsigned bw = g_bbW.load(std::memory_order_relaxed), bh = g_bbH.load(std::memory_order_relaxed);
+        float v[4];
+        std::memcpy(v, data + 4 * (kVp - start), sizeof v);
+        if (g_rsViewportFix.load(std::memory_order_relaxed) &&
+            renderscale::FixViewportShare(v, renderscale::Scaled(bw, bh, g_rsApplied.load(std::memory_order_relaxed)), {bw, bh})) {
+            if (data != patched) std::memcpy(patched, data, 16 * count);
+            std::memcpy(patched + 4 * (kVp - start), v, sizeof v);
+            data = patched;
+        }
+    }
     if (data && g_drawBefore)
         for (UINT i = 0; i < count && start + i < 256; ++i) std::memcpy(g_psConst[start + i], data + 4 * i, 16);
     return g_SetPsConstF(device, start, data, count);
@@ -1124,6 +1138,7 @@ void ViewScope::Resolved() {
     SurfSize(t_back, t_rt0W, t_rt0H);
 }
 
+void SetTestViewportFix(bool on) { g_rsViewportFix = on; }
 RenderScaleState GetRenderScaleState() {
     RenderScaleState s;
     s.wanted = g_rsWanted.load();
