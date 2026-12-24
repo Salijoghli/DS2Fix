@@ -39,6 +39,8 @@ void SetPopupText(const char* key, const std::string& text);
 // Only from inside a call the inventory movie is making (an ExternalInterface filter). yes() runs on the game thread when Yes
 // is chosen; the game itself is told No, so nothing of its own happens. False if it could not be asked.
 bool AskInInventory(const std::string& title, const std::string& text, void (*yes)());
+// The same over a merchant's window (his "Sell?" box), from inside a call the merchant movie is making.
+bool AskInShop(const std::string& title, const std::string& text, void (*yes)());
 // getActiveSaveSlot (int(void*), `this` unused: the active save slot), taken from Save.loadContinueGame before
 // Restart from checkpoint hooks it; 0 if not found. For fixes/title, which must not resolve that hooked pattern again.
 uintptr_t ActiveSaveSlotFunction();

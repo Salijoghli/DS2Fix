@@ -642,11 +642,9 @@ constexpr double kPopupSeamY = 280;   // below the title band, above the moved b
 void* g_fittedPopup = nullptr;        // the popup movie whose layout we changed (put back for the game's own dialogs)
 // SetPopupText: the next genericpopup text the game sends as this key gets this text instead (one shot).
 std::string g_popupKey, g_popupText;
-// AskInInventory: the question being asked. The box is known by the sacrifice question's title, which it gets first.
-constexpr const char* kFeedHeader = "$UI.FeedItem.Header";
-constexpr const char* kFeedConfirm = "$UI.FeedItem.Confirmation";
+// AskInInventory / AskInShop: the question being asked.
 struct Ask {
-    std::string title;
+    std::string title, text;
     void (*yes)() = nullptr;
     void* root = nullptr;  // the box's movie, once it got the title
     double at = 0;
@@ -1139,14 +1137,19 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
     if (std::strcmp(fn, "ShowDialog") == 0 && g_ask.yes && root == g_ask.root)
         Call(root, "_root.Callback_SetSelectionMode", {gfx::Value::Number(1)});  // Yes / No; the sacrifice has Accept / Cancel
     if (std::strcmp(fn, "ShowDialog") == 0 && IsPopup(root)) OnPopupShow(root);
-    if (std::strcmp(fn, "SetTitleText") == 0 && g_ask.yes && ArgStr(a, n, 0) == kFeedHeader) {
-        if (timing::Seconds() - g_ask.at > 3) {
-            g_ask = {};  // an old question that never came up: this one is the game's
-            SetPopupText(nullptr, {});
+    const bool askTitle = std::strcmp(fn, "SetTitleText") == 0;
+    if (g_ask.yes && (askTitle || std::strcmp(fn, "SetDescriptionText") == 0) && (!g_ask.root || root == g_ask.root)) {
+        // The first box that gets its texts after the question was asked is ours: it comes up inside that very call.
+        if (!g_ask.root && timing::Seconds() - g_ask.at > 3) {
+            g_ask = {};  // it never came up: this one is the game's
         } else {
             g_ask.root = root;
-            gfx::Value v = gfx::Value::String(g_ask.title.c_str());
+            gfx::Value v = gfx::Value::String((askTitle ? g_ask.title : g_ask.text).c_str());
             gfx::ForwardInvoke(root, path, &v, 1);
+            if (askTitle) return true;
+            double mode = -1;
+            gfx::GetNumber(root, "_root.g_SelectionMode", mode);
+            if (const int rows = popuplogic::Rows(mode); root == g_fittedPopup && rows > 0) FitPopup(root, rows);
             return true;
         }
     }
@@ -1402,7 +1405,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
             ask.yes();
             gfx::Value no[2] = {gfx::Value::String("parent"), gfx::Value::String("returnFalse")};
             gfx::CallGame("A", no, 2);
-            return true;  // the game would sacrifice an item on Yes
+            return true;  // on Yes the game would sacrifice the item, or sell the one the list is on
         }
     }
     if (g_confirm) return OnConfirmExternal(root, fn);
@@ -1600,14 +1603,20 @@ SelectionDraws GetSelectionDraws() { return {g_selDrawn.load(), g_selShown.load(
 
 void SetTestDrop(int drop) { g_testDrop = drop; }
 
-bool AskInInventory(const std::string& title, const std::string& text, void (*yes)()) {
-    g_ask = {title, yes, nullptr, timing::Seconds()};
-    SetPopupText(kFeedConfirm, text);
-    gfx::Value a[2] = {gfx::Value::String("parent"), gfx::Value::String("confirmFeedOperation")};
-    if (gfx::CallGame("A", a, 2)) return true;
+static bool AskThrough(std::initializer_list<const char*> call, const std::string& title, const std::string& text, void (*yes)()) {
+    g_ask = {title, text, yes, nullptr, timing::Seconds()};
+    gfx::Value a[4];
+    unsigned n = 0;
+    for (const char* s : call) a[n++] = gfx::Value::String(s);
+    if (gfx::CallGame("A", a, n)) return true;
     g_ask = {};
-    SetPopupText(nullptr, {});
     return false;
+}
+bool AskInInventory(const std::string& title, const std::string& text, void (*yes)()) {
+    return AskThrough({"parent", "confirmFeedOperation"}, title, text, yes);
+}
+bool AskInShop(const std::string& title, const std::string& text, void (*yes)()) {
+    return AskThrough({"parent", "showTransactionPopup", "sell"}, title, text, yes);
 }
 void SetPopupText(const char* key, const std::string& text) {
     g_popupKey = key && !text.empty() ? key : "";

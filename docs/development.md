@@ -4861,7 +4861,8 @@ the camera editor).
 (`m_SelectionPopup.m_Renderer1..5`), a sixth is a copy (`gfx::EnsureListRows`). The Sell junk prompt is the bar's `r3` slot, which no
 menu uses (`navbar::SetExtra`): the bar has no picture for it, so DS2Fix loads the blank key (`ui_buttons_pc/button_generic_64`, with the
 letter) or `ui_Button_R3`, whichever package is in memory. The question is the inventory script's `confirmFeedOperation` box with other
-texts and Yes / No (`native::AskInInventory`); the game is always told No, or it would sacrifice an item. It has to be asked inside a
+texts and Yes / No (`native::AskInInventory`); the game is always told No, or it would sacrifice an item. At a merchant's it is his `showTransactionPopup("sell")` box, at 100 %, and the movie's
+`setMode` and `GetMerchantInfo` bring the list and the gilt up to date; a trainer (`_root.g_MerchantType`) has no button. The question has to be asked inside a
 call the movie makes, and through `ForwardInvoke`, or the box's texts don't reach the filters.
 
 A merchant's price is the item's value (item vtable +0x470, float) times the merchant

@@ -7,6 +7,7 @@
 //   click on it; navbar::SetExtra). The game's own Yes / No box asks (native::AskInInventory); on Yes each item is taken out
 //   with the game's own Container::removeItem and the gilt goes to the player as from a merchant, but only a share ([Shop]
 //   JunkPercent, 40) of what a merchant pays (20 % of the item's value, item vtable +0x470).
+// - The same prompt is in the bar at a merchant's, who pays his full price for it (his "Sell?" box asks).
 // - A marked item that is equipped by then is skipped and keeps its mark.
 // - The marks are kept in DS2Fix_junk.txt next to the game (junklogic.h, Key: class, name, level, value). Nothing is ever
 //   marked or sold by itself.
@@ -34,6 +35,7 @@
 #include "fixes/itemhelp.h"
 #include "fixes/navbar.h"
 #include "fixes/rename.h"
+#include "fixes/shop.h"
 #include "gfx.h"
 #include "gfxdraw.h"
 #include "input.h"
@@ -70,6 +72,8 @@ std::wstring g_file;
 std::atomic<DWORD> g_gameThread{0};
 jl::Marks g_marks;
 void* g_window = nullptr;
+void* g_shopRoot = nullptr;  // the merchant movie while his window is up and he buys things
+bool g_shop = false;          // g_window is a merchant's
 bool g_failed = false, g_sell = false, g_retag = false;
 void* g_popupItem = nullptr;  // the item the item menu was opened for; only compared and used while that menu is up
 bool g_asking = false;  // Draw makes the movie call the game: the question is put inside that call (OnExternal)
@@ -123,6 +127,9 @@ std::string KeyOf(void* item) {
                    itemhelp::ScalesWithLevel(item));
 }
 
+// What a marked item brings here: all of what a merchant pays at a merchant's, a share of it out of the inventory.
+int PriceOf(void* item) { return jl::JunkPrice(ValueOf(item), g_shop ? 100 : g_percent.load()); }
+
 struct Lot {
     std::vector<rename::Held> items;
     int gilt = 0;
@@ -133,7 +140,7 @@ Lot Marked() {
     for (const rename::Held& h : rename::HeldItems())
         if (rename::IsEquippable(h.item) && !Equipped(h.item) && g_marks.Has(KeyOf(h.item))) {
             lot.items.push_back(h);
-            lot.gilt += jl::JunkPrice(ValueOf(h.item), g_percent);
+            lot.gilt += PriceOf(h.item);
         }
     return lot;
 }
@@ -156,7 +163,7 @@ void Sell(void* root) {
     int sold = 0, gilt = 0;
     for (const rename::Held& h : lot.items) {  // each one's price and key before it is gone
         const std::string key = KeyOf(h.item), name = rename::Translate(rename::DisplayName(h.item));
-        const int price = jl::JunkPrice(ValueOf(h.item), g_percent);
+        const int price = PriceOf(h.item);
         if (price <= 0 || !cheats::dev::PayGilt(price)) {  // the gilt first: never an item without it
             logger::Info("Junk: {} ({} gilt) could not be paid for; kept, stopped", name, price);
             break;
@@ -172,7 +179,15 @@ void Sell(void* root) {
     }
     Save();
     Sound(root, sold ? "UI_merchant_transaction" : "UI_error");
-    logger::Info("Junk: {} sold for {} gilt ({} % of a merchant's price)", jl::Items(sold), gilt, g_percent.load());
+    logger::Info("Junk: {} sold for {} gilt ({} % of a merchant's price)", jl::Items(sold), gilt, g_shop ? 100 : g_percent.load());
+    if (g_shop) {  // his categories, list and the gilt counter again
+        std::string mode;
+        gfx::GetString(root, "_root.g_Mode", mode);
+        const Value m = S(mode.c_str());
+        gfx::ForwardInvoke(root, "_root.setMode", &m, 1);
+        gfx::ForwardInvoke(root, "_root.GetMerchantInfo", nullptr, 0);
+        return;
+    }
     gfx::ForwardInvoke(root, "_root.refreshItemInventory", nullptr, 0);
     gfx::ForwardInvoke(root, "_root.refreshInformation", nullptr, 0);
 }
@@ -198,12 +213,21 @@ void Tags(void* root) {
 
 // "Sell junk (N)" in the bar at the bottom while something is marked.
 void Button() {
-    const size_t n = g_window && !appearancemenu::CatalogOn() && !rename::Editing() ? Marked().items.size() : 0;
+    const size_t n = g_window && (!g_shop || g_shopRoot) && !appearancemenu::CatalogOn() && !rename::Editing() ? Marked().items.size() : 0;
     navbar::SetExtra(n ? std::format("Sell junk ({})", n) : std::string(), "K", 'K');
 }
 
+// The merchant's movie (merchantmenu): it knows whether he is a merchant or a trainer, who buys nothing.
+bool IsShopRoot(void* root) {
+    if (root == g_shopRoot) return true;
+    std::string type;
+    if (!gfx::GetString(root, "_root.g_MerchantType", type) || type != "merchant") return false;
+    g_shopRoot = root;
+    return true;
+}
+
 void Draw(void* root) {
-    if (root != itemhelp::InventoryRoot()) return;
+    if (g_shop ? !IsShopRoot(root) : root != itemhelp::InventoryRoot()) return;
     const bool sell = g_sell && !gamestate::OverlayWindowNow();  // Yes: once the box is gone
     if (sell) {
         g_sell = false;
@@ -211,8 +235,10 @@ void Draw(void* root) {
     }
     if (g_press.exchange(false) && !gamestate::OverlayWindowNow() && !Marked().items.empty()) {
         double popup = 0, feed = 0;
-        Num(root, kInv + ".m_SelectionPopup._visible", popup);
-        Num(root, "_root.g_FeedMode", feed);
+        if (!g_shop) {
+            Num(root, kInv + ".m_SelectionPopup._visible", popup);
+            Num(root, "_root.g_FeedMode", feed);
+        }
         if (popup == 0 && feed == 0 && !appearancemenu::CatalogOn() && !rename::Editing()) {
             // ForwardInvoke: the game sets up the box inside this call, and its texts must reach the Invoke filters.
             const Value a[3] = {Value::Bool(true), S("UI_info_window_opens"), S("")};
@@ -223,7 +249,7 @@ void Draw(void* root) {
     }
     if (sell || g_retag || ++g_frame % 8 == 0) {
         g_retag = false;
-        Tags(root);
+        if (!g_shop) Tags(root);
         Button();
     }
 }
@@ -249,7 +275,8 @@ void Tick() {
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     void* active = g_on ? gamestate::ActiveWindowNow() : nullptr;
     const char* name = active ? gamestate::WindowName(active) : nullptr;
-    void* window = name && _stricmp(name, kWindow) == 0 ? active : nullptr;
+    const bool shop = shop::IsMerchantWindow(name);
+    void* window = shop || (name && _stricmp(name, kWindow) == 0) ? active : nullptr;
     g_front.store(window && !g_failed && !gamestate::OverlayWindowNow(), std::memory_order_relaxed);
     if (window != g_window) {
         g_window = window;
@@ -257,6 +284,8 @@ void Tick() {
         g_sell = false;
         g_press = false;
         g_popupItem = nullptr;
+        g_shop = shop;
+        g_shopRoot = nullptr;
         if (!window) navbar::SetExtra({}, "", 0);
     }
 }
@@ -285,12 +314,12 @@ void AskSell() {
     std::vector<std::string> names;
     for (const rename::Held& h : lot.items) names.push_back(rename::Translate(rename::DisplayName(h.item)));
     const std::string text = jl::Question(names, lot.gilt);  // the box shows it as plain text
-    if (!::menu::native::AskInInventory("Sell junk", text, [] { g_sell = true; }))
+    if (!(g_shop ? ::menu::native::AskInShop : ::menu::native::AskInInventory)("Sell junk", text, [] { g_sell = true; }))
         logger::Write("Junk: the question before selling could not be asked; nothing sold");
 }
 
 bool OnExternal(void* root, const char*, Value*, unsigned) {
-    if (g_asking && root == itemhelp::InventoryRoot()) {
+    if (g_asking && root == (g_shop ? g_shopRoot : itemhelp::InventoryRoot())) {
         g_asking = false;
         AskSell();
     }

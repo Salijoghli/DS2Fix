@@ -6,6 +6,8 @@ namespace fixes::shop {
 // Shops: no "Random Item" popup for purchases whose result is not rolled ([Shop] SkipFixedPopup). See shop.cpp.
 void Install();
 void Reload();  // re-read settings (menus)
+// The window is a merchant's (Vulgrim's and the trainers' too).
+bool IsMerchantWindow(const char* name);
 
 // Merchant dialogs: the list's focus is given back after a Buy? / Sell? question if the movie lost it. The dialogs and
 // the focus are logged.
