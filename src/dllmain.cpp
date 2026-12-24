@@ -40,6 +40,7 @@
 #include "fixes/dollrotate.h"
 #include "fixes/shop.h"
 #include "fixes/stonetable.h"
+#include "fixes/junk.h"
 #include "fixes/mazebook.h"
 #include "fixes/possessedframe.h"
 #include "fixes/cutsceneskip.h"
@@ -208,6 +209,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
     fixes::stonetable::Install();
     fixes::mazebook::Install();
+    fixes::junk::Install(g_dir);  // after rename and cheats
     fixes::possessedframe::Install();  // after itemhelp and shop: the movies whose item tiles it tints
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
     testchannel::Install(g_dir);  // test sessions only, local tools; after devtools

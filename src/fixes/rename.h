@@ -5,6 +5,7 @@
 // written into the item's own UserCustomName, which the game saves per item and shows on every screen. With a pad and
 // Steam's on-screen keyboard available (Big Picture / Steam Deck), that keyboard opens instead. See rename.cpp.
 #include <string>
+#include <vector>
 
 namespace fixes::rename {
 void Install();  // after itemhelp, sacrifice and appearancemenu
@@ -18,6 +19,12 @@ void* EditedItem();                           // the weapon being named (nullptr
 std::string EditText();                       // what is typed so far (UTF-8)
 void* FindItem(const char* container, int index);  // the item the movie means by (container, containerIndex)
 bool ItemPlace(void* item, std::string& container, int& index);  // the reverse
+struct Held {
+    void* containerObject = nullptr;
+    void* item = nullptr;
+};
+std::vector<Held> HeldItems();   // everything in the inventory, container by container
+bool IsEquippable(void* item);   // a weapon, armour or talisman (not a potion, scroll, ...)
 std::string CustomName(void* item);           // its UserCustomName ("" none)
 std::string DisplayName(void* item);          // the game's name for it (getName, translated)
 bool SetName(void* item, const std::string& utf8);  // checked write, as the editor does ("" clears); false: refused

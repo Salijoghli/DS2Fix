@@ -45,6 +45,7 @@ int EquipItem(const char* classPath);
 std::string LearnSkill(const char* classPath, int hotkey);
 // Test only (dev skills): what ability hotkeys 0-7 hold (class, Level, equipped), whether classPath is held, wrath.
 std::string SkillReport(const char* classPath);
+bool PayGilt(int gilt);            // to the player, untouched by the gilt multiplier (false: no player / not ready)
 bool Wrath(float& now, int& max);  // wrath now and its max (false = unreadable)
 bool AddXp(int xp);                               // the game's addExperience (not scaled, never held for a scene)
 int LevelUpTo(int level);                         // levels up (as Level up) until `level` or the cap; the level after
