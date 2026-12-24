@@ -14,5 +14,4 @@ struct Row {
 std::vector<Row> Rows();
 bool Active();                       // from the choice until the save is loaded again
 void Start(const std::string& key);  // taken at the next gameplay frame; ignored while one runs
-void GiveUp();                       // back to the save now
 }  // namespace fixes::rematch

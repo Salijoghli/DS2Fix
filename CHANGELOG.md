@@ -14,11 +14,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ### New
 - **Boss rematch** (General > **Fight a boss again...**): pick one of twelve bosses and fight it again, against your own best time. Nothing
-  of a rematch is saved: win, lose or give up, and your last save is loaded.
+  of a rematch is saved: win, lose or give up (in the pause menu), and your last save is loaded.
 - **Junk** in the inventory: Accept on an item, then **Mark as junk**. While something is marked, **Sell junk** in the bar at the bottom
   (K, right stick click) sells it all on the spot, for 40 % of what a merchant pays; a Yes / No question comes first. At a merchant's the
-  same **Sell junk** brings his full price. You decide what is junk; equipped items and those the game doesn't let you drop can't be marked. Interface > Inventory > **Junk price**
-  changes the percentage, 0 turns it off.
+  same **Sell junk** brings his full price. You decide what is junk; equipped items and those the game doesn't let you drop can't be marked.
 - **Random enemies** (General, off by default): regular enemies spawn as other ones of the same size. **All areas** draws from the
   whole game, so a legion soldier can wait in the Forge Lands and an ice skeleton in a tomb. They have the level of the enemy
   they replace. Needs about 1 GB more memory. Bosses stay as they are.
@@ -48,6 +47,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   only a little at a time.
 
 ### Changes
+- **Render scale**: moving the slider no longer stops the game at every step; the value it is left on applies once.
 - **Mod Settings, sorted by topic**: everything for accessibility is on the **Accessibility** tab now, the control options too
   (lock-on toggle, aim assist, auto-run and camera turn keys); that tab scrolls. The **Controls** tab is called **Camera**, for what is left on it. The skip options for scenes are with the
   intro ones under **General**, **Try Vulkan again** is by the renderer. `DS2Fix.ini` stays as it was.

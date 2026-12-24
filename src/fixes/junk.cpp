@@ -5,8 +5,8 @@
 //   their lower left corner.
 // - While something is marked, in whatever category, the bar at the bottom has "Sell junk (N)" (K, right stick click, or a
 //   click on it; navbar::SetExtra). The game's own Yes / No box asks (native::AskInInventory); on Yes each item is taken out
-//   with the game's own Container::removeItem and the gilt goes to the player as from a merchant, but only a share ([Shop]
-//   JunkPercent, 40) of what a merchant pays (20 % of the item's value, item vtable +0x470).
+//   with the game's own Container::removeItem and the gilt goes to the player as from a merchant, but only 40 % of
+//   what a merchant pays (20 % of the item's value, item vtable +0x470).
 // - The same prompt is in the bar at a merchant's, who pays his full price for it (his "Sell?" box asks).
 // - A marked item that is equipped by then is skipped and keeps its mark.
 // - The marks are kept in DS2Fix_junk.txt next to the game (junklogic.h, Key: class, name, level, value). Nothing is ever
@@ -65,8 +65,7 @@ constexpr int kEquippedByte = 0x330;   // EquippableItem: Equipped
 using RemoveItem_t = void(__fastcall*)(void* container, void** item);  // the handle's reference is consumed
 RemoveItem_t g_remove = nullptr;
 
-std::atomic<bool> g_on{true}, g_front{false}, g_press{false};  // g_press: the Sell junk key
-std::atomic<int> g_percent{jl::kDefaultPercent};
+std::atomic<bool> g_front{false}, g_press{false};  // g_press: the Sell junk key
 std::wstring g_file;
 // Game thread.
 std::atomic<DWORD> g_gameThread{0};
@@ -128,7 +127,7 @@ std::string KeyOf(void* item) {
 }
 
 // What a marked item brings here: all of what a merchant pays at a merchant's, a share of it out of the inventory.
-int PriceOf(void* item) { return jl::JunkPrice(ValueOf(item), g_shop ? 100 : g_percent.load()); }
+int PriceOf(void* item) { return jl::JunkPrice(ValueOf(item), g_shop ? 100 : jl::kPercent); }
 
 struct Lot {
     std::vector<rename::Held> items;
@@ -179,7 +178,7 @@ void Sell(void* root) {
     }
     Save();
     Sound(root, sold ? "UI_merchant_transaction" : "UI_error");
-    logger::Info("Junk: {} sold for {} gilt ({} % of a merchant's price)", jl::Items(sold), gilt, g_shop ? 100 : g_percent.load());
+    logger::Info("Junk: {} sold for {} gilt ({} % of a merchant's price)", jl::Items(sold), gilt, g_shop ? 100 : jl::kPercent);
     if (g_shop) {  // his categories, list and the gilt counter again
         std::string mode;
         gfx::GetString(root, "_root.g_Mode", mode);
@@ -273,7 +272,7 @@ void OnDraw(void* root) {
 
 void Tick() {
     g_gameThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    void* active = g_on ? gamestate::ActiveWindowNow() : nullptr;
+    void* active = gamestate::ActiveWindowNow();
     const char* name = active ? gamestate::WindowName(active) : nullptr;
     const bool shop = shop::IsMerchantWindow(name);
     void* window = shop || (name && _stricmp(name, kWindow) == 0) ? active : nullptr;
@@ -311,9 +310,7 @@ void OnPad(DWORD user, WORD& buttons) {
 void AskSell() {
     const Lot lot = Marked();
     if (lot.items.empty()) return;
-    std::vector<std::string> names;
-    for (const rename::Held& h : lot.items) names.push_back(rename::Translate(rename::DisplayName(h.item)));
-    const std::string text = jl::Question(names, lot.gilt);  // the box shows it as plain text
+    const std::string text = jl::Question(static_cast<int>(lot.items.size()), lot.gilt);
     if (!(g_shop ? ::menu::native::AskInShop : ::menu::native::AskInInventory)("Sell junk", text, [] { g_sell = true; }))
         logger::Write("Junk: the question before selling could not be asked; nothing sold");
 }
@@ -327,16 +324,10 @@ bool OnExternal(void* root, const char*, Value*, unsigned) {
 }
 }  // namespace
 
-void Reload() {
-    const int percent = config::GetInt(L"Shop", L"JunkPercent", jl::kDefaultPercent);
-    g_on = percent > 0;
-    g_percent = jl::ClampPercent(percent);
-}
-
 std::vector<PopupRow> PopupRows(void* item, bool canDrop) {
     std::vector<PopupRow> rows;
     g_popupItem = nullptr;
-    if (!g_on || !item || !g_window) return rows;
+    if (!item || !g_window) return rows;
     if (canDrop && rename::IsEquippable(item) && !Equipped(item)) {
         g_popupItem = item;
         rows.push_back({g_marks.Has(KeyOf(item)) ? "Not junk" : "Mark as junk", "ds2fix_junk"});
@@ -352,13 +343,12 @@ bool OnPopupRow(const char* id) {
         g_retag = true;
         Sound(itemhelp::InventoryRoot(), now ? "UI_info_window_opens" : "UI_info_window_closes");
         logger::Info("Junk: {} {} ({} gilt)", rename::Translate(rename::DisplayName(item)), now ? "marked" : "not junk any more",
-                     jl::JunkPrice(ValueOf(item), g_percent));
+                     PriceOf(item));
     }
     return true;
 }
 
 void Install(const std::wstring& gameDir) {
-    Reload();
     g_file = gameDir + L"DS2Fix_junk.txt";
     if (uintptr_t site = memory::Resolve(patches::kContainerRemove)) {
         uintptr_t insn = site + 0xA7;
@@ -374,6 +364,6 @@ void Install(const std::wstring& gameDir) {
     gfx::AddExternalFilter(&OnExternal);
     input::AddKeyFilter(&OnKey);
     input::AddPadFilter(&OnPad);
-    logger::Info("Junk: {}, {} marked, {} % of a merchant's price", g_on.load() ? "installed" : "installed, off", g_marks.Size(), g_percent.load());
+    logger::Info("Junk: installed, {} marked, {} % of a merchant's price", g_marks.Size(), jl::kPercent);
 }
 }  // namespace fixes::junk

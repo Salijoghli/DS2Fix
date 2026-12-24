@@ -42,9 +42,7 @@ TEST_CASE("junk: texts") {
     CHECK(Items(12) == "12 items");
 }
 
-TEST_CASE("junk: the question names the first few") {
-    using V = std::vector<std::string>;
-    CHECK(Question(V{"Axe"}, 1200) == "Sell 1 item for 1,200 gilt?\nAxe");
-    CHECK(Question(V{"A", "B", "C", "D"}, 5) == "Sell 4 items for 5 gilt?\nA, B, C, D");
-    CHECK(Question(V{"A", "B", "C", "D", "E", "F"}, 5) == "Sell 6 items for 5 gilt?\nA, B, C, D and 2 more");
+TEST_CASE("junk: the question") {
+    CHECK(Question(1, 1200) == "Sell 1 item for 1,200 gilt?");
+    CHECK(Question(4, 25980) == "Sell 4 items for 25,980 gilt?");
 }

@@ -76,7 +76,7 @@ TEST_CASE("Bosses: the Archon starts from the Crystal Spire's trigger, with CS15
 }
 
 TEST_CASE("Bosses: kinds of start") {
-    CHECK(std::string(B("gharn").kind) == "trigger");
+    CHECK(std::string(B("gharn").kind) == "call");
     CHECK(std::string(B("gharn").callName) == "Z1_MD1_RM09_KoolAid");  // from the intro scene's script track
     CHECK(std::string(B("bheithir").kind) == "load");
     CHECK(HasFlag("bheithir", "Bheithir_Killed", "False"));

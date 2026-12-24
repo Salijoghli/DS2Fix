@@ -40,7 +40,6 @@
 #include "fixes/framelimiter.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/hud.h"
-#include "fixes/junk.h"
 #include "fixes/introvideos.h"
 #include "fixes/keycombos.h"
 #include "fixes/keymove.h"
@@ -568,11 +567,6 @@ std::vector<Setting> Build() {
          "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "
          "other boxes). An item that is always the same (the Legacy Artifact, ...) just goes to the inventory.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
-    add({"Interface/Inventory", L"Shop", L"JunkPercent", "Junk price",
-         "In the inventory, Accept on an item, then Mark as junk. While something is marked, Sell junk in the bar at the "
-         "bottom sells it all on the spot, without a merchant, after a question. This is what it brings there, in percent of "
-         "what a merchant pays; Sell junk at a merchant's brings his full price. Equipped items and those the game doesn't let you drop can't be marked. 0 turns it off.",
-         K::Int, 40, 0, 100, "%.0f%%", nullptr, {}, false, fixes::junk::Reload});
     // ---- Loot
     add({"General/Shops and loot", L"Loot", L"CutWeapons", "Cut weapons in chests",
          "Five finished weapons the game never hands out can come out of chests: an axe and claws (from level 17) "
@@ -641,9 +635,9 @@ std::vector<Setting> Build() {
     add({"General/Boss rematch", L"Rematch", L"Open", "Fight a boss again...",
          "Closes the menus and lists bosses to fight again, with your best times. Nothing of a rematch is saved, no loot, no "
          "XP: afterwards, or when you die, your last save is loaded. What you did since that save is lost, so save first. "
-         "Open the list again during a rematch to give up. Needs a loaded game.",
+         "To give up, use the pause menu. Needs a loaded game.",
          K::Action, 0, 0, 0, nullptr, nullptr, {}, false, menu::bosslist::Open, menu::bosslist::Available,
-         "Load a game to fight a boss"});
+         "Not now: load a game, or finish the rematch"});
 
     // ---- Accessibility: subtitles and menu text (acc-ui block; the other Accessibility sections are added elsewhere)
     {
@@ -1032,7 +1026,6 @@ std::vector<Setting> Build() {
         {L"CutsceneSkip", L"ShowPrompt", "The Skip prompt in in-game scenes. Off: none, Space/Enter/click still skip."},
         {L"IntroVideos", L"SkipTitle", "Starts straight in your last save, as Continue would."},
         {L"Randomizer", L"Enemies", "Regular enemies spawn as another of the same size. All areas: any of them anywhere."},
-        {L"Shop", L"JunkPercent", "What Sell junk in the inventory pays, in percent of a merchant's price."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
         {L"Loot", L"CutWeapons", "Five unused weapons (axe, claws, three Noss models) can come out of chests."},

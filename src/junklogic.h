@@ -10,10 +10,10 @@ namespace junk {
 // A merchant pays 20 % of an item's own value (getSellItemPriceScalar in the merchants' script); junk is sold from the
 // inventory for a share of that.
 constexpr double kMerchantShare = 0.2;
-constexpr int kDefaultPercent = 40, kMinPercent = 1, kMaxPercent = 100;
+constexpr int kPercent = 40;  // out of the inventory
 constexpr size_t kMaxMarks = 500;
 
-inline int ClampPercent(int v) { return std::clamp(v, kMinPercent, kMaxPercent); }
+inline int ClampPercent(int v) { return std::clamp(v, 1, 100); }
 
 inline int MerchantPrice(double value) {
     return std::isfinite(value) && value > 0 && value < 1e9 ? static_cast<int>(value * kMerchantShare + 1e-6) : 0;
@@ -76,14 +76,5 @@ inline std::string Thousands(long long v) {
 }
 inline std::string Items(int n) { return std::to_string(n) + (n == 1 ? " item" : " items"); }
 
-// The question before the sale, and on a second line the names of the first few, so nothing marked long ago goes by surprise.
-template <class Names>
-std::string Question(const Names& names, long long gilt) {
-    constexpr size_t kNamed = 4;
-    const size_t n = names.size();
-    std::string s = "Sell " + Items(static_cast<int>(n)) + " for " + Thousands(gilt) + " gilt?\n";
-    for (size_t i = 0; i < n && i < kNamed; ++i) s += (i ? ", " : "") + std::string(names[i]);
-    if (n > kNamed) s += " and " + std::to_string(n - kNamed) + " more";
-    return s;
-}
+inline std::string Question(int n, long long gilt) { return "Sell " + Items(n) + " for " + Thousands(gilt) + " gilt?"; }
 }  // namespace junk

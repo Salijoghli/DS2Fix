@@ -112,6 +112,8 @@
 #include "diag/perf.h"
 #include "fixes/fov.h"
 #include "fixes/gamestate.h"
+#include "fixes/framelimiter.h"
+#include "input.h"
 #include "log.h"
 #include "memory.h"
 #include "accvisuallogic.h"
@@ -2186,6 +2188,9 @@ void OnBeforeReset() {
 
 // ---- setup
 
+std::atomic<int> g_scaleAsked{100};
+std::atomic<double> g_scaleAskedAt{0};
+
 void LoadSettings() {
     g_dof = std::clamp(config::GetFloat(kSection, L"DepthOfField", 1.0f), 0.0f, 2.0f);
     g_bloom = std::clamp(config::GetFloat(kSection, L"Bloom", 1.0f), 0.0f, 3.0f);
@@ -2220,8 +2225,19 @@ void LoadSettings() {
     g_upscaler = static_cast<int>(renderscale::ParseUpscaler(config::GetString(L"Graphics", L"Upscaler").c_str()));
     int pct = renderscale::ClampPct(config::GetFloat(L"Graphics", L"RenderScale", 100.0f));
     d3d9hook::SetRenderScale(pct);
-    // A new scale applies when the game makes its screen targets again: ask it for a device reset (its own path).
-    if (pct != d3d9hook::RenderScaleApplied() && d3d9hook::GetPresentState().valid) displaymode::RequestDeviceReset("render scale");
+    // A new scale applies when the game makes its screen targets again: ScaleTick asks for that once the slider rests.
+    if (g_scaleAsked.exchange(pct) != pct) g_scaleAskedAt = timing::Seconds();
+}
+
+// Making the targets again stops the game for a moment, and a slider passes many values: only the one it is left on applies,
+// 0.6 s after the last change and not while the mouse still holds it.
+void ScaleTick() {
+    const int pct = g_scaleAsked;
+    if (pct == d3d9hook::RenderScaleApplied() || !d3d9hook::GetPresentState().valid) return;
+    if (input::KeyDown(VK_LBUTTON)) g_scaleAskedAt = std::max(g_scaleAskedAt.load(), timing::Seconds() - 0.4);
+    if (timing::Seconds() - g_scaleAskedAt < 0.6) return;
+    g_scaleAskedAt = timing::Seconds() + 5;  // asked once; again only if the reset never came
+    displaymode::RequestDeviceReset("render scale");
 }
 
 bool Hook(SafetyHookMid& out, const PatchSpec& spec, safetyhook::MidHookFn fn) {
@@ -2354,6 +2370,7 @@ void InstallEarly() { d3d9hook::SetRenderTargetTextureListener(&OnRenderTargetTe
 void SetTestRaysFix(bool on) { g_raysFixOn = on; }
 
 void Install() {
+    framelimiter::AddTickListener(&ScaleTick);
     // Always hooked (pass-through at the defaults) so the menu can change everything live.
     LoadSettings();
     if (!kFlashAvailable)

@@ -6,7 +6,6 @@
 
 namespace fixes::junk {
 void Install(const std::wstring& gameDir);  // after itemhelp, rename, inventorygrid and cheats
-void Reload();                              // [Shop] JunkPercent (0 = off)
 
 // For the item menu (fixes/appearancemenu.cpp, game thread): the rows for `item` (canDrop: the game offers Drop for it), and a
 // choice of one of them (true: it was one).
