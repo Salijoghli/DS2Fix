@@ -16,8 +16,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Boss rematch** (General > **Fight a boss again...**): pick one of twelve bosses and fight it again, against your own best time. Nothing
   of a rematch is saved: win, lose or give up, and your last save is loaded.
 - **Junk** in the inventory: Accept on an item, then **Mark as junk**. While something is marked, **Sell junk** in the bar at the bottom
-  (K, right stick click) sells it all on the spot, without a merchant, for 40 % of what one pays; a Yes / No question comes first. You
-  decide what is junk; equipped items and those the game doesn't let you drop can't be marked. Interface > Inventory > **Junk price**
+  (K, right stick click) sells it all on the spot, for 40 % of what a merchant pays; a Yes / No question comes first. At a merchant's the
+  same **Sell junk** brings his full price. You decide what is junk; equipped items and those the game doesn't let you drop can't be marked. Interface > Inventory > **Junk price**
   changes the percentage, 0 turns it off.
 - **Random enemies** (General, off by default): regular enemies spawn as other ones of the same size. **All areas** draws from the
   whole game, so a legion soldier can wait in the Forge Lands and an ice skeleton in a tomb. They have the level of the enemy

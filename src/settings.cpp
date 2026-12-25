@@ -570,8 +570,8 @@ std::vector<Setting> Build() {
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
     add({"Interface/Inventory", L"Shop", L"JunkPercent", "Junk price",
          "In the inventory, Accept on an item, then Mark as junk. While something is marked, Sell junk in the bar at the "
-         "bottom sells it all on the spot, without a merchant, after a question. This is what it brings, in percent of what "
-         "a merchant pays. Equipped items and those the game doesn't let you drop can't be marked. 0 turns it off.",
+         "bottom sells it all on the spot, without a merchant, after a question. This is what it brings there, in percent of "
+         "what a merchant pays; Sell junk at a merchant's brings his full price. Equipped items and those the game doesn't let you drop can't be marked. 0 turns it off.",
          K::Int, 40, 0, 100, "%.0f%%", nullptr, {}, false, fixes::junk::Reload});
     // ---- Loot
     add({"General/Shops and loot", L"Loot", L"CutWeapons", "Cut weapons in chests",

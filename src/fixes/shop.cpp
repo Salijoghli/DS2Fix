@@ -300,12 +300,6 @@ const char* NameOr(void* window, const char* none) {
     return n ? n : "(window without a known name)";
 }
 
-bool IsMerchantWindow(const char* name) {
-    if (!name) return false;
-    bool shop = _strnicmp(name, "ui_merchant/", 12) == 0 || _strnicmp(name, "ui_vulgrim_menu/", 16) == 0;
-    std::string lower = textscroll::UrlKey(name);
-    return shop && lower.find("popup") == std::string::npos;
-}
 
 bool IsObject(const Value& v) {
     unsigned t = v.type & 0x8F;
@@ -841,6 +835,13 @@ void OnKey(RAWKEYBOARD& k) {
     g_pendingKey.store(static_cast<int>(a));
 }
 }  // namespace
+
+bool IsMerchantWindow(const char* name) {
+    if (!name) return false;
+    bool shop = _strnicmp(name, "ui_merchant/", 12) == 0 || _strnicmp(name, "ui_vulgrim_menu/", 16) == 0;
+    std::string lower = textscroll::UrlKey(name);
+    return shop && lower.find("popup") == std::string::npos;
+}
 
 
 bool ShopKeys() { return g_keysOn.load(); }
