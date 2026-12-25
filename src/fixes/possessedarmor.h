@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 
-// Possessed armor ([Loot] PossessedArmor, off by default): shoulders, chest pieces, gloves and boots can come out of a
+// Possessed armor ([Loot] PossessedArmor, on by default): shoulders, chest pieces, gloves and boots can come out of a
 // roll possessed, by the game's own rules for weapons. See possessedarmor.cpp.
 namespace fixes::possessedarmor {
 void Install();  // after appearance (slots) and sacrifice

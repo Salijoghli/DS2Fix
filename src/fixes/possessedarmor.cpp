@@ -116,7 +116,7 @@ void OnNameEnd(safetyhook::Context& ctx) {  // rbx -> the finished Name, rdi = t
 bool Enabled() { return g_on.load() && g_ready.load(); }
 
 void Reload() {
-    bool on = config::GetBool(L"Loot", L"PossessedArmor", false);
+    bool on = config::GetBool(L"Loot", L"PossessedArmor", true);
     if (g_on.exchange(on) != on) logger::Info("PossessedArmor: {}", on ? "on: armor can drop possessed" : "off");
 }
 
