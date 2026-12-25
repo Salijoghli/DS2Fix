@@ -1,5 +1,5 @@
 #pragma once
-// Cut weapons in chests ([Loot] CutWeapons, off by default): five finished generic weapons the game never hands out
+// Cut weapons in chests ([Loot] CutWeapons, on by default): five finished generic weapons the game never hands out
 // (axe L01, claws L01, the Noss hammer, polearm and tonfa: docs/development.md, "Cut content") can come out of
 // chests. In a chest's roll, when the weapon table picks a base model of the cut weapon's level band, the cut weapon
 // takes its place with an equal share of the band; everything else of the roll (rarity, level, the kind's random

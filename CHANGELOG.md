@@ -13,7 +13,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
-- **Possessed armor** (General > Shops and loot, off by default): shoulders, chest pieces, gloves and boots can drop possessed, as rarely as weapons
+- **Possessed armor** (General > Shops and loot, on by default): shoulders, chest pieces, gloves and boots can drop possessed, as rarely as weapons
   do. Sacrifice items to them like to a possessed weapon: they level up and gain attributes that suit armor. The Demonheart talisman counts for armor
   too. Legendary armor stays as it is, and special abilities can't carry over to armor.
 - **Boss rematch** (General > **Fight a boss again...**): pick one of twelve bosses and fight it again, against your own best time. Nothing
@@ -52,6 +52,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **DS2Fix version while playing**: small, in the top right corner of the screen. It is part of the HUD: hidden in menus, scenes and with the HUD key.
 
 ### Changes
+- **Cut weapons in chests** (General > Shops and loot) are on by default. A `DS2Fix.ini` from before keeps its own value.
 - **Naming a fully upgraded possessed item** has a window of its own in the game's style, instead of typing over the item's name in the panel. An item can
   be named once.
 - **Stop light popping** (Graphics) is on by default and no longer part of the graphics presets: lights stay steady while the camera

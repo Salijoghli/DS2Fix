@@ -213,7 +213,7 @@ void Release(void* p) {  // the game's intrusive ref-counted handle (refcount at
 
 bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
 void Reload() {
-    bool on = config::GetBool(L"Loot", L"CutWeapons", false);
+    bool on = config::GetBool(L"Loot", L"CutWeapons", true);
     if (g_enabled.exchange(on) != on)
         logger::Info("CutWeapons: {}", on ? "on: chests can give the five cut weapons" : "off");
 }

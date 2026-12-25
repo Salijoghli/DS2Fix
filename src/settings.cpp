@@ -571,12 +571,12 @@ std::vector<Setting> Build() {
          "and a Noss hammer, polearm and tonfa (from level 24). Each has the same chance as the other models of its "
          "kind and level, with random stats like them. Enemy drops and shops stay as they are. Applies to chests "
          "opened from now on.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::cutweapons::Reload});
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutweapons::Reload});
     add({"General/Shops and loot", L"Loot", L"PossessedArmor", "Possessed armor",
          "Shoulders, chest pieces, gloves and boots can drop possessed, as rarely as weapons do: sacrifice items to them and "
          "they level up. With the Demonheart talisman, every Common piece that drops is possessed, as with weapons. "
          "Legendary armor stays as it is. Possessed armor you got stays when this is off.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::possessedarmor::Reload});
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::possessedarmor::Reload});
     // ---- Armor appearance, the last section of the General tab (Interface fills its three columns with the HUD); per
     // slot: Default or one of appearancelist's looks that has a piece for the slot
     {
