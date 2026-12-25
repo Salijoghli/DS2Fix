@@ -49,6 +49,7 @@
 #include "fixes/postfx.h"
 #include "fixes/savebackup.h"
 #include "fixes/shop.h"
+#include "fixes/stonetable.h"
 #include "fixes/subtitles.h"
 #include "fixes/randomizer.h"
 #include "fixes/cutweapons.h"
@@ -411,7 +412,7 @@ std::vector<Setting> Build() {
              "Protanopia = red-blind, Deuteranopia = green-blind (the most common), Tritanopia = blue-blind. Applied "
              "to the 3D picture; with Colour filter on HUD also to the HUD and menus.",
              K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Protanopia", L"Deuteranopia", L"Tritanopia"}, false,
-             Reload});
+             [] { Reload(); fixes::stonetable::Reload(); }});
         add({kVis, L"Vision", L"ColorBlindStrength", "Colour filter strength",
              "How strongly the colour-blind filter shifts colours. 100% = full correction.", K::Float, 100, 10, 100,
              "%.0f%%", nullptr, {}, false, Reload, filterOn, kPickFilter});
@@ -535,6 +536,12 @@ std::vector<Setting> Build() {
          "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "
          "other boxes). An item that is always the same (the Legacy Artifact, ...) just goes to the inventory.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
+    add({"General/Shops", L"Vision", L"StoneLetters", "Letters on stones",
+         "Puts a letter on Blackroot's three kinds of Stonebites, which otherwise differ only in colour: P (Power, red), "
+         "M (Mystics, blue) and R (Resistance, yellow). In his window: your stones, the traded ones and the list of "
+         "combinations. The stone you are on is named, and dimmed combinations are brighter. Also on while the "
+         "colour-blind filter (Accessibility > Vision) is on.",
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::stonetable::Reload});
     // ---- Loot
     add({"General/Loot", L"Loot", L"CutWeapons", "Cut weapons in chests",
          "Five finished weapons the game never hands out can come out of chests: an axe and claws (from level 17) "
@@ -1025,6 +1032,7 @@ std::vector<Setting> Build() {
         {L"Vision", L"ColorBlindHud", "The colour-blind filter also covers the HUD, the menus and the title screen."},
         {L"Vision", L"FlashReduction", "Holds back sudden bright flashes (white flashes, lightning, explosions)."},
         {L"Subtitles", L"HideShade", "No dark gradient over the bottom of the screen while a subtitle is up."},
+        {L"Vision", L"StoneLetters", "P, M or R on Blackroot's stones, and their names: not told apart by colour only."},
         {L"Vision", L"CenterDot", "A small dot in the middle of the screen in gameplay, against motion sickness."},
         {L"Graphics", L"RenderScale", "Draws the 3D picture smaller and scales it up: faster. HUD stays sharp. 100% = off."},
     };

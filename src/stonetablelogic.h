@@ -5,6 +5,7 @@
 // table of items/item_br_buff_<a>_<b>_<c>, so only the mix counts, not the order. Each reward is one ItemModifier (label
 // key and value below); all ten were traded in the game and gave these values.
 
+#include <algorithm>
 #include <string_view>
 
 namespace stonetable {
@@ -44,6 +45,25 @@ constexpr const char* IconOf(int stone) {
     return stone == kPower    ? "img://ui_icons_small/ui_blackroot_icon_red"
            : stone == kMystic ? "img://ui_icons_small/ui_blackroot_icon_blue"
                               : "img://ui_icons_small/ui_blackroot_icon_yellow";
+}
+
+// The stone's name (the game's pickup title), and a letter for it: the three have one shape and differ only in colour.
+constexpr const char* NameOf(int stone) {
+    return stone == kPower    ? "$Item.Quest.Z1_SQ11_Enchantment_Stone_Red.PickupTitle"
+           : stone == kMystic ? "$Item.Quest.Z1_SQ11_Enchantment_Stone_Blue.PickupTitle"
+                              : "$Item.Quest.Z1_SQ11_Enchantment_Stone_Gold.PickupTitle";
+}
+constexpr const char* LetterOf(int stone) { return stone == kPower ? "P" : stone == kMystic ? "M" : stone == kResistance ? "R" : ""; }
+
+// The list at [MenuText] Size (1..1.5): grown as a whole from its top left corner, moved up so that it stays between the
+// window's name bar and its prompts.
+struct ListPlace {
+    double x, y, scale;
+};
+constexpr ListPlace PlaceList(double x, double y, double h, double textScale) {
+    constexpr double kTop = 108, kBottom = 612;
+    const double k = std::clamp(textScale, 1.0, (kBottom - kTop) / h);
+    return {x, std::max(kTop, std::min(y, kBottom - h * k)), k};
 }
 
 struct Placed {
