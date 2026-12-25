@@ -46,6 +46,8 @@
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
+#include <iterator>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -59,6 +61,7 @@
 #include "fixes/keycombos.h"
 #include "fixes/worldmap.h"
 #include "gfx.h"
+#include "gfxdraw.h"
 #include "input.h"
 #include "log.h"
 #include "navprompts.h"
@@ -455,6 +458,89 @@ void OverrideDraw(void* root, const Bar& b, bool shown) {
     *t = Taken();
 }
 
+// ---- One prompt beside the game's (SetExtra): the bar's r3 slot, which no menu uses on PC and which comes last.
+constexpr int kExtraSlot = np::kCount - 1;
+static_assert(std::string_view(np::kNames[kExtraSlot]) == "r3");
+struct Extra {
+    std::string label;
+    const char* key = "";
+    int vk = 0;
+} g_extra;
+void* g_extraRoot = nullptr;  // the bar that shows it
+
+// The bar has no picture for this slot: DS2Fix loads one into the prompt, the key first (the game's blank key with the letter
+// on it), then the right stick click from the pad packages. The game keeps only the package of the device in use in memory; a
+// picture of another one comes back 1 x 1 (menu/modpage.cpp), so the one that has a size is shown, as the other prompts are.
+constexpr const char* kExtraArt[] = {"img://ui_buttons_pc/button_generic_64", "img://ui_buttons_x360/ui_Button_R3",
+                                     "img://ui_buttons_steam/ui_Button_R3", "img://ui_buttons_xbox/ui_Button_R3"};
+constexpr int kExtraArts = static_cast<int>(std::size(kExtraArt));
+
+void ExtraPicture(void* root, const std::string& clip) {
+    const std::string own = clip + ".m_Buttons", k = clip + ".ds2fixKey";
+    double x = 0, w = 0, h = 0;
+    if (!Num(root, k + "._x", x)) {
+        if (!Num(root, own + "._x", x) || !Num(root, own + "._width", w) || !Num(root, own + "._height", h) || w <= 0 || h <= 0) return;
+        double y = 0;
+        Num(root, own + "._y", y);
+        const double side = std::min(w, h);
+        gfx::Call(root, clip + ".createEmptyMovieClip", {gfx::Value::String("ds2fixKey"), gfx::Value::Number(16200)});
+        gfx::SetNumber(root, (k + "._x").c_str(), x - side / 2);  // the bar's own picture has its origin in its middle
+        gfx::SetNumber(root, (k + "._y").c_str(), y - side / 2);
+        for (int i = 0; i < kExtraArts; ++i) {
+            const std::string name = "a" + std::to_string(i);
+            gfx::Call(root, k + ".createEmptyMovieClip", {gfx::Value::String(name.c_str()), gfx::Value::Number(1 + i)});
+            gfx::Call(root, k + "." + name + ".createEmptyMovieClip", {gfx::Value::String("img"), gfx::Value::Number(1)});
+            gfx::Call(root, k + "." + name + ".img.loadMovie", {gfx::Value::String(kExtraArt[i])});
+            gfx::SetBool(root, (k + "." + name + "._visible").c_str(), false);
+        }
+        gfxdraw::Field(root, clip + ".textField", k, "t", 16, 0, side * 0.17, side, "$MenuFontMedium", side * 0.46, 0xFFFFFF, "center");
+        gfx::SetString(root, (k + ".t.text").c_str(), g_extra.key);
+        gfx::SetNumber(root, (k + ".side").c_str(), side);
+        gfx::SetNumber(root, (k + ".art").c_str(), -1);
+    }
+    gfx::SetNumber(root, (own + "._alpha").c_str(), 0);
+    double art = -1, side = 32;
+    Num(root, k + ".art", art);
+    Num(root, k + ".side", side);
+    for (int i = 0; art < 0 && i < kExtraArts; ++i) {
+        const std::string a = k + ".a" + std::to_string(i);
+        if (!Num(root, a + "._width", w) || !Num(root, a + "._height", h) || w <= 2 || h <= 2) continue;
+        art = i;
+        gfx::SetNumber(root, (k + ".art").c_str(), i);
+        gfx::SetNumber(root, (a + "._xscale").c_str(), side / std::max(w, h) * 100);
+        gfx::SetNumber(root, (a + "._yscale").c_str(), side / std::max(w, h) * 100);
+        gfx::SetBool(root, (a + "._visible").c_str(), true);
+        static int logged = 0;
+        if (logged++ < 4) logger::Info("NavBar: picture of DS2Fix's prompt: {} ({:.0f} x {:.0f})", kExtraArt[i], w, h);
+    }
+    gfx::SetBool(root, (k + ".t._visible").c_str(), art <= 0);  // the letter: on the key, or alone without any picture
+}
+
+void ExtraDraw(void* root, Bar& b, bool shown) {
+    if (gamestate::OverlayWindowNow()) {
+        if (root == g_extraRoot) b.key[kExtraSlot] = 0;  // the popup in front has the keys
+        return;
+    }
+    const bool vis = LookupVisible(root, kExtraSlot);
+    if (g_extra.label.empty()) {
+        if (root != g_extraRoot) return;
+        g_extraRoot = nullptr;
+        if (vis) NavSet(root, kExtraSlot, "", false), Layout(root);
+        b.visible[kExtraSlot] = false;
+        return;
+    }
+    if (!shown) return;
+    std::string label;
+    gfx::GetString(root, LookupPath(kExtraSlot, "movieClip._label").c_str(), label);
+    if (!vis || label != g_extra.label) {
+        NavSet(root, kExtraSlot, g_extra.label.c_str(), true);
+        Layout(root);
+        g_extraRoot = root;
+    }
+    ExtraPicture(root, ClipPath(kExtraSlot));
+    b.key[kExtraSlot] = g_extra.vk;
+}
+
 void BarDraw(void* root, const MouseSeen* own) {
     double v = 1, alpha = 100;
     bool shown = Num(root, std::string(kBar) + "._visible", v) && v != 0 &&
@@ -479,6 +565,7 @@ void BarDraw(void* root, const MouseSeen* own) {
             if (const Prompt* p = OverFor(i)) b.key[i] = p->vk;
     }
     if (g_overOn || g_restoring) OverrideDraw(root, b, shown);
+    else if (!g_extra.label.empty() || g_extraRoot) ExtraDraw(root, b, shown);
     LogPrompts(root, b);
 
     // Rectangles only while the pointer is near the bar (or for the test).
@@ -1106,6 +1193,8 @@ void SetPrompts(const std::vector<Prompt>& prompts) {
     g_overOn = true;
     g_restoring = false;
 }
+
+void SetExtra(const std::string& label, const char* key, int vk) { g_extra = {label, key, vk}; }
 
 void ClearPrompts() {
     if (!g_overOn) return;

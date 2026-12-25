@@ -569,9 +569,9 @@ std::vector<Setting> Build() {
          "other boxes). An item that is always the same (the Legacy Artifact, ...) just goes to the inventory.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
     add({"Interface/Inventory", L"Shop", L"JunkPercent", "Junk price",
-         "In the inventory, J (left stick click) marks an item as junk, and K (right stick click) twice sells all marked "
-         "items on the spot, without a merchant. This is what they bring, in percent of what a merchant pays. Equipped "
-         "items and those the game doesn't let you drop can't be marked. 0 turns it off.",
+         "In the inventory, Accept on an item, then Mark as junk. While something is marked, Sell junk in the bar at the "
+         "bottom sells it all on the spot, without a merchant, after a question. This is what it brings, in percent of what "
+         "a merchant pays. Equipped items and those the game doesn't let you drop can't be marked. 0 turns it off.",
          K::Int, 40, 0, 100, "%.0f%%", nullptr, {}, false, fixes::junk::Reload});
     // ---- Loot
     add({"General/Shops and loot", L"Loot", L"CutWeapons", "Cut weapons in chests",
@@ -1032,7 +1032,7 @@ std::vector<Setting> Build() {
         {L"CutsceneSkip", L"ShowPrompt", "The Skip prompt in in-game scenes. Off: none, Space/Enter/click still skip."},
         {L"IntroVideos", L"SkipTitle", "Starts straight in your last save, as Continue would."},
         {L"Randomizer", L"Enemies", "Regular enemies spawn as another of the same size. All areas: any of them anywhere."},
-        {L"Shop", L"JunkPercent", "Inventory: J marks junk, K twice sells it for this share of a merchant's price."},
+        {L"Shop", L"JunkPercent", "What Sell junk in the inventory pays, in percent of a merchant's price."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
         {L"Loot", L"CutWeapons", "Five unused weapons (axe, claws, three Noss models) can come out of chests."},

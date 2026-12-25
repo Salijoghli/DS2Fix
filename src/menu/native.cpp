@@ -72,6 +72,7 @@
 // hidden until the game has set the list up and drawn at once after ShowDialog, not at the movie's next Advance.
 
 #include "menu/native.h"
+#include <utility>
 
 #include <windows.h>
 
@@ -641,6 +642,15 @@ constexpr double kPopupSeamY = 280;   // below the title band, above the moved b
 void* g_fittedPopup = nullptr;        // the popup movie whose layout we changed (put back for the game's own dialogs)
 // SetPopupText: the next genericpopup text the game sends as this key gets this text instead (one shot).
 std::string g_popupKey, g_popupText;
+// AskInInventory: the question being asked. The box is known by the sacrifice question's title, which it gets first.
+constexpr const char* kFeedHeader = "$UI.FeedItem.Header";
+constexpr const char* kFeedConfirm = "$UI.FeedItem.Confirmation";
+struct Ask {
+    std::string title;
+    void (*yes)() = nullptr;
+    void* root = nullptr;  // the box's movie, once it got the title
+    double at = 0;
+} g_ask;
 
 // True for a genericpopup movie with its layout (title / question where the movie puts them).
 bool IsPopup(void* root) {
@@ -1126,7 +1136,20 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
     if (std::strncmp(fn, "Callback_", 9) != 0) return false;
     fn += 9;
     if (g_confirm && OnConfirmInvoke(root, fn, a, n)) return true;
+    if (std::strcmp(fn, "ShowDialog") == 0 && g_ask.yes && root == g_ask.root)
+        Call(root, "_root.Callback_SetSelectionMode", {gfx::Value::Number(1)});  // Yes / No; the sacrifice has Accept / Cancel
     if (std::strcmp(fn, "ShowDialog") == 0 && IsPopup(root)) OnPopupShow(root);
+    if (std::strcmp(fn, "SetTitleText") == 0 && g_ask.yes && ArgStr(a, n, 0) == kFeedHeader) {
+        if (timing::Seconds() - g_ask.at > 3) {
+            g_ask = {};  // an old question that never came up: this one is the game's
+            SetPopupText(nullptr, {});
+        } else {
+            g_ask.root = root;
+            gfx::Value v = gfx::Value::String(g_ask.title.c_str());
+            gfx::ForwardInvoke(root, path, &v, 1);
+            return true;
+        }
+    }
     if (std::strcmp(fn, "SetDescriptionText") == 0 && !g_popupKey.empty() && ArgStr(a, n, 0) == g_popupKey) {
         // A text another module asked for (SetPopupText): the movie gets it in place of the game's key, then the
         // popup is fitted to it as usual (here when it is already fitted, else at its ShowDialog).
@@ -1370,6 +1393,18 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
         if (!gfx::CallGame("A", options, 3)) logger::Write("Native menu: the title menu's Options could not be called");
         return true;
     }
+    if (g_ask.yes && root == g_ask.root) {
+        const bool yes = std::strcmp(fn, "returnTrue") == 0;
+        if (yes || std::strcmp(fn, "returnFalse") == 0 || std::strcmp(fn, "returnCancel") == 0) {
+            const Ask ask = std::exchange(g_ask, {});
+            logger::Info("Native menu: '{}': {}", ask.title, yes ? "Yes" : "No");
+            if (!yes) return false;
+            ask.yes();
+            gfx::Value no[2] = {gfx::Value::String("parent"), gfx::Value::String("returnFalse")};
+            gfx::CallGame("A", no, 2);
+            return true;  // the game would sacrifice an item on Yes
+        }
+    }
     if (g_confirm) return OnConfirmExternal(root, fn);
     if (root != g_pauseRoot || g_rows.empty()) return false;
     // Back while the settings are open, or from the Esc / B that closed them, must not close the pause menu.
@@ -1565,6 +1600,15 @@ SelectionDraws GetSelectionDraws() { return {g_selDrawn.load(), g_selShown.load(
 
 void SetTestDrop(int drop) { g_testDrop = drop; }
 
+bool AskInInventory(const std::string& title, const std::string& text, void (*yes)()) {
+    g_ask = {title, yes, nullptr, timing::Seconds()};
+    SetPopupText(kFeedConfirm, text);
+    gfx::Value a[2] = {gfx::Value::String("parent"), gfx::Value::String("confirmFeedOperation")};
+    if (gfx::CallGame("A", a, 2)) return true;
+    g_ask = {};
+    SetPopupText(nullptr, {});
+    return false;
+}
 void SetPopupText(const char* key, const std::string& text) {
     g_popupKey = key && !text.empty() ? key : "";
     g_popupText = g_popupKey.empty() ? std::string() : text;

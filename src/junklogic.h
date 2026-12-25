@@ -12,7 +12,6 @@ namespace junk {
 constexpr double kMerchantShare = 0.2;
 constexpr int kDefaultPercent = 40, kMinPercent = 1, kMaxPercent = 100;
 constexpr size_t kMaxMarks = 500;
-constexpr double kConfirmSeconds = 4;  // the second press has to come within this time
 
 inline int ClampPercent(int v) { return std::clamp(v, kMinPercent, kMaxPercent); }
 
@@ -76,4 +75,15 @@ inline std::string Thousands(long long v) {
     return s;
 }
 inline std::string Items(int n) { return std::to_string(n) + (n == 1 ? " item" : " items"); }
+
+// The question before the sale, and on a second line the names of the first few, so nothing marked long ago goes by surprise.
+template <class Names>
+std::string Question(const Names& names, long long gilt) {
+    constexpr size_t kNamed = 4;
+    const size_t n = names.size();
+    std::string s = "Sell " + Items(static_cast<int>(n)) + " for " + Thousands(gilt) + " gilt?\n";
+    for (size_t i = 0; i < n && i < kNamed; ++i) s += (i ? ", " : "") + std::string(names[i]);
+    if (n > kNamed) s += " and " + std::to_string(n - kNamed) + " more";
+    return s;
+}
 }  // namespace junk

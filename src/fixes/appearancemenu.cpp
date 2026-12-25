@@ -7,7 +7,8 @@
 //                    (Death in the inventory changes) and saved to DS2Fix.ini ([Appearance], through the settings
 //                    registry, as the menus write it).
 //   "Default look"   on the equipped item, when its slot shows another look: back to the item's own look (saved).
-//   "All looks"      the catalog (below), when the popup has room for it (the popup list has five rows).
+//   "All looks"      the catalog (below). The popup list has five row clips; more rows get copies (gfx::EnsureListRows).
+//   The junk row (fixes/junk.cpp) comes in front of these.
 // Weapons only offer looks of the class of the weapon equipped in that slot (appearancelist::Fits). Mouse, keyboard
 // and pad all work: it is the game's own popup. (There is no separate preview: equipping an item already shows it.)
 //
@@ -98,6 +99,7 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/junk.h"
 #include "fixes/keybinds.h"
 #include "gfx.h"
 #include "input.h"
@@ -117,6 +119,7 @@ using Value = gfx::Value;
 #define DS2_INV "_root.m_PageMC.m_ItemSelection.m_Inventory"
 constexpr const char* kProvider = DS2_INV ".m_SelectionPopupDataProvider";
 constexpr const char* kPopupVisible = DS2_INV ".m_SelectionPopup._visible";
+constexpr const char* kPopupList = DS2_INV ".m_SelectionPopup.m_PopupList";
 constexpr const char* kGridProvider = DS2_INV ".m_InventoryListDataProvider";
 constexpr const char* kGridIndex = DS2_INV ".m_InventoryList.selectedIndex";
 constexpr const char* kShowPopup = DS2_INV ".showSelectedInventoryPopup";
@@ -297,8 +300,10 @@ bool ClearPopup(void* root) {
     return ok;
 }
 
-// Whether the popup array already has a DS2Fix row (SEH).
-bool HasOurRows(void* root) {
+// Whether the popup array has a row whose id is `id`, or starts with it (SEH).
+bool HasRow(void* root, const char* id, bool prefix = false);
+bool HasOurRows(void* root) { return HasRow(root, "ds2fix_", true); }
+bool HasRow(void* root, const char* want, bool prefix) {
     Value arr;
     bool ours = false;
     __try {
@@ -308,7 +313,9 @@ bool HasOurRows(void* root) {
                 Value e;
                 if (GetElement(arr, i, e)) {
                     Value id;
-                    if (GetMember(e, "id", id) && id.Str() && std::strncmp(id.Str(), "ds2fix_", 7) == 0) ours = true;
+                    if (GetMember(e, "id", id) && id.Str() &&
+                        (prefix ? std::strncmp(id.Str(), want, std::strlen(want)) : std::strcmp(id.Str(), want)) == 0)
+                        ours = true;
                     Release(id);
                 }
                 Release(e);
@@ -572,10 +579,13 @@ void OnPopupBuilt(void* root) {
     int own = -1;
     int slot = appearance::ItemSlot(item, own);
     g_popupSlot = g_popupLook = -1;
-    if (slot < 0) return;
-    Row rows[2];
+    Row rows[3];
     int n = 0;
-    bool fits = own >= 0 && (!al::IsWeaponSlot(slot) || al::Fits(own, slot, appearance::EquippedLook(slot)));
+    for (const auto& r : junk::PopupRows(item, HasRow(root, "drop")))
+        if (n < 1) rows[n++] = {r.label, r.id};
+    const int junkRows = n;
+    if (slot < 0 && n == 0) return;
+    bool fits = slot >= 0 && own >= 0 && (!al::IsWeaponSlot(slot) || al::Fits(own, slot, appearance::EquippedLook(slot)));
     if (fits) {
         bool equipped = own == appearance::EquippedLook(slot);
         int wanted = appearance::Wanted(slot);
@@ -583,13 +593,23 @@ void OnPopupBuilt(void* root) {
         if (equipped && wanted >= 0 && wanted != own) rows[n++] = {"Default look", kIdDefault};
     }
     int have = PopupSize(root);
-    if (have >= 0 && static_cast<unsigned>(have + n + 1) <= kPopupRows) rows[n++] = {"All looks", kIdCatalog};
-    if (n == 0) return;
+    if (have < 0) return;
+    if (slot >= 0) rows[n++] = {"All looks", kIdCatalog};
+    // The list has kPopupRows row clips: more are copies of the last one; without them the list scrolls.
+    if (have + n > static_cast<int>(kPopupRows)) {
+        const std::string popup = DS2_INV ".m_SelectionPopup";
+        const int made = gfx::EnsureListRows(root, popup, "m_Renderer", kPopupList, have + n, 9);
+        double x = 0;
+        if (made > 0 && gfx::GetNumber(root, (popup + ".m_Renderer1._x").c_str(), x))
+            for (int i = kPopupRows + 1; i <= have + n; ++i)
+                gfx::SetNumber(root, (popup + ".m_Renderer" + std::to_string(i) + "._x").c_str(), x);
+        if (made) logger::Info("AppearanceMenu: item popup: {} more row clip(s) for {} rows", made, have + n);
+    }
     g_popupSlot = slot;
     g_popupLook = own;
     int added = AddRows(root, rows, n);
-    logger::Info("AppearanceMenu: item popup for {} ({}): {} row(s) added{}", al::kSlots[slot].label,
-                 own >= 0 ? Label(own) : "look not in DS2Fix's list", added < 0 ? 0 : added,
+    logger::Info("AppearanceMenu: item popup for {} ({}): {} row(s) added, {} of them junk{}", slot >= 0 ? al::kSlots[slot].label : "an item",
+                 own >= 0 ? Label(own) : "look not in DS2Fix's list", added < 0 ? 0 : added, junkRows,
                  added == n ? "" : " (FAILED to add all)");
 }
 
@@ -654,6 +674,7 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
     if (IsStr(args[0], "parent") && IsStr(args[1], "doItemAction")) {
         const char* id = args[n - 1].Str();
         if (!id || std::strncmp(id, "ds2fix_", 7) != 0) return false;
+        if (junk::OnPopupRow(id)) return true;
         int slot = g_popupSlot, look = g_popupLook;
         if (std::strcmp(id, kIdCatalog) == 0) {
             g_armed = true;
