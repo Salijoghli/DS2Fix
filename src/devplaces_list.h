@@ -3922,14 +3922,14 @@ inline constexpr Scene kScenes[] = {
 
 inline constexpr Boss kBosses[] = {
     {"guardian", "The Guardian", "construct_boss/construct_boss", 3, 213, {2486.9f, -9547.7f, 13756.2f}, "trigger", "Z1_OS_03_CS_08_StartTrigger", "", {3599.2f, -9252.7f, 13772.2f}, "BossLoad_VSM", "Cutscene08 Done", {3207.4f, -1548.1f, 12905.1f}},
-    {"gharn", "Gharn", "construct_guardian_champion/Construct_Champion_Boss", 3, 110, {11424.0f, -27659.8f, 17548.2f}, "trigger", "Z1_MD1_RM09_ENC01_TRG", "", {12032.0f, -28288.0f, 17600.0f}, "Z1_MD1_RM09_VSM", "Z1_MD1_RM09_KoolAid", {10912.0f, -27576.0f, 17472.0f}},
+    {"gharn", "Gharn", "construct_guardian_champion/Construct_Champion_Boss", 3, 110, {11424.0f, -27659.8f, 17548.2f}, "call", "", "", {12032.0f, -28288.0f, 17600.0f}, "Z1_MD1_RM09_VSM", "Z1_MD1_RM09_KoolAid", {10912.0f, -27576.0f, 17472.0f}},
     {"mossnoss", "Moss Noss (Z1_MD2_Rm17)", "moss_noss/moss_noss", 3, 132, {-7488.8f, -31850.2f, 14400.5f}, "load", "", "", {-7493.4f, -31993.4f, 14402.0f}, "", "", {-7493.4f, -31993.4f, 14402.0f}},
     {"hulk", "Construct Hulk (Z1_MD3_Rm13)", "construct_hulk/construct_hulk", 3, 145, {4995.0f, 17724.8f, 14844.4f}, "trigger", "Z1_MD3_Rm13_Spikes_Trg_Reg_02", "", {3424.8f, 17732.7f, 15022.9f}, "", "", {736.0f, 17728.0f, 15102.0f}},
     {"ghorn", "Ghorn (Z1_SD2_Rm09)", "construct_champion_ghorn/construct_ghorn", 3, 210, {27063.9f, -33200.2f, 13736.1f}, "trigger", "Z1_SD2_Rm09_ENC01_Trig_02", "", {27072.0f, -34496.0f, 13824.0f}, "", "", {27073.6f, -36127.5f, 13830.1f}},
     {"foundry", "Corrupted construct (Foundry, Z1_LD_Rm12)", "construct_rideable_corrupted/corrupted_rideable", 3, 88, {3518.6f, -52624.1f, 13568.4f}, "event", "Youngin", "onHeartStonePickup", {3197.3f, -52611.5f, 13558.6f}, "", "", {3197.3f, -52611.5f, 13558.6f}},
     {"bheithir", "Bheithir", "duskqueen/duskqueen", 3, 172, {38030.8f, 10221.8f, 11996.2f}, "load", "", "", {43969.2f, 9694.8f, 12214.5f}, "", "", {43969.2f, 9694.8f, 12214.5f}},
     {"gorewood", "Gorewood", "mud_golem/mud_golem", 3, 164, {14816.0f, 5664.0f, 11520.0f}, "trigger", "Z1_OS_06_BN_Enc01_TRG_01", "", {16783.1f, 6967.3f, 11559.6f}, "", "", {17522.3f, 7813.6f, 11476.0f}},
-    {"bumble", "Ice bone giant (Z0_CF_Rm05)", "bone_giant_ice/bone_giant_ice", 4, 231, {22345.8f, 6268.0f, -9719.9f}, "trigger", "Z0_CF_Rm05_BoneGiantIce_TRG_01", "", {21312.0f, 5904.0f, -8960.0f}, "", "", {21679.7f, 5848.5f, -8888.9f}},
+    {"bumble", "Ice bone giant (Z0_CF_Rm05)", "bone_giant_ice/bone_giant_ice", 4, 232, {21630.0f, 6116.0f, -8880.0f}, "load", "", "", {21679.7f, 5848.5f, -8888.9f}, "", "", {21679.7f, 5848.5f, -8888.9f}},
     {"deadlord", "Dead Lord (Z2_MD2_Rm11)", "dead_lord/Dead_Lord_Pharisee", 5, 313, {2628.4f, -7042.8f, -7748.4f}, "trigger", "Z2_MD2_Rm12_DeadLord_Reveal_Trg_02", "", {3419.9f, -7040.9f, -7674.6f}, "", "", {1892.2f, -7040.2f, -7481.5f}},
     {"skellington", "Sir Skellington and the bone giant (Z2_MD3_Rm11)", "skeleton/skeleton_hanging", 5, 329, {11138.4f, -34441.4f, -514.3f}, "load", "", "", {11133.5f, -33908.2f, -376.0f}, "", "", {11133.5f, -33908.2f, -376.0f}},
     {"arbiter", "Soul Arbiter (Z2_MD5_Rm11)", "dead_lord_arbiter/dead_lord_arbiter", 5, 345, {31736.7f, -49880.0f, -12412.0f}, "trigger", "Z2_MD5_Rm11_Enc_TrgReg", "", {30687.0f, -49856.0f, -12412.0f}, "", "", {29827.4f, -49836.3f, -12102.7f}},

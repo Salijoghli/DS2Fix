@@ -10,4 +10,6 @@ bool Busy();          // opening, up, or holding input until the closing key is 
 // For menu.cpp, on the Present thread (as cameditor's).
 bool Update();
 void Draw();
+// The mouse pointer while the list is up (back buffer pixels); false while it is hidden (keys or a controller in use).
+bool Pointer(float& x, float& y);
 }  // namespace menu::bosslist

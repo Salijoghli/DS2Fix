@@ -435,7 +435,11 @@ void PresentImpl(IDirect3DDevice9* device) {
         ImGui::GetStyle().ScaleAllSizes(scale);
         g_appliedScale = scale;
     }
-    io.MouseDrawCursor = g_open;
+    float listX = 0, listY = 0;
+    const bool listPointer = bosses && !g_open && bosslist::Pointer(listX, listY);
+    io.MouseDrawCursor = g_open || listPointer;
+    if (listPointer) io.AddMousePosEvent(listX, listY);
+    ImGui::GetStyle().MouseCursorScale = listPointer ? std::max(1.0f, io.DisplaySize.y / 720.0f) : scale;
     if (g_open) FeedMouse();  // the camera editor takes the mouse itself (wheel, right drag)
     ImGui::NewFrame();
     if (g_open) DrawMenu();

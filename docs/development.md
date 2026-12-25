@@ -4850,8 +4850,12 @@ the camera editor).
 2. Fight: the boss is the object its spawn point made (`randomizer::SetSpawnWatch`: some bosses are never registered with the boss manager
    and have no boss bar), or the registered one. It counts as begun when the start command waits for the boss and he has been there for 2 s
    of gameplay: Gorewood is there, asleep, before Death walks into his trigger. The clock runs in gameplay only.
+   The Scribe's trigger is over an edge (Death fell to his death) and so is the spot next to Samael: `kOffers` has a place on the
+   floor for them.
 3. Won: health 0 for 1 s with no other object of the class alive (phases). The time is shown for 6 s, then the save is loaded as
-   "Restart from checkpoint" does. Dying loads it anyway.
+   "Restart from checkpoint" does. Dying loads it anyway, and "Give up the rematch" in the pause menu is the
+   "Restart from checkpoint" row under another name. No reload is asked for while Death is dying: with the death menu's own load at the
+   same moment the game hung and crashed (+0x23dbe3).
 4. The guard goes off only after a load was taken by the game (`native::SaveLoads`) and Death is back in gameplay, or without a player for
    5 s (the title). The game does autosave when a boss dies: that write went to the temp folder, the slot file kept its hash.
 
@@ -4866,7 +4870,7 @@ texts and Yes / No (`native::AskInInventory`); the game is always told No, or it
 call the movie makes, and through `ForwardInvoke`, or the box's texts don't reach the filters.
 
 A merchant's price is the item's value (item vtable +0x470, float) times the merchant
-script's `getSellItemPriceScalar` (0.2) (0x14024CAE0). Junk pays JunkPercent of that: checked against Vulgrim's Sell page (8640, 5020,
+script's `getSellItemPriceScalar` (0.2) (0x14024CAE0). Junk pays 40 % of that (junklogic.h, kPercent): checked against Vulgrim's Sell page (8640, 5020,
 12320 -> 3456, 2008, 4928 at 40 %). Selling pays first (Player::addCurrency, past the gilt multiplier), then takes the item out with
 Container::removeItem, one by one, so an item never goes without its gilt. Equipped = EquippableItem +0x330; whether the game
 lets the player drop it = the tile entry's own `canDrop`. Items have no lasting id: a mark is class, name, level and value (class

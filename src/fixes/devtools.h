@@ -150,6 +150,10 @@ std::vector<std::string> PositionNames();
 bool MapCursor(float& x, float& y);
 // boss= has made its start (travel, flags, the walk into the trigger) and waits for the boss. Game thread.
 bool BossWaiting();
+// ... and makes the level script's external call now instead of after 12 s without a boss. Game thread.
+void BossCallNow();
+// Puts Death at a point of his world. Game thread.
+bool PlaceDeath(const float at[3]);
 // Local test tools. Any thread.
 bool Idle();                                 // nothing queued or running
 bool Unqueue(const std::string& command);    // drops the last queued copy that has not started

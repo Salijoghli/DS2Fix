@@ -216,6 +216,7 @@ Named g_names[8] = {};
 int g_nextName = 0;
 
 void* g_cur = nullptr;  // eligible scene seen last
+std::atomic<bool> g_skipGame{false};  // SkipGameScenes
 void* g_native = nullptr;  // the game's own Skippable scene seen last (prompt hidden)
 char g_curName[96] = "";
 float g_curTime = 0, g_curLength = 0;
@@ -1330,8 +1331,15 @@ bool __fastcall UpdateDetour(uint8_t* inst, float dt) {
                          vk == VK_LBUTTON ? "click" : vk == VK_RETURN ? "Enter" : "key");
         }
     }
+    const bool skipGame = g_skipGame.load() && s.director && s.main && s.skippable && !g_fastForward;
+    if (skipGame && s.time >= 0.1f && !SkippedFlag(inst)) {
+        SkippedFlag(inst) = true;
+        GuardAfterSkip();
+        logger::Info("CutsceneSkip: skipped {} at {:.1f} of {:.1f} s with the game's own skip (boss rematch)",
+                     NameOf(inst)[0] ? NameOf(inst) : "scene", s.time, s.length);
+    }
     // The game's own Skippable scenes with the prompt on: keyboard presses its check misses show the prompt (below).
-    bool gameScene = s.director && s.main && s.skippable && !g_fastForward && !Vanilla() && g_gameKeysOn.load() &&
+    bool gameScene = !skipGame && s.director && s.main && s.skippable && !g_fastForward && !Vanilla() && g_gameKeysOn.load() &&
                      cutscenelogic::GamePromptAllowed(g_enabled, g_showPrompt);
     if (gameScene) {
         if (inst != g_gameInst) {
@@ -2007,6 +2015,7 @@ Current Now() {
 }
 
 void RequestSkip() { g_skipRequest = true; }
+void SkipGameScenes(bool on) { g_skipGame = on; }
 
 bool GameKeys() { return g_gameKeysOn.load(); }
 void SetGameKeys(bool on) {

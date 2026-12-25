@@ -97,7 +97,9 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
+#include "fixes/levelscaling.h"
 #include "fixes/loadtimes.h"
+#include "fixes/rematch.h"
 #include "fixes/renderer.h"
 #include "gfx.h"
 #include "input.h"
@@ -118,10 +120,11 @@
 namespace menu::native {
 namespace {
 constexpr const char* kLabel = "Mod Settings";
-constexpr const char* kRestartLabel = "Restart from checkpoint";
+// During a boss rematch the row gives it up: the same reload, with other words.
+const char* RestartLabel() { return fixes::rematch::Active() ? "Give up the rematch" : "Restart from checkpoint"; }
 constexpr const char* kPhotoLabel = "Photo mode";
-constexpr const char* kRestartTitle = "Restart from checkpoint";
-constexpr const char* kRestartDesc = "Reload the last checkpoint? Progress since then will be lost.";
+const char* RestartTitle() { return RestartLabel(); }
+const char* RestartDesc() { return fixes::rematch::Active() ? "Give up this fight and go back to your last save?" : "Reload the last checkpoint? Progress since then will be lost."; }
 constexpr const char* kQuitText = "$UI.PauseMenu.Quit";
 constexpr const char* kOptionsText = "$UI.PauseMenu.Options";
 constexpr const char* kTitleAction = "ds2fix_settings";  // the title menu row's action
@@ -472,6 +475,14 @@ bool Restart() {
     if (fixes::framelimiter::Loading() || LoadingWindow()) {
         logger::Info("Restart from checkpoint: a loading screen is up, not restarting");
         return false;
+    }
+    // Death is dying: the game loads the save itself in a moment, and a second load hangs it.
+    if (void* p = g_getPlayer ? g_getPlayer(nullptr) : nullptr) {
+        const float health = fixes::levelscaling::test::Health(p);
+        if (health > -0.5f && health <= 0) {
+            logger::Info("Restart from checkpoint: Death is dying, the game loads the save itself");
+            return false;
+        }
     }
     g_loadResult = -1;
     if (!Script("Save", "loadContinueGame")) return false;
@@ -878,7 +889,7 @@ void OnShowDialog(void* root) {
     for (int j = 0; j < rows; ++j)
         SetText(root, j,
                 g_rows[j] == kRowMod       ? kLabel
-                : g_rows[j] == kRowRestart ? kRestartLabel
+                : g_rows[j] == kRowRestart ? RestartLabel()
                 : g_rows[j] == kRowPhoto   ? kPhotoLabel
                                            : g_dlg.texts[g_rows[j]].c_str());
     int def = g_dlg.def >= 0 ? ToMovie(g_dlg.def) : -1;
@@ -888,9 +899,9 @@ void OnShowDialog(void* root) {
     if (def >= 0) Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(def)});
     logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kLabel, MovieRow(kRowMod) + 1, rows);
     if (photo) logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kPhotoLabel, MovieRow(kRowPhoto) + 1, rows);
-    if (noRestart) logger::Info("Native menu: '{}' left out ({})", kRestartLabel, noRestart);
+    if (noRestart) logger::Info("Native menu: '{}' left out ({})", RestartLabel(), noRestart);
     else
-        logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", kRestartLabel, MovieRow(kRowRestart) + 1,
+        logger::Info("Native menu: added '{}' to the pause menu (row {} of {})", RestartLabel(), MovieRow(kRowRestart) + 1,
                      rows);
     FitFrame(root, rows);
 }
@@ -1099,16 +1110,16 @@ bool OnConfirmInvoke(void* root, const char* fn, const gfx::Value* a, unsigned n
         std::string text = ArgStr(a, n, 0);
         if (root != g_popupRoot && text != kQuitHeader) return false;
         g_popupRoot = root;
-        Call(root, "_root.Callback_SetTitleText", {gfx::Value::String(kRestartTitle)});
-        logger::Info("Native menu: confirmation title '{}' -> '{}'", text, kRestartTitle);
+        Call(root, "_root.Callback_SetTitleText", {gfx::Value::String(RestartTitle())});
+        logger::Info("Native menu: confirmation title '{}' -> '{}'", text, RestartTitle());
         return true;
     }
     if (std::strcmp(fn, "SetDescriptionText") == 0) {  // genericpopup only
         if (g_popupRoot && root != g_popupRoot) return false;
         std::string text = ArgStr(a, n, 0);
         g_popupRoot = root;
-        Call(root, "_root.Callback_SetDescriptionText", {gfx::Value::String(kRestartDesc)});
-        logger::Info("Native menu: confirmation text '{}' -> '{}'{}", text, kRestartDesc,
+        Call(root, "_root.Callback_SetDescriptionText", {gfx::Value::String(RestartDesc())});
+        logger::Info("Native menu: confirmation text '{}' -> '{}'{}", text, RestartDesc(),
                      text == kQuitDesc ? "" : " (not the Quit text the game normally sends)");
         return true;
     }
@@ -1117,12 +1128,12 @@ bool OnConfirmInvoke(void* root, const char* fn, const gfx::Value* a, unsigned n
         // The texts didn't come as expected: the first dialog shown now is the confirmation all the same (its Yes must
         // never reach the game as a Quit), so it gets our texts here.
         g_popupRoot = root;
-        Call(root, "_root.Callback_SetTitleText", {gfx::Value::String(kRestartTitle)});
-        Call(root, "_root.Callback_SetDescriptionText", {gfx::Value::String(kRestartDesc)});
+        Call(root, "_root.Callback_SetTitleText", {gfx::Value::String(RestartTitle())});
+        Call(root, "_root.Callback_SetDescriptionText", {gfx::Value::String(RestartDesc())});
         logger::Info("Native menu: confirmation texts not seen, set at ShowDialog");
     }
     if (std::strcmp(fn, "ShowDialog") == 0 && root == g_popupRoot) {
-        logger::Info("Native menu: '{}' confirmation shown", kRestartLabel);
+        logger::Info("Native menu: '{}' confirmation shown", RestartLabel());
         if (g_testRestart) Call(root, "_root.Callback_SetDefault", {gfx::Value::String("yes")});
     }
     return false;
@@ -1236,7 +1247,7 @@ bool OnConfirmExternal(void* root, const char* fn) {
         return true;
     }
     if (std::strcmp(fn, "returnFalse") == 0 || std::strcmp(fn, "returnCancel") == 0) {
-        logger::Info("Native menu: '{}' cancelled ({})", kRestartLabel, fn);
+        logger::Info("Native menu: '{}' cancelled ({})", RestartLabel(), fn);
         g_confirm = false;
         g_popupRoot = nullptr;
         g_backFromConfirm = true;
@@ -1450,7 +1461,7 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     if (c.code == kRowRestart && select) {
         // The game gets a Quit choice and opens its own Quit confirmation, which OnConfirmInvoke retitles. The pause
         // list goes away with it.
-        logger::Info("Native menu: '{}' selected, asking with the game's Quit confirmation", kRestartLabel);
+        logger::Info("Native menu: '{}' selected, asking with the game's Quit confirmation", RestartLabel());
         SetNum(a[2], c.game);
         g_confirm = true;
         g_popupRoot = nullptr;
@@ -1638,7 +1649,7 @@ PauseInfo GetPauseInfo() {
                    : c.code == kRowPhoto   ? "photo"
                                            : "game";
         if (c.code == kRowMod) r.label = kLabel;
-        else if (c.code == kRowRestart) r.label = kRestartLabel;
+        else if (c.code == kRowRestart) r.label = RestartLabel();
         else if (c.code == kRowPhoto) r.label = kPhotoLabel;
         else if (c.code >= 0 && c.code < info.gameRows) r.label = g_dlg.texts[c.code];
         r.game = c.game;

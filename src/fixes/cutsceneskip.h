@@ -21,6 +21,9 @@ Current Now();
 
 // Skips the current scene at its next update, exactly as the skip key does.
 void RequestSkip();
+// While on, the game's own Skippable scenes (which RequestSkip leaves alone) are skipped as they start, the way their prompt does
+// it. For the start of a boss rematch. Any thread.
+void SkipGameScenes(bool on);
 
 // The game's own Skippable scenes (story cutscenes, the pre-rendered video scenes) with both options on: a keyboard
 // press the game's prompt check missed shows the prompt; its confirm counts from Enter / Space / a click only. Always

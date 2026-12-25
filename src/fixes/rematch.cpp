@@ -13,6 +13,7 @@
 #include <windows.h>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <format>
 #include <iterator>
 #include <mutex>
@@ -20,6 +21,7 @@
 #include "devplaces_list.h"
 #include "fixes/achievements.h"
 #include "fixes/cheats.h"
+#include "fixes/cutsceneskip.h"
 #include "fixes/devtools.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
@@ -39,30 +41,36 @@ namespace {
 namespace rl = rematchlogic;
 using rl::Step;
 
-// The fights whose start was seen to work in the game, in story order. `then`: a toolkit command once the boss is there.
+// The fights whose start was seen to work in the game, in story order. `place` (all 0: none): floor in the arena where Death is put
+// when the fight begins, for the bosses whose trigger or whose spot next to the boss is over an edge: without it he fell to his
+// death at the Scribe's and into the lava at Samael's. `early`: already when the trigger has fired. `call`: the trigger alone does
+// nothing in a save past the boss, so the level script's own next step is called at once.
 struct Offer {
-    const char *key, *name, *then;
+    const char *key, *name;
+    float place[3];
+    bool early, call;
 };
 constexpr Offer kOffers[] = {
-    {"bumble", "Ice Giant", ""},
-    {"gorewood", "Gorewood", ""},
-    {"gharn", "Gharn", ""},
-    {"bheithir", "Bheithir", ""},
-    {"achidna", "Basileus", ""},
-    {"arbiter", "The Soul Arbiter", ""},
-    {"scribe", "Jamaerah the Scribe", ""},
-    {"samael", "Samael", ""},
-    {"absalom", "Avatar of Chaos", ""},
-    {"icedragon", "Frostbane (Argul's Tomb)", "pos=49860,150,-2045"},  // else Death stands outside the gate
-    {"warmaster", "Warmaster (Demon Lord Belial)", ""},
-    {"belial", "Belial (Demon Lord Belial)", ""},
+    {"bumble", "Ice Giant", {}, false, false},
+    {"gorewood", "Gorewood", {}, false, false},
+    {"gharn", "Gharn", {}, false, false},
+    {"bheithir", "Bheithir", {}, false, false},
+    {"achidna", "Basileus", {}, false, false},
+    {"arbiter", "The Soul Arbiter", {}, false, false},
+    {"scribe", "Jamaerah the Scribe", {26945, 51188, 2440}, true, false},
+    {"samael", "Samael", {43, 5867, 7550}, false, true},
+    {"absalom", "Avatar of Chaos", {}, false, false},
+    {"icedragon", "Frostbane (Argul's Tomb)", {49860, 150, -2045}, false, false},  // else he stands outside the gate
+    {"warmaster", "Warmaster (Demon Lord Belial)", {}, false, false},
+    {"belial", "Belial (Demon Lord Belial)", {}, false, false},
 };
+bool HasPlace(const Offer& o) { return o.place[0] != 0 || o.place[1] != 0; }
 
 std::mutex g_m;  // g_times, g_request
 rl::Times g_times;
 std::string g_request;
 std::wstring g_file;
-std::atomic<bool> g_active{false}, g_giveUp{false};
+std::atomic<bool> g_active{false};
 
 // Game thread.
 Step g_step = Step::Idle;
@@ -70,8 +78,9 @@ const Offer* g_offer = nullptr;
 std::string g_class;     // the boss's class, lower case
 void* g_boss = nullptr;  // a reference is held
 void* g_newest = nullptr;  // the newest object of that class (a reference is held)
-bool g_ourGuard = false, g_reloading = false;
-unsigned g_loads = 0;
+bool g_ourGuard = false, g_reloading = false, g_placed = false;
+double g_called = 0, g_spawnedAt = 0;
+unsigned g_loads = 0, g_scene = 0;
 double g_since = 0, g_clock = 0, g_last = 0, g_ready = 0, g_dead = 0, g_deadClock = 0, g_noPlayer = 0, g_retry = 0;
 
 std::string Lower(std::string s) {
@@ -91,6 +100,7 @@ bool Alive(void* obj) { return obj && levelscaling::test::Health(obj) > 0; }
 void OnSpawn(const char* cls, void* monster) {
     if (g_step == Step::Idle || !monster || g_class != cls) return;
     Hold(g_newest, monster);
+    g_spawnedAt = timing::Seconds();
     logger::Info("Rematch: {} spawned", cls);
 }
 
@@ -115,6 +125,7 @@ void Go(Step s, double now) {
                  g_offer ? g_offer->key : "");
     g_step = s;
     g_since = now;
+    cutsceneskip::SkipGameScenes(s == Step::Start);
     if (s != Step::Idle) return;
     Hold(g_boss, nullptr);
     Hold(g_newest, nullptr);
@@ -124,7 +135,6 @@ void Go(Step s, double now) {
     g_ourGuard = g_reloading = false;
     g_offer = nullptr;
     g_active = false;
-    g_giveUp = false;
 }
 
 void Begin(const Offer& o, double now) {
@@ -136,11 +146,20 @@ void Begin(const Offer& o, double now) {
     g_offer = &o;
     g_loads = ::menu::native::SaveLoads();
     g_clock = g_ready = g_dead = g_noPlayer = g_retry = 0;
-    g_reloading = false;
-    g_giveUp = false;
+    g_reloading = g_placed = false;
+    g_called = 0;
     g_active = true;
     Go(Step::Start, now);
-    devtools::Queue(std::string("boss=") + o.key + "/skip");
+    devtools::Queue(std::string("boss=") + o.key);  // without /skip: OnTick skips the scenes, once the boss is there
+}
+
+// Death is dying, or the death menu is up: the game loads the save itself then. A second load asked for in the same moment (Give up
+// just as the Warmaster killed him) hung the game and crashed it.
+bool Dying() {
+    void* p = cheats::dev::Player();
+    const float health = p ? levelscaling::test::Health(p) : -1;  // -1: not readable
+    const char* window = gamestate::ActiveWindowName();
+    return (health > -0.5f && health <= 0) || (window && std::strstr(window, "DeathMenu"));
 }
 
 bool Back() {  // a save was loaded since the start and Death is in the game again
@@ -152,13 +171,26 @@ bool Back() {  // a save was loaded since the start and Death is in the game aga
 void OnTick() {
     if (g_step == Step::Idle) return;
     double now = timing::Seconds();
+    if (g_step == Step::Start) {  // every scene on the way, also one that starts with the arrival
+        const auto c = cutsceneskip::Now();
+        // The intro wakes the boss, so he has to be there first: skipped at its start, Gorewood and Gharn stood asleep. A scene that
+        // brings no boss is skipped after 2.5 s, at once where the scene has nothing to do with him (`call`).
+        const bool ready = Alive(g_newest) ? now - g_spawnedAt > 0.8 : c.time > 2.5 || (g_offer && g_offer->call);
+        if (c.active && c.serial != g_scene && ready) {
+            g_scene = c.serial;
+            cutsceneskip::RequestSkip();
+            logger::Info("Rematch: scene {} skipped", c.name[0] ? c.name : "(unnamed)");
+        }
+    }
     rl::Seen w;
     w.newPlayer = Back();
     if (cheats::dev::Player() || framelimiter::Loading()) g_noPlayer = 0;
     else if (g_noPlayer == 0) g_noPlayer = now;
-    w.title = g_noPlayer > 0 && now - g_noPlayer > 5;
+    // The title: its window (a player object is still there), or no player for a while. A new game begun there has to be saved.
+    const char* window = gamestate::ActiveWindowName();
+    w.title = (window && _strnicmp(window, "ui_shell/", 9) == 0) || (g_noPlayer > 0 && now - g_noPlayer > 5);
     if (!w.newPlayer && !w.title) return;
-    if (g_step == Step::Fight) ::menu::Notify("Rematch lost. You are back at your last save.", 6);
+    if (g_step == Step::Fight) ::menu::Notify("You are back at your last save.", 6);
     Go(Step::Idle, now);
 }
 
@@ -192,7 +224,6 @@ void OnHudUpdate(void*, void* movie) {
             if (key == o.key) return Begin(o, now);
         return;
     }
-    if (g_giveUp.exchange(false) && g_step != Step::Reload) Go(Step::Reload, now);
     const bool playing = gamestate::InGameplay() && !framelimiter::Loading();
     rl::Seen w;
     w.inStep = now - g_since;
@@ -205,6 +236,11 @@ void OnHudUpdate(void*, void* movie) {
         if (!playing || !boss || !devtools::BossWaiting()) g_ready = 0;
         else if (g_ready == 0) g_ready = now;
         w.boss = boss != nullptr;
+        if (devtools::BossWaiting()) {
+            if (g_called == 0) g_called = now;
+            if (g_offer->early && !g_placed) g_placed = devtools::PlaceDeath(g_offer->place);
+            if (g_offer->call && now - g_called > 1.5) devtools::BossCallNow();
+        }
         // The toolkit's own way to the end (it may still put Death next to the boss), or 2 s of gameplay with him there after its
         // start: some bosses stand in their arena, asleep, before Death walks into the trigger.
         w.started = w.inStep > 3 && ((devtools::BossWaiting() && g_ready > 0 && now - g_ready > 2) || devtools::Idle());
@@ -212,7 +248,7 @@ void OnHudUpdate(void*, void* movie) {
         if (rl::Next(g_step, w) == Step::Fight) {
             Hold(g_boss, regAlive && reg ? reg : boss);
             devtools::Stop();  // no second start for a boss without a boss bar
-            if (g_offer->then[0]) devtools::Queue(g_offer->then);
+            if (HasPlace(*g_offer) && !g_placed) devtools::PlaceDeath(g_offer->place);
             g_last = now;
         }
     } else if (g_step == Step::Fight) {
@@ -233,7 +269,7 @@ void OnHudUpdate(void*, void* movie) {
         if (next == Step::Reload && was == Step::Start)
             ::menu::Notify("This fight could not be started. Back to your last save.", 6);
     }
-    if (g_step == Step::Reload && now >= g_retry && !framelimiter::Loading() && ::menu::native::SaveLoads() == g_loads) {
+    if (g_step == Step::Reload && now >= g_retry && !framelimiter::Loading() && ::menu::native::SaveLoads() == g_loads && !Dying()) {
         g_retry = now + 5;
         devtools::Stop();
         if (!::menu::native::ReloadLastSave(movie)) logger::Write("Rematch: the save could not be loaded yet, trying again");
@@ -254,10 +290,6 @@ void Start(const std::string& key) {
     if (g_active) return;
     std::lock_guard lk(g_m);
     g_request = key;
-}
-
-void GiveUp() {
-    if (g_active) g_giveUp = true;
 }
 
 void Install(const std::wstring& gameDir) {

@@ -1930,6 +1930,15 @@ size_t Pending() {
 }
 
 bool BossWaiting() { return g_run.phase == Phase::BossWait; }
+void BossCallNow() {
+    if (BossWaiting() && !g_run.bossCalled) g_run.bossPlayed = 60;
+}
+bool PlaceDeath(const float at[3]) {
+    std::string moved;
+    const bool ok = SetPlayerPos(at, moved);
+    logger::Info("Dev: Death placed: {}", moved);
+    return ok;
+}
 bool Idle() {
     std::lock_guard lk(g_m);
     return g_queue.empty() && g_busy.empty() && !g_nowReq;
