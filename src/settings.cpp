@@ -526,6 +526,12 @@ std::vector<Setting> Build() {
              "(re-enter an area to see it).",
              K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Same area", L"All areas"}, false, Reload, Available,
              "Coming in a later update"});
+        add({kRnd, L"Randomizer", L"Amount", "Enemy amount",
+             "More regular enemies at every spot: 1.5x, 2x or 3x as many (of the big ones at most twice as many). The extra "
+             "ones give half the XP. A fight is over when its own enemies are dead, whatever is left of the extra ones. Never "
+             "bosses. Costs frame rate. Applies to enemies that spawn from now on.",
+             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"1.5x", L"2x", L"3x"}, false, Reload, Available,
+             "Coming in a later update"});
         add({kRnd, L"Randomizer", L"Stable", "Same swaps every time",
              "On: each spawn point always gets the same type (from the seed), also after a reload. Off: every spawn "
              "draws anew.",
@@ -546,15 +552,10 @@ std::vector<Setting> Build() {
              "(the game drops it at your level anyway). Never lowers an enemy. Applies to enemies that spawn from now "
              "on (re-enter an area to see it).",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
-        add({kGroup, L"LevelScaling", L"Mode", "Scale enemies to",
-             "Match: enemies below your level are raised to your level. Below: they are raised to your level minus "
-             "the levels set below, so they stay a little weaker than you. Enemies above that keep their level.",
-             K::Choice, 0, 0, 0, nullptr, L"Match", {L"Match", L"Below"}, false, Reload, Enabled, kOff});
-        add({kGroup, L"LevelScaling", L"LevelsBelow", "Levels below yours",
-             "With Below: how many levels under yours enemies are raised to (2 = a level 20 Death meets level 18 "
-             "enemies or higher).",
-             K::Int, 2, 1, 10, "%.0f", nullptr, {}, false, Reload, BelowModeEnabled,
-             kAvailable ? "Turn on scaling and pick Below to use this" : "Coming in a later update"});
+        add({kGroup, L"LevelScaling", L"BelowYou", "Levels below yours",
+             "How many levels under yours enemies are raised to: 0 = your level, 2 = a level 20 Death meets level 18 enemies "
+             "or higher.",
+             K::Int, 0, 0, 10, "%.0f", nullptr, {}, false, Reload, Enabled, kOff});
         add({kGroup, L"LevelScaling", L"Bosses", "Scale bosses too",
              "Off: bosses (the ones with a boss health bar) keep the game's level. On: they are raised like other "
              "enemies.",
@@ -1033,7 +1034,8 @@ std::vector<Setting> Build() {
         {L"Captions", L"Enabled", "Captions for enemy attacks and important sounds, with the side they come from."},
         {L"Narration", L"Enabled", "Reads out menus and the highlighted item with Windows text-to-speech."},
         {L"Narration", L"Voice", "The Windows voice that reads out the menus. Changing it speaks a sample."},
-        {L"LevelScaling", L"LevelsBelow", "With Below: how many levels under yours enemies are raised to."},
+        {L"LevelScaling", L"BelowYou", "How many levels under yours enemies are raised to (0 = your level)."},
+        {L"Randomizer", L"Amount", "More regular enemies everywhere; the extra ones give half the XP."},
         {L"Cheats", L"NoOverheat", "The guns you pick up never overheat."},
         {L"Cheats", L"CollectBookOfTheDead", "Finishes every Book of the Dead chapter still missing. Changes your save."},
         {L"Vision", L"ColorBlind", "Shifts colours a colour-blind viewer confuses so they differ again."},

@@ -157,6 +157,22 @@ inline Tier TierOf(std::string_view cls) {
     return e ? e->tier : Tier::Normal;
 }
 
+// More enemies ([Randomizer] Amount): how many a spawn point brings on top of its own one. A half (1.5x) is drawn from the
+// spawn point's key, so the same spots have one more every time. Never more than one more of the big ones.
+inline double AmountOf(std::string_view text) {
+    if (text == "1.5x") return 1.5;
+    if (text == "2x") return 2;
+    if (text == "3x") return 3;
+    return 1;
+}
+constexpr float kExtraXp = 0.5f;  // of what the enemy gives else
+inline int Extras(double amount, Group group, uint64_t key) {
+    if (group == Group::None || !(amount > 1)) return 0;
+    int whole = static_cast<int>(amount);
+    int n = whole - 1 + (amount - whole > 0 && (key >> 7) % 100 < static_cast<uint64_t>((amount - whole) * 100 + 0.5) ? 1 : 0);
+    return group == Group::Elite || group == Group::Large ? std::min(n, 1) : n;
+}
+
 // Two listed types that may stand in for each other: same size group and same tier.
 inline bool Compatible(std::string_view a, std::string_view b) {
     const ClassEntry* x = Find(a);

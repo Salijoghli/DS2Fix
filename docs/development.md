@@ -4882,6 +4882,12 @@ The original type takes part in the draw, so some enemies stay as they are; a sp
 type of its group keeps its type. With **Same swaps every time** the draw comes from the seed and the spawn point's
 name, so the same spawn point gets the same type on every load as long as the same types are around.
 
+**More enemies** (`[Randomizer] Amount`): the hook calls the same spawn function again before the spawn point's own call, once
+per extra enemy, with `ExperienceValueScale` (+0x158) halved and `NPCName` empty for that call. The own enemy comes last, so
+the fight's counter, the respawn and the scripts follow it; extra ones are not counted. Checked: a tomb fight with 9 enemies has
+27 at 3x, all killable, same gate states as without; a three-wave arena reports each wave over with extra ones still alive;
+extra enemies carry an XP scale of 0.5, the originals 1.
+
 **XP and loot** are the new type's: its class sets the base XP and the loot table, and the spawn point's XP scale and
 loot override (where it has one) still apply. Its level is the one the area gives its own type (the spawn point's
 `LevelOverride`, else the region table's column for its class, else its template level), so it can differ by a level

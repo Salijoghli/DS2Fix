@@ -17,7 +17,6 @@ inline bool Available() { return kAvailable; }
 void Install(const std::wstring& gameDir);
 void Reload();            // re-read settings (menu)
 bool Enabled();           // [LevelScaling] Enabled (menu: the other rows are greyed out while off)
-bool BelowModeEnabled();  // Enabled and Mode = Below (menu: the LevelsBelow row)
 
 // In-game check (an in-game check, flag file DS2Fix_scalingtest). Not used otherwise. Game thread.
 namespace test {

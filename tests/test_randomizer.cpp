@@ -23,6 +23,16 @@ Request R(const char* cls, uint64_t key, const char* emerge = "", bool named = f
 
 TEST_CASE("Randomizer: class table") {
     std::set<std::string> seen;
+    CHECK(AmountOf("Off") == 1);
+    CHECK(Extras(AmountOf("2x"), Group::Humanoid, 5) == 1);
+    CHECK(Extras(AmountOf("3x"), Group::Small, 5) == 2);
+    CHECK(Extras(AmountOf("3x"), Group::Elite, 5) == 1);
+    CHECK(Extras(AmountOf("3x"), Group::None, 5) == 0);
+    CHECK(Extras(1, Group::Small, 5) == 0);
+    int half = 0;
+    for (uint64_t k = 0; k < 1000; ++k) half += Extras(1.5, Group::Humanoid, StableKey(1, std::to_string(k)));
+    CHECK(half > 400);
+    CHECK(half < 600);
     CHECK(IsTemplate("stalker_common/stalker_common"));
     CHECK_FALSE(IsTemplate("stalker/stalker"));
     int templates = 0;
