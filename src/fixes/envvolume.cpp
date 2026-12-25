@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <d3d9.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -100,6 +101,11 @@ void LogChanges() {
 std::atomic<bool> g_cubelessOn{true};
 std::atomic<unsigned> g_cubelessSkipped{0};
 IDirect3DPixelShader9* g_volumePs = nullptr;  // render thread: the volume shader (identity only, never used)
+constexpr unsigned kRegWorldViewProj = 62;  // gWorldViewProj, c62-c65
+std::atomic<bool> g_flatOn{true};           // always on; dev sw=volflat=0 for comparisons
+bool g_flat = false, g_flatFailed = false;    // render thread: the z row is replaced for this draw
+float g_savedZ[4] = {}, g_flatCentre = NAN;
+int g_flatLogged = 0;
 int g_mode = 0;                               // render thread: what Before changed (1 stencil func, 2 draw left out)
 DWORD g_savedWrite = 0, g_savedStencil = 0;
 float g_cubelessLast[3] = {NAN, NAN, NAN};
@@ -175,6 +181,26 @@ bool Before(IDirect3DDevice9* dev) {
     // drawn over this box's part of the scene: hard-edged lighter / darker patches (story intro caves, Z0_CF_Rm02).
     dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
     g_mode = 1;
+    // ... and nothing of the box is cut off at the far plane (envvolumelogic::Unclipped).
+    float m[16], z[4], farPlane = 0;
+    g_flat = g_flatOn.load(std::memory_order_relaxed) && SUCCEEDED(dev->GetVertexShaderConstantF(kRegWorldViewProj, m, 4)) &&
+             envvolumelogic::Unclipped(m, z, farPlane);
+    if (g_flat) {
+        std::copy(m + 8, m + 12, g_savedZ);
+        dev->SetVertexShaderConstantF(kRegWorldViewProj + 2, z, 1);
+        float reach = 0;
+        for (int i = 0; i < 3; ++i) reach += (std::fabs(cam[i] - centre[i]) + size[i]) * (std::fabs(cam[i] - centre[i]) + size[i]);
+        reach = std::sqrt(reach);
+        if (g_flatLogged < 12 && farPlane > 0 && reach > farPlane && centre[0] != g_flatCentre) {
+            ++g_flatLogged;
+            g_flatCentre = centre[0];
+            logger::Info("EnvVolume: the ambient volume at {:.0f},{:.0f},{:.0f} reaches {:.0f} from the camera, past the far plane at {:.0f}: "
+                         "drawn whole", centre[0], centre[1], centre[2], reach, farPlane);
+        }
+    } else if (!g_flatFailed && g_flatOn.load(std::memory_order_relaxed)) {
+        g_flatFailed = true;
+        logger::Info("EnvVolume: the ambient volume's matrix not recognised: a box past the far plane is cut off there");
+    }
     ++g_frameEngaged;
     g_applied.fetch_add(1, std::memory_order_relaxed);
     if (g_logged < 20 && (centre[0] != g_lastCentre[0] || centre[1] != g_lastCentre[1] || centre[2] != g_lastCentre[2])) {
@@ -192,6 +218,8 @@ void After(IDirect3DDevice9* dev) {
         dev->SetRenderState(D3DRS_STENCILENABLE, g_savedStencil);
     } else {
         dev->SetRenderState(D3DRS_STENCILFUNC, envvolumelogic::kCmpNotEqual);
+        if (g_flat) dev->SetVertexShaderConstantF(kRegWorldViewProj + 2, g_savedZ, 1);
+        g_flat = false;
     }
     g_mode = 0;
 }
@@ -259,6 +287,7 @@ void SetCubelessEnabled(bool on) {
 }
 unsigned CubelessSkipped() { return g_cubelessSkipped.load(); }
 bool BoxEnabled() { return g_boxOn.load(); }
+void SetUncutEnabled(bool on) { g_flatOn = on; }
 void SetBoxEnabled(bool on) {
     g_boxOn = on;
     logger::Info("EnvVolume: ambient volume round the camera drawn as {} (dev switch)", on ? "its box" : "the game's screen quad");

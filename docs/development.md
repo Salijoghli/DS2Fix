@@ -1403,6 +1403,17 @@ volume ambient draws with cube maps (GetPixelShader on those few draws); a draw 
 colour writes and the stencil off (both draws: no marks left for the next volume).
 On by default, dev `sw=cubeless=0|1`.
 
+#### The box past the far plane (black area behind the title menu)
+
+At the title, with a save in the Crowfather's realm (Z0_CF_Rm00), a black area with straight edges stood left behind the menu: no
+ambient light in it. The volume there (centre 23087,-14493,-13079, half extent 20000) reaches 42000 units from the camera, past the far
+plane at 30003. From inside a box its back faces carry the ambient to the screen, and what of them lies past the far plane is clipped. The
+game's own quad path doesn't have it (`sw=volbox=0`: gone), so it came with the box path below. Fix (envvolume.cpp, envvolumelogic.h
+`Unclipped`, test_envvolume): for the camera-inside ambient draw the vertex shader's z row (c64 of gWorldViewProj c62-c65) is half its w row;
+the draw has no depth test, so nothing else changes. Always on, dev `sw=volflat=0|1`. Log: `EnvVolume: the ambient volume at ... reaches ...
+past the far plane at ...: drawn whole` (once per volume). Checked: the title with 0 and 1; the Forge Lands courtyard (Z1_OS_08_01, 29 views at
+two places, far plane 8000, reach 8691): the same picture with and without, so the shadow reported there on 2026-12-20 is something else.
+
 #### Dark strip at the right edge, Forge Lands (#8)
 
 Seen in the Forge Lands courtyard (Z1_OS_08_01, `goto=Z1_OS_08_01/28666,8068,13377`, the arched door; DirectX 9): at

@@ -64,4 +64,22 @@ inline bool SkipVolumeWithoutCubes(bool volumeShader, bool tex3, bool tex4, bool
     if (!volumeShader || !volumeStates || !tex3 || !tex4 || cube3 || cube4) return false;
     return Plausible(cam, centre, size) && size[3] > 0.0f && size[3] < 1.0f;
 }
+// ---- The box must not be cut off at the far plane
+// With the camera inside, the volume's ambient reaches the screen through the box's back faces. What of them lies beyond the far
+// plane is clipped, and the scene there stays without ambient: a black area with straight edges that changes as the camera turns
+// (the title's camera, whose far plane is nearer than the box's far corners). The draw has no depth test, so its depth may be anything:
+// z = w / 2 is never clipped, and w > 0 clips what is behind the camera.
+// m = the vertex shader's world-view-projection, a register per output (x, y, z, w), each dotted with the position. True if it is a
+// perspective one (the z row runs along the w row); z = the row to draw with, farPlane = where it clips now.
+inline bool Unclipped(const float m[16], float z[4], float& farPlane) {
+    const float *zr = m + 8, *wr = m + 12;
+    const double ww = double(wr[0]) * wr[0] + double(wr[1]) * wr[1] + double(wr[2]) * wr[2];
+    const double zz = double(zr[0]) * zr[0] + double(zr[1]) * zr[1] + double(zr[2]) * zr[2];
+    const double zw = double(zr[0]) * wr[0] + double(zr[1]) * wr[1] + double(zr[2]) * wr[2];
+    if (!(ww > 0.25 && ww < 4) || !(zw > 0) || !(zw * zw > 0.9999 * zz * ww)) return false;
+    const double a = zw / ww, b = zr[3] - a * wr[3];  // z = a w + b; the far plane is z = w
+    farPlane = a > 1 && b < 0 ? static_cast<float>(b / (1 - a)) : 0;
+    for (int i = 0; i < 4; ++i) z[i] = wr[i] * 0.5f;
+    return true;
+}
 }  // namespace envvolumelogic
