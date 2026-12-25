@@ -175,6 +175,7 @@ add_library(DS2Fix SHARED
     src/fixes/respackage.cpp
     src/fixes/levelscaling.cpp
     src/fixes/enemyinfo.cpp
+    src/fixes/modversion.cpp
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
     src/fixes/accessinput.cpp

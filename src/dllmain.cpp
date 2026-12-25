@@ -58,6 +58,7 @@
 #include "fixes/padbinds.h"
 #include "fixes/remains.h"
 #include "fixes/enemyinfo.h"
+#include "fixes/modversion.h"
 #include "fixes/accessinput.h"
 #include "fixes/levelscaling.h"
 #include "fixes/loadtimes.h"
@@ -182,6 +183,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::barrier::Install(g_dir);  // after cutsceneskip (its walk-scene listener); DS2Fix_barriertest probe
     fixes::randomizer::Install(g_dir);  // after arena: shares its encounter spawn step hook
     fixes::enemyinfo::Install();  // after hud (update listener)
+    fixes::modversion::Install();  // after hud (update listener)
     fixes::accessinput::Install();  // after gamestate, gearscroll, keymove and enemyinfo
     fixes::remains::Install();
     fixes::padbinds::Install();     // after keybinds, gearscroll and accessinput
