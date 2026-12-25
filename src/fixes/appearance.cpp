@@ -1488,6 +1488,11 @@ int SlotOfKey(const wchar_t* key) {
 }
 }  // namespace
 
+int SlotOf(void* item) {
+    Decision d;
+    return g_getDesc && DecideRaw(item, d) ? d.slot : -1;
+}
+
 void* WornItem(int slot) { return slot >= 0 && slot < al::kSlotCount ? g_statusItem[slot] : nullptr; }
 
 void Reload() {

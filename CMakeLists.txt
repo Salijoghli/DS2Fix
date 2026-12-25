@@ -176,6 +176,7 @@ add_library(DS2Fix SHARED
     src/fixes/levelscaling.cpp
     src/fixes/enemyinfo.cpp
     src/fixes/modversion.cpp
+    src/fixes/possessedarmor.cpp
     src/fixes/keycombos.cpp
     src/fixes/keymove.cpp
     src/fixes/accessinput.cpp
@@ -340,6 +341,8 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_cutweapons.cpp
         tests/test_dust.cpp
         tests/test_envvolume.cpp
+        tests/test_possessedarmor.cpp
+        tests/test_lookretry.cpp
         tests/test_introlo.cpp
         tests/test_dialogskip.cpp
         tests/test_probeskip.cpp

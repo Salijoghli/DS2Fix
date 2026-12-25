@@ -39,6 +39,7 @@
 #include "fixes/gun.h"
 #include "fixes/framelimiter.h"
 #include "fixes/enemyinfo.h"
+#include "fixes/possessedarmor.h"
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/keycombos.h"
@@ -552,6 +553,13 @@ std::vector<Setting> Build() {
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
     }
 
+    // ---- Boss rematch (menu/bosslist.cpp)
+    add({"General/Boss rematch", L"Rematch", L"Open", "Fight a boss again...",
+         "Closes the menus and lists bosses to fight again, with your best times. Nothing of a rematch is saved, no loot, no "
+         "XP: afterwards, or when you die, your last save is loaded. What you did since that save is lost, so save first. "
+         "To give up, use the pause menu. Needs a loaded game.",
+         K::Action, 0, 0, 0, nullptr, nullptr, {}, false, menu::bosslist::Open, menu::bosslist::Available,
+         "Not now: load a game, or finish the rematch"});
     // ---- Shops
     add({"General/Shops and loot", L"Shop", L"SkipFixedPopup", "Skip the popup for fixed items",
          "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "
@@ -564,6 +572,11 @@ std::vector<Setting> Build() {
          "kind and level, with random stats like them. Enemy drops and shops stay as they are. Applies to chests "
          "opened from now on.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::cutweapons::Reload});
+    add({"General/Shops and loot", L"Loot", L"PossessedArmor", "Possessed armor",
+         "Shoulders, chest pieces, gloves and boots can drop possessed, as rarely as weapons do: sacrifice items to them and "
+         "they level up. With the Demonheart talisman, every Common piece that drops is possessed, as with weapons. "
+         "Legendary armor stays as it is. Possessed armor you got stays when this is off.",
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::possessedarmor::Reload});
     // ---- Armor appearance, the last section of the General tab (Interface fills its three columns with the HUD); per
     // slot: Default or one of appearancelist's looks that has a piece for the slot
     {
@@ -621,13 +634,6 @@ std::vector<Setting> Build() {
              "in the game, the inventory and the catalog.",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
     }
-    // ---- Boss rematch (menu/bosslist.cpp)
-    add({"General/Boss rematch", L"Rematch", L"Open", "Fight a boss again...",
-         "Closes the menus and lists bosses to fight again, with your best times. Nothing of a rematch is saved, no loot, no "
-         "XP: afterwards, or when you die, your last save is loaded. What you did since that save is lost, so save first. "
-         "To give up, use the pause menu. Needs a loaded game.",
-         K::Action, 0, 0, 0, nullptr, nullptr, {}, false, menu::bosslist::Open, menu::bosslist::Available,
-         "Not now: load a game, or finish the rematch"});
 
     // ---- Accessibility: subtitles and menu text (acc-ui block; the other Accessibility sections are added elsewhere)
     {
@@ -1018,6 +1024,7 @@ std::vector<Setting> Build() {
         {L"Randomizer", L"Enabled", "Any regular enemy can stand anywhere, now and then a boss."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
+        {L"Loot", L"PossessedArmor", "Armor can drop possessed and level up, as rarely as weapons do."},
         {L"Loot", L"CutWeapons", "Five unused weapons (axe, claws, three Noss models) can come out of chests."},
         {L"Captions", L"Enabled", "Captions for enemy attacks and important sounds, with the side they come from."},
         {L"Narration", L"Enabled", "Reads out menus and the highlighted item with Windows text-to-speech."},

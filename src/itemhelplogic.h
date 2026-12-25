@@ -56,7 +56,7 @@ constexpr Ability kAbilities[] = {
     {"BlackenedHeart", "Your Wrath doesn't regenerate while equipped; it relies on Life Steal instead."},
     {"Mortis", "Hitting or guarding with it can fire a homing soul projectile."},
     {"Grim", "Changes how much Reaper energy you gain from hits, whatever weapon you use."},
-    {"Demonheart", "Ordinary weapons you find can drop as Possessed weapons."},
+    {"Demonheart", "Ordinary weapons (with Possessed armor on, armor too) drop as Possessed."},
     {"Hoardseeker", "Enemies you kill drop extra loot."},
     {"Blademaster", "While equipped, unlocks extra trainer combat moves."},
 };

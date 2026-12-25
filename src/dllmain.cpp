@@ -59,6 +59,7 @@
 #include "fixes/remains.h"
 #include "fixes/enemyinfo.h"
 #include "fixes/modversion.h"
+#include "fixes/possessedarmor.h"
 #include "fixes/accessinput.h"
 #include "fixes/levelscaling.h"
 #include "fixes/loadtimes.h"
@@ -204,6 +205,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::dialogskip::Install();  // Space line skip lost after a talk (game bug)
     fixes::exitwait::Install();    // close hang while Steam leaderboard lookups are out (game bug)
     fixes::appearance::Install();
+    fixes::possessedarmor::Install();  // after appearance (slots)
     fixes::appearancemenu::Install();  // after itemhelp and appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
     fixes::rename::Install();  // after itemhelp, sacrifice and appearancemenu (popup rows): possessed weapon names

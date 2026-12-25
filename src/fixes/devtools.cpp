@@ -81,7 +81,9 @@
 #include "fixes/envvolume.h"
 #include "fixes/remains.h"
 #include "fixes/resolution.h"
+#include "fixes/cutweapons.h"
 #include "fixes/sacrifice.h"
+#include "fixes/possessedarmor.h"
 #include "fixes/shadows.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
@@ -1043,6 +1045,30 @@ void Execute(void* movie, const std::string& raw) {
         int r = sacrifice::PossessItem(item);
         Note("possess " + arg + " before: " + before);
         return r == 1 ? Note("possessed: " + sacrifice::Describe(item)) : Fail(std::string("possess: ") + (r ? "fault" : "the game refused"));
+    }
+    if (cmd == "loot") {  // test only: loot=<table>/<level>/<rolls>/<armor chance or -1>[/give]: rolls a loot table, lists what came
+        auto p = Split(arg, '/');
+        if (p.size() < 4) return Fail("loot " + arg + ": needs table/level/rolls/chance[/give]");
+        possessedarmor::SetTestChance(std::atoi(p[3].c_str()));
+        int items = 0, possessed = 0, commonArmor = 0, commonWeapons = 0;
+        std::string names;
+        for (int i = 0; i < std::clamp(std::atoi(p[2].c_str()), 1, 500); ++i)
+            for (void* it : cutweapons::Roll(p[0].c_str(), std::atoi(p[1].c_str()))) {
+                ++items;
+                bool isP = sacrifice::IsPossessed(it);
+                possessed += isP;
+                if (cutweapons::RarityOf(it) == 0) {  // Common and not possessed (Demonheart: none left)
+                    std::string cls = cutweapons::ClassOf(it);
+                    if (cls.starts_with("armor/")) ++commonArmor;
+                    else if (cls.starts_with("weapons/")) ++commonWeapons;
+                }
+                if (names.size() < 1500 && (isP || p.size() > 4))
+                    names += "; " + cutweapons::NameOf(it) + " (" + cutweapons::ClassOf(it) + ", rarity " + std::to_string(cutweapons::RarityOf(it)) + ")";
+                if (p.size() > 4) cutweapons::Give(it);
+                else cutweapons::Release(it);
+            }
+        possessedarmor::SetTestChance(-1);
+        return Note("loot " + arg + ": " + std::to_string(items) + " items, " + std::to_string(possessed) + " possessed; Common left: " + std::to_string(commonArmor) + " armor, " + std::to_string(commonWeapons) + " weapons" + names + " | " + possessedarmor::Counts());
     }
     if (cmd == "level") {
         int want = std::atoi(arg.c_str()), from = cheats::dev::Level();
