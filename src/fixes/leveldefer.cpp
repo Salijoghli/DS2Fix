@@ -71,6 +71,7 @@ RequiredXp_t g_requiredXp = nullptr;
 
 int g_bypass = 0;               // game thread
 bool g_testHold = false;        // game thread
+bool g_testOn = true;           // game thread
 double g_lastScripted = -1;     // game thread: Seconds() of the last frame with a scene / dialogue camera
 bool g_pending = false;         // game thread
 int g_heldLevel = 0;            // level when the first held level-up came
@@ -137,7 +138,7 @@ void OnLevelUpCheck(safetyhook::Context& ctx) {
     int xp = ReadInt(ctx.rsi, kXpOffset);
     unsigned need = static_cast<unsigned>(ctx.rbx);
     if (xp < 0 || static_cast<unsigned>(xp) < need) return;  // no level-up this time
-    if (!HoldNow()) return;
+    if (!HoldNow() || !g_testOn) return;
     ctx.rbx = 0xFFFFFFFFull;  // the check fails: `jb` to the end, the XP stays added
     ++g_held;
     if (!g_pending) {
@@ -174,6 +175,7 @@ Bypass::Bypass() { ++g_bypass; }
 Bypass::~Bypass() { --g_bypass; }
 
 bool Ready() { return g_hook && g_getPlayer && g_addExp; }
+void SetTestEnabled(bool on) { g_testOn = on; }
 void SetTestHold(bool on) { g_testHold = on; }
 bool Pending() { return g_pending; }
 unsigned Held() { return g_held; }

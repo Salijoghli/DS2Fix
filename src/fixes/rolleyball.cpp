@@ -357,6 +357,7 @@ uintptr_t __fastcall UpdateDetour(void* ball, float dt) {
 
 bool PlayerHoldsBall() { return timing::Seconds() - g_heldT.load(std::memory_order_relaxed) < 0.5; }
 
+void SetDrenchfortFix(bool on) { g_groupOn[kDrenchfort] = on; }
 bool ShadowHelmFix() { return g_groupOn[kShadowHelm]; }
 void SetShadowHelmFix(bool on) {
     g_groupOn[kShadowHelm] = on;

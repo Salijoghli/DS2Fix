@@ -30,7 +30,8 @@
 //
 // Test (developer only): an empty file DS2Fix_dmgtest in the game folder makes every damage event spawn as many
 // numbers as the game allows per frame, each showing 5 digits (uimemory logs the HUD heap). If the file contains
-// "nofix", the spawn budget and the UI memory extension are off, to reproduce the crash.
+// "nofix", the spawn budget and the UI memory extension are off, to reproduce the crash. "vanilla": nothing of this file
+// and no UI memory extension, the numbers as the game makes them (a real fight without the fix).
 
 #include "fixes/damagenumbers.h"
 
@@ -163,6 +164,7 @@ bool g_budgetOn = true;  // test "nofix" turns it off
 // Test mode (DS2Fix_dmgtest): see the top of the file.
 constexpr int kTestSpawnsPerEvent = 5;  // the game's per-frame cap; extra calls past it return at once
 bool g_test = false;
+bool g_vanilla = false;
 SafetyHookInline g_spawnHook;
 
 void OnSpawnCap(safetyhook::Context& ctx) {
@@ -203,13 +205,18 @@ void OnValue(safetyhook::Context& ctx) {
 }  // namespace
 
 unsigned Skipped() { return g_skipped; }
-bool TestNoFix() { return g_test && !g_budgetOn; }
+bool TestNoFix() { return g_vanilla || (g_test && !g_budgetOn); }
 
 void Install(const std::wstring& gameDir) {
     std::wstring flag = gameDir + L"DS2Fix_dmgtest";
     if (GetFileAttributesW(flag.c_str()) != INVALID_FILE_ATTRIBUTES) {
         std::string text;
         std::getline(std::ifstream(flag), text);
+        if (text.find("vanilla") != std::string::npos) {
+            g_vanilla = true;
+            logger::Write("DamageNumbers TEST MODE: vanilla, the damage number and UI memory fixes are OFF (expect a crash)");
+            return;
+        }
         g_test = true;
         g_budgetOn = text.find("nofix") == std::string::npos;
         if (uintptr_t at = memory::Resolve(patches::kDmgSpawn))

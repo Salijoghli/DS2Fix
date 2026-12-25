@@ -128,7 +128,7 @@ void Install() {
 bool Enabled() { return g_on.load(); }
 void SetEnabled(bool on) {
     g_on = on;
-    logger::Info("Remains: walking through skeleton bones {} (F2 Testing)", on ? "on" : "off");
+    logger::Info("Remains: walking through skeleton bones {} (test switch)", on ? "on" : "off");
 }
 unsigned Passes() { return g_passes.load(); }
 }  // namespace fixes::remains

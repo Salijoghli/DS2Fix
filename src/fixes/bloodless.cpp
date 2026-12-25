@@ -68,7 +68,7 @@ GetPlayer_t g_getPlayer = nullptr;
 SendKilled_t g_sendKilled = nullptr;
 SafetyHookMid g_hook;
 
-std::atomic<bool> g_testAll{false};
+std::atomic<bool> g_testAll{false}, g_testOn{true};
 void (*g_listener)(const Death&) = nullptr;
 int g_credited = 0;
 
@@ -151,7 +151,8 @@ void OnKillSent(safetyhook::Context& ctx) {
     bool credited = false, ok = false;
     // Death's own kills and his horse's already reach him; anything else (summons, other enemies, no attacker) doesn't.
     bool shapeOk = ctx.r15 == ctx.rbx + kHitHandle;  // the function's own layout; never call with anything else
-    if (smallfix::CreditToDeath(bloodless, testAll, player != nullptr, attacker && attacker == player,
+    if (g_testOn.load(std::memory_order_relaxed) &&
+        smallfix::CreditToDeath(bloodless, testAll, player != nullptr, attacker && attacker == player,
                                 attacker && attacker != player && IsA(attacker, kHorseHash), shapeOk)) {
         ok = Send(player, victim, hit);
         credited = true;
@@ -180,6 +181,7 @@ void OnKillSent(safetyhook::Context& ctx) {
 }  // namespace
 
 void SetTestAllCreatures(bool on) { g_testAll = on; }
+void SetTestEnabled(bool on) { g_testOn = on; }
 void SetDeathListener(void (*fn)(const Death&)) { g_listener = fn; }
 
 void Install() {

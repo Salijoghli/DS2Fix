@@ -17,6 +17,7 @@ struct Death {
 };
 // Test only: credit every creature's death by a non-Death attacker, not just the Bloodless.
 void SetTestAllCreatures(bool on);
+void SetTestEnabled(bool on);  // dev sw=bloodless: off = kills by others are not sent to Death (the game's way)
 // Called for every creature death the hook sees (test only; null = none).
 void SetDeathListener(void (*fn)(const Death&));
 }  // namespace fixes::bloodless

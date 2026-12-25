@@ -12,6 +12,7 @@ void Install();
 bool PlayerHoldsBall();
 
 // F2 Dev > Testing switches (session only, on by default) until the DLC rules are confirmed in game.
+void SetDrenchfortFix(bool on);  // dev sw=ballfort
 bool ShadowHelmFix();
 void SetShadowHelmFix(bool on);
 bool AbyssalForgeFix();
