@@ -196,31 +196,6 @@ void After(IDirect3DDevice9* dev) {
     g_mode = 0;
 }
 
-// ---- zones behind a doorway (envvolumelogic.h SkipDoorwayZone)
-std::atomic<bool> g_doorOn{false};
-std::atomic<unsigned> g_doorSkipped{0};
-SafetyHookMid g_doorHook;
-int g_doorLogged = 0;  // render thread (the zone update)
-
-void OnDoorway(SafetyHookContext& ctx) {
-    const uintptr_t zone = ctx.r8;
-    if (!zone || !g_doorOn.load(std::memory_order_relaxed)) return;
-    int combined = -1, type = -1;
-    __try {
-        combined = *reinterpret_cast<const int*>(ctx.rbx + 0x18);
-        using Type_t = int(__fastcall*)(uintptr_t);
-        type = reinterpret_cast<Type_t>(*reinterpret_cast<const uintptr_t*>(*reinterpret_cast<const uintptr_t*>(zone) + 8))(zone);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return;
-    }
-    if (!envvolumelogic::SkipDoorwayZone(type, combined)) return;
-    ctx.r8 = 0;  // the game's own "no zone behind it" branch
-    g_doorSkipped.fetch_add(1, std::memory_order_relaxed);
-    if (g_doorLogged < 5) {
-        ++g_doorLogged;
-        logger::Info("EnvVolume: a type-{} zone seen through a doorway left out of a type-{} view's lighting", type, combined);
-    }
-}
 }  // namespace
 
 void InstallEarly() {
@@ -269,18 +244,7 @@ void Install() {
         g_quadHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnVolumeQuad);
     logger::Write(g_quadHook ? "EnvVolume: ambient volumes round the camera are drawn as boxes (no dark strip at the right)"
                              : "EnvVolume: volume quad fix NOT applied (a dark strip can show at the right edge)");
-    if (uintptr_t a = memory::Resolve(patches::kZoneDoorway))
-        g_doorHook = safetyhook::create_mid(reinterpret_cast<void*>(a), OnDoorway);
-    logger::Write(g_doorHook ? "EnvVolume: zones seen through a doorway keep their lighting to themselves"
-                             : "EnvVolume: doorway zone fix NOT applied (the lighting can switch as the camera turns at a doorway)");
 }
-bool DoorEnabled() { return g_doorOn.load(); }
-void SetDoorEnabled(bool on) {
-    g_doorOn = on;
-    logger::Info("EnvVolume: zones seen through a doorway {} (F2 Testing)",
-                 on ? "left out of the view's lighting" : "combined into it (the game's)");
-}
-unsigned DoorSkipped() { return g_doorSkipped.load(); }
 unsigned long long LastShader() { return g_ps.load(); }
 bool Enabled() { return g_on.load(); }
 void SetEnabled(bool on) {

@@ -57,12 +57,8 @@
 //           ("Camera: moving platform ride ..."). Rail cameras and cinematics don't run the platform camera, so
 //           nothing is carried there. The height / side offset and FOV apply on top as always. The decision is
 //           liftlogic::Ride (unit tested).
-//           A jump that takes off during a ride (or within 0.5 s of one) gets no jump camera hold: the hold keeps the
-//           camera at its take-off height in the world while the lift keeps moving Death, so on a lift going down a
-//           jump left the camera high above him (2026-12-02; liftlogic::LiftJump). Logged "Camera: jump on a moving
-//           lift ...".
-//           Ride and lift jump are always on (confirmed by the lifttest session 2026-12-12; dev `sw=liftride=0` /
-//           `sw=liftjump=0` turn them off for comparisons). F2 Dev > Testing: "Rail cameras: no height/side offset".
+//           Always on (confirmed by the lifttest session 2026-12-12; dev `sw=liftride=0` for comparisons), as is "Rail
+//           cameras: no height/side offset" (dev `sw=railoffset=0`).
 // Aim       TargetCameraState (aiming Redemption, Deathgrip, a pickup gun, ...) eases its side / up offset, distance
 //           and FOV toward its desc values in one function. Around that call the desc values are replaced by the
 //           on-foot camera's (last seen platform distance and FOV, no side / up offset) and restored right after; the
@@ -105,35 +101,10 @@
 //           shake blur plays anywhere, cutscenes included (accessibility: no blur for players with motion sickness).
 //           The game has no other motion blur: the D3D9 renderer sets up MotionBlur / CameraBlur materials but never
 //           draws them (postfx.cpp).
-// Jump      Jump camera hold (always on; the jump camera probe can switch it off): when Death leaves
-// camera    the ground by a jump or an attack (Space jump, jump attack, air combo, launcher), the rendered camera keeps
-//           its take-off height and pitch until he lands; it still follows him horizontally and turns with the mouse
-//           (yaw). The game moves the view up and down with Death in several places (the look-at height step with its
-//           spring / air rule, kCamAerialUpdate in patches.h; the distance clamp around the look-at, 0x14017B880, that
-//           drags the camera position after him; the orientation toward the look-at), so the hold is applied where all
-//           of them have already acted: on the rendered gameplay matrix (GetCameraMatrix, render copy only, like the
-//           height offset), its height set to the take-off one and its view turned around its flattened right axis
-//           back to the take-off pitch. The decision (jumpcamlogic.h) runs in the platform camera update (Death's move
-//           state flags InAir / AirAttack and name, the state's grounded flag +0x1D4, his focus height): only an air
-//           move state is a take-off (InAir / AirAttack, or a launch attack by name: a combo's jump finisher
-//           "Jump - FlipKick", "... Launch", uppercuts, "SP Air" specials), never the grounded flag alone or a roll,
-//           so rolls and stairs keep the game's camera; a take-off that rises is held, one that drops first (walked
-//           off a ledge) is left to the game, so falls look as always. The height correction stays within 120 units of
-//           the game's camera, and the held view turns toward Death whenever he would sit more than 60% of the half
-//           view height off where the game's own camera frames him (KeepInFrame). The hold follows Death down only 10 units past the take-off height (not
-//           at all during a slam or launch: held still all the way down), up to ground he touches mid-attack above
-//           the take-off height, ends on landing (also in a ground move state such as "Land" / "Idle - Move" while the
-//           grounded flag still reads clear on stairs), on a ledge or wall grab or when the
-//           platform camera stops running (wall climb, cinematics). After landing the view catches up with the
-//           game's camera within about a second (a critically damped ease; the game's own settle toward the held
-//           view is taken out instead of shown, the pitch turns at most 45 deg/s; jumpcamlogic.h Release). A move state with its
-//           own camera desc (the slam's "combatplatformcamerastate") may swap the camera state mid-air; the decision
-//           carries on across a swap and starts over only after a gap (level load).
 // Pause    While the game is paused (its pause count, framelimiter::Paused) its camera states don't run and its camera
 //           matrix stays the same bit for bit: such a frame gets the last rendered matrix back as it was (aim side
-//           offset, jump hold, landing, height / side offset not recomputed, so the pause doesn't read as the end of
-//           aiming or of a hold), and the paused time is left out of the camera clock (CamSeconds) the hold, landing
-//           and lift ride run on (campauselogic.h). Only while the game is really paused: a still camera in gameplay
+//           offset, height / side offset not recomputed, so the pause doesn't read as the end of
+//           aiming), and the paused time is left out of the camera clock (CamSeconds) the lift ride runs on (campauselogic.h). Only while the game is really paused: a still camera in gameplay
 //           (standing, aiming without turning) is bit-identical too, and freezing it kept the aim side offset from
 //           easing in (2026-12-03). Each aim logs its side offset ease ("Camera: aim side offset easing in / out").
 //           The game reads its camera matrix several times a frame; without the pause flag every repeated read
@@ -173,7 +144,6 @@
 #include "fixes/itemhelp.h"
 #include "gearlist.h"
 #include "campauselogic.h"
-#include "jumpcamlogic.h"
 #include "liftlogic.h"
 #include "splitcamlogic.h"
 #include "fixes/splitstore.h"
@@ -228,8 +198,8 @@ timing::DeltaTimer g_offsetTimer;
 campause::Freeze g_freeze;
 std::atomic<double> g_pausedTotal{0.0};
 std::atomic<bool> g_logFreeze{false};
-// The camera clock: seconds without the time the game stood paused. The jump hold, landing and lift ride run on it, so
-// a pause never ends a hold, a landing or a ride by itself.
+// The camera clock: seconds without the time the game stood paused. The lift ride runs on it, so a pause never ends
+// a ride by itself.
 double CamSeconds() { return timing::Seconds() - g_pausedTotal.load(std::memory_order_relaxed); }
 float g_curHeight = 0.0f, g_curSide = 0.0f;
 // Aim side offset log (ApplyOffset; two lines per aim: easing in, easing out with what the ease reached).
@@ -259,7 +229,7 @@ std::atomic<bool> g_focusState{false};  // the gameplay camera's state is the fo
 
 // "Applied" log lines, once per setting change.
 std::atomic<bool> g_logDist{false}, g_logWallDist{false}, g_logOffset{false}, g_logAim{false}, g_logShake{false},
-    g_logWallCenter{false}, g_logAerial{false};
+    g_logWallCenter{false};
 
 // The game's Options object (CameraAutoCenter at +0x39), seen in the on-foot auto-centering checks.
 std::atomic<uintptr_t> g_options{0};
@@ -927,218 +897,16 @@ void ApplyFree(float* m) {
     g_freeApplied.fetch_add(1, std::memory_order_relaxed);
 }
 
-// ---- Elevator / lift switches (lift: always on, dev sw for comparisons; rail: F2 Dev > Testing; see "Moving platforms")
+// ---- Elevator / lift switches (always on, dev sw for comparisons; see "Moving platforms")
 std::atomic<bool> g_liftRide{true};      // the on-foot camera held with a moving lift (always on; dev sw for comparisons)
-std::atomic<bool> g_liftJump{true};      // no jump hold on a moving lift (always on; dev sw for comparisons)
 std::atomic<bool> g_railNoOffset{true};  // "Rail cameras: no height/side offset"
-std::atomic<double> g_lastRideAt{-1e9};  // CamSeconds of the last frame a lift ride was active
 
-// ---- Jump camera hold: shared state (decision: OnAerialUpdate, game thread; render: ApplyJumpHold, matrix hook)
-constexpr double kHoldEase = 0.35;            // s, release ease after landing
-std::atomic<bool> g_jumpHold{false};          // F2 Dev Testing switch (not saved); off = the game's jump camera (unfinished)
-std::atomic<bool> g_jhActive{false};          // the decision says "held"
-std::atomic<unsigned> g_jhId{0};              // counts up with every take-off (a new hold: new held values)
-std::atomic<float> g_jhDrop{0.0f};            // how far the held camera goes down with Death (<= 0)
-std::atomic<uint64_t> g_jhFrame{0};           // framelimiter frame of the last decision (platform camera ran)
-
-// Jump camera check: both threads write g_stats under g_statsMx while recording.
+// Move recorder: the focus character's move states, written under g_statsMx while recording.
 std::atomic<bool> g_recording{false};
 std::mutex g_statsMx;
 AerialStats g_stats;
 
-// Matrix hook only.
-unsigned g_jhApplied = 0;                     // hold id whose held values are set
-bool g_jhDecided = false;                     // the decision said "held" last time (take-off = its rising edge)
-unsigned g_jhDecidedId = 0;                   // ... for this hold id
-bool g_jhLiftSkip = false;                    // the current hold is a jump on a moving lift: left to the game
-bool g_jhRendering = false;                   // the last gameplay matrix was held
-float g_heldZ = 0, g_heldPitch = 0, g_heldX = 0, g_heldY = 0;  // the camera when the hold started
-float g_lastDz = 0, g_lastDp = 0;             // correction applied to the last held matrix
-float g_relDz = 0, g_relDp = 0;               // correction at landing (the plain ease, Dev switch off)
-jumpcam::Release g_release;                   // the release after landing (catch-up)
-double g_easeAt = -1;                         // release start (landing, s), -1 = none
-float g_lastGameZ = 0, g_lastGamePitch = 0;   // the game's camera on the last held matrix
-// The 0.5 s after a landing (jumptest): the rendered and the game's camera at landing.
-double g_landAt = -1, g_landAtReal = -1;  // landing time: camera clock, real time (log)
-float g_landZ = 0, g_landPitch = 0, g_landGameZ = 0, g_landGamePitch = 0;
-float g_prevZ = 0, g_prevPitch = 0, g_prevX = 0, g_prevY = 0;  // last rendered platform camera (after the hold) ...
-uint64_t g_prevFrame = 0;                                        // ... in this framelimiter frame (0 = none)
-
 float PitchOf(const float* m) { return std::asin(std::clamp(-m[10], -1.0f, 1.0f)) * 57.29578f; }  // forward = -back
-
-// Turns the view rows (right, up, back) in place so the view's pitch changes by `deg` (+ = looks up), around the
-// horizontal axis forward x world up; works for either handedness of the game's matrix. The position row stays.
-void Pitch(float* m, float deg) {
-    float fx = -m[8], fy = -m[9];
-    float len = std::sqrt(fx * fx + fy * fy);
-    if (len < 1e-4f || deg == 0.0f) return;
-    const float k[3] = {fy / len, -fx / len, 0.0f};  // (forward x Z): turning forward around it by + tilts it up
-    for (float* v : {m, m + 4, m + 8}) Rotate(v, k, deg * 0.017453293f);
-}
-
-void HoldStats(const float* game, const float* m, bool held, float frameTurn) {
-    if (!g_recording.load(std::memory_order_relaxed)) return;
-    std::lock_guard lock(g_statsMx);
-    AerialStats& s = g_stats;
-    s.endDz = m[14] - game[14];
-    s.endDpitch = PitchOf(m) - PitchOf(game);
-    s.easing = g_easeAt >= 0;
-    static float lastZ = 0, lastP = 0;
-    static bool haveLast = false;
-    if (!held) {
-        double since = g_landAt >= 0 ? CamSeconds() - g_landAt : -1;
-        auto mx = [](float& v, float d) { v = std::max(v, std::fabs(d)); };
-        if (since >= 0 && since <= 0.5) {
-            mx(s.landDz, m[14] - g_landZ);
-            mx(s.landDpitch, PitchOf(m) - g_landPitch);
-            mx(s.landGameDz, game[14] - g_landGameZ);
-            mx(s.landGameDpitch, PitchOf(game) - g_landGamePitch);
-        }
-        if (since >= 0 && since <= 1.5) {
-            if (!haveLast) lastZ = g_landZ, lastP = g_landPitch;
-            mx(s.landStepDz, m[14] - lastZ);
-            mx(s.landStepDpitch, PitchOf(m) - lastP);
-        }
-        lastZ = m[14];
-        lastP = PitchOf(m);
-        haveLast = since >= 0;
-        return;
-    }
-    haveLast = false;
-    ++s.heldMatrices;
-    auto mx = [](float& v, float d) { v = std::max(v, std::fabs(d)); };
-    mx(s.gameDz, game[14] - g_heldZ);
-    mx(s.gameDpitch, PitchOf(game) - g_heldPitch);
-    mx(s.outDz, m[14] - g_heldZ);
-    if (frameTurn != 0.0f) {  // turned toward Death on purpose: not a pitch change the hold let through
-        ++s.framedMatrices;
-        mx(s.maxFrameTurn, frameTurn);
-    } else {
-        mx(s.outDpitch, PitchOf(m) - g_heldPitch);
-    }
-    mx(s.outDxy, std::hypot(m[12] - g_heldX, m[13] - g_heldY));
-}
-
-// The rendered gameplay matrix (platform camera, not a rail, cinematic or dialogue camera), before the height / side
-// offset: while held, its height is the take-off one (lowered by the drop) and its pitch the take-off one; after the
-// hold the correction eases out. Without a decision for 3 frames (another camera state) the hold ends. Called once or
-// more per frame with the game's fresh matrix each time, so nothing accumulates.
-void ApplyJumpHold(float* m) {
-    float game[16];
-    std::memcpy(game, m, sizeof game);
-    bool fresh = framelimiter::Frame() - g_jhFrame.load(std::memory_order_relaxed) <= 3;
-    bool held = fresh && g_jhActive.load(std::memory_order_relaxed) && g_jumpHold.load(std::memory_order_relaxed);
-    float pitch = PitchOf(m);
-    double now = CamSeconds();
-    // A take-off on (or right off) a moving lift: left to the game's camera (liftlogic::LiftJump), the whole jump.
-    {
-        unsigned id = g_jhId.load(std::memory_order_relaxed);
-        if (held && (!g_jhDecided || id != g_jhDecidedId)) {  // a take-off
-            g_jhLiftSkip = g_liftJump.load(std::memory_order_relaxed) &&
-                           liftlogic::LiftJump(now, g_lastRideAt.load(std::memory_order_relaxed));
-            static int logs = 0;
-            if (g_jhLiftSkip && logs++ < 20)
-                logger::Write(std::format("Camera: jump on a moving lift: the jump camera hold is left out (the lift "
-                                          "moves Death under a held camera; last ride frame {:.2f} s ago)",
-                                          now - g_lastRideAt.load(std::memory_order_relaxed)));
-        }
-        g_jhDecided = held;
-        g_jhDecidedId = id;
-        if (!held) g_jhLiftSkip = false;
-        if (g_jhLiftSkip) held = false;
-    }
-    uint64_t frame = framelimiter::Frame();
-    bool prev = g_prevFrame && frame - g_prevFrame <= 2;  // the platform camera rendered just before
-    if (!prev) {  // back from another camera (cinematic, rail, menu): nothing carried over
-        g_jhRendering = false;
-        g_easeAt = -1;
-        g_release.active = false;
-    }
-    float dz = 0, dp = 0, frameTurn = 0;
-    if (held) {
-        unsigned id = g_jhId.load(std::memory_order_relaxed);
-        if (id != g_jhApplied || !g_jhRendering) {  // take-off: hold the camera as it was rendered last
-            g_jhApplied = id;
-            g_landAt = -1;
-            g_heldZ = prev ? g_prevZ : m[14];
-            g_heldPitch = prev ? g_prevPitch : pitch;
-            g_heldX = prev ? g_prevX : m[12];
-            g_heldY = prev ? g_prevY : m[13];
-            g_easeAt = -1;
-            if (!g_logAerial.exchange(true))
-                logger::Info("Camera: jump camera hold applied (camera kept at height {:.0f}, pitch {:.1f})", g_heldZ,
-                             g_heldPitch);
-        }
-        dz = jumpcam::ClampHold(g_heldZ + g_jhDrop.load(std::memory_order_relaxed) - m[14]);
-        dp = g_heldPitch - pitch;
-        // Death stays in the picture: turned toward him when he'd leave the game's framing by too much.
-        float f[3] = {g_focus[0].load(std::memory_order_relaxed), g_focus[1].load(std::memory_order_relaxed),
-                      g_focus[2].load(std::memory_order_relaxed)};
-        if (!std::isnan(f[0]) && !std::isnan(f[2])) {
-            float hd = std::max(1.0f, std::hypot(f[0] - m[12], f[1] - m[13]));
-            float elevGame = std::atan2(f[2] - m[14], hd) * 57.29578f;
-            float elevHeld = std::atan2(f[2] - (m[14] + dz), hd) * 57.29578f;
-            frameTurn = jumpcam::KeepInFrame(pitch, elevGame, elevHeld, g_platFov, dp);
-        }
-        g_lastDz = dz;
-        g_lastDp = dp;
-        g_lastGameZ = m[14];
-        g_lastGamePitch = pitch;
-        g_jhRendering = true;
-    } else {
-        if (g_jhRendering) {  // landed (or the hold was switched off / the camera state changed): release
-            g_jhRendering = false;
-            g_relDz = g_lastDz;
-            g_relDp = g_lastDp;
-            g_easeAt = now;
-            g_release.Begin(now, g_prevZ, g_prevPitch, m[14], pitch);
-
-            g_landAt = now;
-            g_landAtReal = timing::Seconds();
-            g_landZ = g_prevZ;
-            g_landPitch = g_prevPitch;
-            g_landGameZ = g_lastGameZ;
-            g_landGamePitch = g_lastGamePitch;
-            if (g_recording.load(std::memory_order_relaxed)) {
-                std::lock_guard lock(g_statsMx);
-                ++g_stats.landings;
-            }
-        }
-        if (g_easeAt >= 0) {
-            if (g_release.active) {  // catches up with the game's camera (about a second)
-                if (g_release.Step(now, m[14], pitch)) {
-                    dz = g_release.dz;
-                    dp = g_release.dp;
-                } else {
-                    g_easeAt = -1;
-                    // The two clocks should agree outside pauses: a camera clock far behind the real one means a
-                    // landing that stood still too long (report 2026-12-03, the clock stood still in gameplay).
-                    static int logs = 0;
-                    if (logs++ < 20)
-                        logger::Info("Camera: landing release over after {:.2f} s ({:.2f} s real time; caught up "
-                                     "{:+.1f} units, {:+.1f} deg)",
-                                     now - g_landAt, timing::Seconds() - g_landAtReal, g_release.dzLand,
-                                     g_release.dpLand);
-                }
-            } else {  // Dev switch off: the plain ease from the correction at landing
-                float w = jumpcam::EaseOutWeight(static_cast<float>((now - g_easeAt) / kHoldEase));
-                if (w <= 0.0f) g_easeAt = -1;
-                dz = g_relDz * w;
-                dp = g_relDp * w;
-            }
-        }
-    }
-    m[14] += dz;
-    Pitch(m, dp);
-    g_prevZ = m[14];
-    g_prevPitch = PitchOf(m);
-    g_prevX = m[12];
-    g_prevY = m[13];
-    g_prevFrame = frame;
-    HoldStats(game, m, held, frameTurn);
-}
-
-std::atomic<TraceFn> g_trace{nullptr};  // test only (jumpcamtest): every gameplay matrix before / after the jump hold
 
 float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     float* m = g_matrixHook.call<float*>(world, out);
@@ -1182,9 +950,8 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
         g_pausedTotal.store(g_freeze.paused, std::memory_order_relaxed);
         if (frozen) {
             std::memcpy(m, g_freeze.out, sizeof g_freeze.out);
-            g_prevFrame = framelimiter::Frame();  // the jump hold sees the platform camera as rendered just before
             if (!g_logFreeze.exchange(true))
-                logger::Info("Camera: game paused: the view is kept exactly as rendered (aim view, jump hold, offset)");
+                logger::Info("Camera: game paused: the view is kept exactly as rendered (aim view, offset)");
             if (free) ApplyFree(m);
             else NoteRendered(m);
             return m;
@@ -1201,12 +968,6 @@ float* __fastcall MatrixDetour(uintptr_t world, float* out) {
     if (m && g_testView.load(std::memory_order_relaxed)) TurnView(m);
     float game[16];
     if (m && editor) std::memcpy(game, m, sizeof game);
-    const bool holdCam = m && gameplayCam && !rail && !ScriptedCamera(world);
-    float pre[16];
-    TraceFn trace = g_trace.load(std::memory_order_relaxed);
-    if (holdCam && trace) std::memcpy(pre, m, sizeof pre);
-    if (holdCam) ApplyJumpHold(m);
-    if (holdCam && trace) trace(pre, m, g_jhRendering, g_easeAt >= 0);
     ApplyOffset(world, cam, m, rail && g_railNoOffset.load(std::memory_order_relaxed));
     if (m && gameplayCam) g_freeze.Rendered(m);
     if (!m || !gameplayCam || ScriptedCamera(world)) return m;
@@ -1229,7 +990,7 @@ bool g_riding = false;                    // a ride is logged as started (the de
 double g_rideStart = 0;
 float g_rideTotal = 0;                    // height the camera was carried this ride
 unsigned g_rideFrames = 0;
-float g_rideDz = 0;                       // this frame's lift step, for the look-at (OnAerialUpdate)
+float g_rideDz = 0;                       // this frame's lift step, for the look-at (OnPlatformUpdate)
 float g_rideLookTarget = 0;               // ... the look-at height to hold (Death + the pre-ride offset)
 double g_rideDt = 0;                      // ... and the frame time
 liftlogic::Hold g_hold;                   // camera / look-at offsets above Death before the ride
@@ -1355,7 +1116,7 @@ void EndRide(const char* why) {
 
 // Each platform camera frame, before the follow step and the distance clamp: while Death's ground object moves up or
 // down, the camera height is held at Death's height plus its offset from before the ride (liftlogic::Hold), so the
-// clamp and everything after it see the camera where it was relative to Death; the look-at likewise in OnAerialUpdate.
+// clamp and everything after it see the camera where it was relative to Death; the look-at likewise in OnPlatformUpdate.
 void RideStep(uintptr_t state, uintptr_t chr, float* m) {
     g_rideChr.store(chr, std::memory_order_relaxed);
     if (!g_liftRide.load(std::memory_order_relaxed)) {  // dev sw=liftride=0 (comparisons): the game's camera
@@ -1397,7 +1158,6 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
         lastZ = cz;
         lastT = now;
     }
-    if (g_ride.Riding()) g_lastRideAt.store(now, std::memory_order_relaxed);
     if (r.event == liftlogic::Ride::Event::Ended || r.restarted) EndRide(r.why);
     if (r.event == liftlogic::Ride::Event::Started) {
         g_riding = true;
@@ -1431,7 +1191,7 @@ void RideStep(uintptr_t state, uintptr_t chr, float* m) {
                      g_hold.CamRel(), g_hold.LookRel(), m[14] - deathZ, look[2] - deathZ);
     }
     // Before the game's follow step and clamp: the camera back at Death's height plus the pre-ride offset (the game
-    // then only adds its sideways follow); the look-at the same way in OnAerialUpdate.
+    // then only adds its sideways follow); the look-at the same way in OnPlatformUpdate.
     const float camZ = liftlogic::Hold::Step(m[14], deathZ + g_hold.CamRel(), r.dz, dt);
     const float carry = camZ - m[14];
     m[14] = camZ;
@@ -1488,24 +1248,10 @@ void OnAutoCenterWallClimb(safetyhook::Context& ctx) {  // rbx = WallClimbCamera
     *flag = 0;
 }
 
-// ---- Jump camera hold: the decision (game thread, in the platform camera's update; see jumpcamlogic.h)
-constexpr uint16_t kMoveInAir = 0x1, kMoveAirAttack = 0x800;  // CharMoveStateDesc +0xD0: InAir, AirAttack
+// ---- The platform camera's update (game thread): Soul Splitter, lift ride, move recorder
 constexpr uint64_t kCharMoveStateHash = gearlist::NameHash("CharacterMoveState");
-jumpcam::Tracker g_tracker;
-constexpr unsigned kHoldLogs = 20;  // holds per session whose phase changes are logged (reports)
-unsigned g_holdLogs = 0;            // ... logged so far
-unsigned g_holdLogged = 0;          // the hold (Tracker::holds) last logged, to log its end too
-bool g_holdLogOn = true;            // the hold switch as last seen by the hold log
-uintptr_t g_trackState = 0;    // platform camera state the tracker follows
-uint64_t g_trackFrame = 0;     // framelimiter frame of its last update
 uintptr_t g_moveVt = 0;        // vtable of the last move state checked ...
 bool g_moveIsChar = false;     // ... it is a CharacterMoveState (has a CharMoveStateDesc)
-constexpr int kNameCache = 32;
-constexpr uint8_t kNameJump = 1, kNameSlam = 2, kNameLaunch = 4, kNameEvade = 8, kNameTraversal = 16, kNameGround = 32,
-                  kNameTeleport = 64;
-uintptr_t g_nameDesc[kNameCache] = {};  // move state descs whose name was checked ...
-uint8_t g_nameKind[kNameCache] = {};    // ... kName* bits (jumpcamlogic.h IsJumpName, IsSlamName, ...)
-int g_nameNext = 0;
 
 // Flags of the character's current move state (the game's getCurrentMoveStateDesc: character +0x3B0, its desc at
 // +0x10), 0 if it has none or it isn't a CharacterMoveState (the camera update makes the same class check). The
@@ -1535,7 +1281,7 @@ void Append(char* out, size_t size, const char* text) {
     out[n] = 0;
 }
 
-// A name for the jump camera hold (jump states) and its check's log (descs carry no name field of a known offset): the
+// A move state's name for the recorder (descs carry no name field of a known offset): the
 // Name fields of the move state desc the game's Name table turns into text (8-byte aligned, up to its flags at +0xD0;
 // at most 3, with their offsets), else the move state's class name. The Name lookup misses harmlessly (empty text) on other values.
 // Game thread, plain data only (SEH).
@@ -1587,61 +1333,9 @@ void RecordMove(uintptr_t ms, uintptr_t desc, uint16_t flags) {
     MoveName(ms, desc, m.name, sizeof m.name);
 }
 
-// Height of a point along the camera's up axis (camera +0x50), as the height step measures it.
-float Height(uintptr_t state, uintptr_t point) {
-    uintptr_t cam = Read<uintptr_t>(state + 0x38);
-    const float* p = reinterpret_cast<const float*>(point);
-    if (!cam) return p[2];
-    const float* up = reinterpret_cast<const float*>(cam + 0x50);
-    return p[0] * up[0] + p[1] * up[1] + p[2] * up[2];
-}
-
-// What the move state is by its name (jumpcamlogic.h IsJumpName / IsSlamName / IsLaunchName / IsEvadeName /
-// IsTraversalName), looked up once per desc: kName* bits.
-uint8_t NameKind(uintptr_t ms, uintptr_t desc) {
-    if (!desc) return 0;
-    for (int i = 0; i < kNameCache; ++i)
-        if (g_nameDesc[i] == desc) return g_nameKind[i];
-    char name[128];
-    MoveName(ms, desc, name, sizeof name);
-    uint8_t kind = (jumpcam::IsJumpName(name) ? kNameJump : 0) | (jumpcam::IsSlamName(name) ? kNameSlam : 0) |
-                   (jumpcam::IsLaunchName(name) ? kNameLaunch : 0) | (jumpcam::IsEvadeName(name) ? kNameEvade : 0) |
-                   (jumpcam::IsTraversalName(name) ? kNameTraversal : 0) | (jumpcam::IsGroundName(name) ? kNameGround : 0) |
-                   (jumpcam::IsTeleportName(name) ? kNameTeleport : 0);
-    g_nameDesc[g_nameNext] = desc;
-    g_nameKind[g_nameNext] = kind;
-    g_nameNext = (g_nameNext + 1) % kNameCache;
-    return kind;
-}
-
-const char* PhaseName(jumpcam::Phase p) {
-    switch (p) {
-        case jumpcam::Phase::Ground: return "on the ground";
-        case jumpcam::Phase::Tentative: return "held (take-off)";
-        case jumpcam::Phase::Hold: return "held";
-        case jumpcam::Phase::Free: return "airborne, not held";
-    }
-    return "?";
-}
-
-void Record(uintptr_t ms, uintptr_t desc, uint16_t flags, float focus, bool slam) {
+void Record(uintptr_t ms, uintptr_t desc, uint16_t flags) {
     std::lock_guard lock(g_statsMx);
-    AerialStats& s = g_stats;
-    if (s.frames++ == 0) {
-        s.focus0 = s.focusMax = focus;
-        s.holdsBase = g_tracker.holds - (g_tracker.Holding() ? 1u : 0u);
-    }
-    s.focusMax = std::max(s.focusMax, focus);
-    s.focusEnd = focus;
-    if (flags & kMoveAirAttack) ++s.attackFrames;
-    if (slam) ++s.slamFrames;
-    bool hold = g_tracker.Holding();
-    if (hold) {
-        if (s.holdFrames++ == 0) s.holdFocus0 = s.holdFocusMax = g_tracker.focus0;
-        s.holdFocusMax = std::max(s.holdFocusMax, focus);
-    }
-    s.holding = hold;
-    s.holds = g_tracker.holds - s.holdsBase;
+    ++g_stats.frames;
     RecordMove(ms, desc, flags);
 }
 
@@ -1791,7 +1485,7 @@ void OnStateCameraUpdated(safetyhook::Context& ctx) {
     lastFocus = kind == splitcam::kFocusObject ? state : 0;
 }
 
-void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, rsi = focus character
+void OnPlatformUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, rsi = focus character
     SplitKeepStep(ctx.rdi, ctx.rsi, reinterpret_cast<float*>(ctx.rsp + 0x50));
     // Moving platform ride: the look-at (+0x150, still last frame's height here) is held at its pre-ride height above
     // Death too (liftlogic::Hold), so the pitch stays.
@@ -1800,64 +1494,11 @@ void OnAerialUpdate(safetyhook::Context& ctx) {  // rdi = PlatformCameraState, r
         look[2] = liftlogic::Hold::Step(look[2], g_rideLookTarget, g_rideDz, g_rideDt);
         g_rideDzFrame = 0;
     }
-    uintptr_t state = ctx.rdi;
-    uintptr_t ms = 0, desc = 0;
-    uint16_t flags = MoveStateFlags(ctx.rsi, &ms, &desc);
-    uint64_t frame = framelimiter::Frame();
-    bool recording = g_recording.load(std::memory_order_relaxed);
-    if (state != g_trackState) {
-        // Another platform camera state. Right after the last one (a move state's own camera desc, e.g. the slam's
-        // combat platform camera, swapped it mid-air): carry on, a reset would take the slam's height as a new
-        // take-off. After a gap (level load, back from another camera): start on the ground.
-        bool swap = g_trackState && frame - g_trackFrame <= 3;
-        if (!swap) g_tracker = jumpcam::Tracker{};
-        if (recording && g_trackState)
-            logger::Info("Camera: jump hold: platform camera state changed ({})",
-                         swap ? "kept the decision" : "started over");
-        g_trackState = state;
+    if (g_recording.load(std::memory_order_relaxed)) {
+        uintptr_t ms = 0, desc = 0;
+        uint16_t flags = MoveStateFlags(ctx.rsi, &ms, &desc);
+        Record(ms, desc, flags);
     }
-    g_trackFrame = frame;
-    jumpcam::Frame f;
-    f.grounded = Read<uint8_t>(state + 0x1D4) != 0;  // set by the update just before this point
-    f.inAir = (flags & kMoveInAir) != 0;
-    f.airAttack = (flags & kMoveAirAttack) != 0;
-    f.move = desc ? desc : ms;
-    f.focus = Height(state, state + 0x140);  // this frame's focus point
-    f.now = CamSeconds();
-    // Names on the ground too: a launch attack is a take-off while the grounded flag is still set.
-    uint8_t kind = NameKind(ms, desc);
-    f.jumpName = (kind & kNameJump) != 0;
-    f.slam = (kind & kNameSlam) != 0;
-    f.launch = (kind & kNameLaunch) != 0;
-    f.evade = (kind & kNameEvade) != 0;
-    f.traversal = !desc || (kind & kNameTraversal) != 0;
-    f.groundName = (kind & kNameGround) != 0;
-    f.teleport = (kind & kNameTeleport) != 0;
-    unsigned holdsBefore = g_tracker.holds;
-    bool on = g_jumpHold.load(std::memory_order_relaxed);
-    if (on != g_holdLogOn) {  // the probe switch, as the hold log sees it
-        g_holdLogOn = on;
-        if (!on) logger::Info("Camera: jump hold off (game camera)");
-    }
-    // Phase changes are logged while the check records, and for the first kHoldLogs holds of a session (reports);
-    // never while the hold is switched off (the game's camera is shown then).
-    if (g_tracker.Step(f) && on && (recording || g_holdLogs < kHoldLogs || g_tracker.holds == g_holdLogged)) {
-        if (g_tracker.holds != holdsBefore) {
-            ++g_holdLogs;
-            g_holdLogged = g_tracker.holds;
-        }
-        char name[128];
-        MoveName(ms, desc, name, sizeof name);
-        logger::Info("Camera: jump hold: {} ({}; move state {}, flags {:#06x}{}{}, grounded {}, Death {:+.0f} from "
-                     "take-off)",
-                     PhaseName(g_tracker.phase), g_tracker.why, name, flags, f.slam ? " slam" : "",
-                     f.launch ? " launch" : "", f.grounded, f.focus - g_tracker.focus0);
-    }
-    g_jhId.store(g_tracker.holds, std::memory_order_relaxed);
-    g_jhDrop.store(g_tracker.Drop(f.focus), std::memory_order_relaxed);
-    g_jhActive.store(g_tracker.Holding(), std::memory_order_relaxed);
-    g_jhFrame.store(frame, std::memory_order_relaxed);
-    if (recording) Record(ms, desc, flags, f.focus, f.slam);
 }
 
 void LoadSettings() {
@@ -1865,15 +1506,15 @@ void LoadSettings() {
     g_height.store(std::clamp(config::GetFloat(kSection, L"Height", 0.0f), kMinHeight, kMaxHeight));
     g_side.store(std::clamp(config::GetFloat(kSection, L"Side", 0.0f), -kMaxSide, kMaxSide));
     g_shake.store(std::clamp(config::GetFloat(kSection, L"Shake", 100.0f), 0.0f, 100.0f) / 100.0f);
-    for (auto* f : {&g_logDist, &g_logWallDist, &g_logOffset, &g_logAim, &g_logShake, &g_logWallCenter, &g_logAerial})
+    for (auto* f : {&g_logDist, &g_logWallDist, &g_logOffset, &g_logAim, &g_logShake, &g_logWallCenter})
         f->store(false);
 }
 
 void LogSettings() {
-    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, shake {:.0f}%, jump camera hold {}, aim higher "
+    logger::Info("Camera: distance x{:.2f}, height {:+.0f}, side {:+.0f}, shake {:.0f}%, aim higher "
                  "{:.0f} degrees {}",
                  g_distance.load(), g_height.load(), g_side.load(), g_shake.load() * 100.0f,
-                 g_jumpHold.load() ? "on (F2 Dev test switch)" : "off (the game's jump camera)", g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (probe)");
+                 g_aimUpDeg.load(), g_aimHigh.load() ? "on" : "off (probe)");
 }
 
 bool HookInline(const PatchSpec& spec, SafetyHookInline& hook, void* detour, const char* what) {
@@ -1985,8 +1626,6 @@ EditorProbe Probe() {
     return p;
 }
 
-bool JumpHoldEnabled() { return g_jumpHold.load(std::memory_order_relaxed); }
-void SetTrace(TraceFn fn) { g_trace.store(fn, std::memory_order_relaxed); }
 
 bool HorseGameAimOn() { return g_horseGameAim.load(std::memory_order_relaxed); }
 void SetHorseGameAim(bool on) {
@@ -2001,12 +1640,6 @@ void SetLiftRide(bool on) {
     if (g_liftRide.exchange(on) != on)
         logger::Info("Camera: on a moving lift the camera {} (dev sw)",
                      on ? "rides along" : "is the game's (follows only through the distance clamp)");
-}
-bool LiftJumpGame() { return g_liftJump.load(std::memory_order_relaxed); }
-void SetLiftJumpGame(bool on) {
-    if (g_liftJump.exchange(on) != on)
-        logger::Info("Camera: a jump on a moving lift {} (dev sw)",
-                     on ? "keeps the game's camera" : "gets the jump camera hold like any jump");
 }
 bool RailNoOffset() { return g_railNoOffset.load(std::memory_order_relaxed); }
 bool SplitKeep() { return g_splitKeepOn.load(std::memory_order_relaxed); }
@@ -2048,12 +1681,6 @@ void SetAimHigh(bool on, float upDeg) {
 AimPitchSample AimPitch() {
     std::lock_guard lock(g_aimPitchMx);
     return g_aimPitchSample;
-}
-
-void SetJumpHold(bool on) {
-    if (g_jumpHold.exchange(on) == on) return;
-    g_logAerial.store(false);
-    logger::Info("Camera: jump camera hold {} (probe)", on ? "on" : "off: the game's camera follows jumps");
 }
 
 void AerialRecord(bool on) {
@@ -2121,10 +1748,8 @@ void Install() {
     HookMid(patches::kCamGroundContact, g_groundHook, OnGroundContact, "moving platform (ground contact)");
     HookMid(patches::kCamAutoCenterRotate, g_rotateHook, OnAutoCenterRotate, "auto-centering (recenter)");
     HookMid(patches::kCamAutoCenterWallClimb, g_wallCenterHook, OnAutoCenterWallClimb, "auto-centering (wall climb)");
-    // Jump camera hold decision and the moving platform's look-at carry. Without the class check no move state is
-    // read: only the grounded flag is left, which alone never starts a hold (jumpcamlogic.h).
-    if (!g_isAName) logger::Write("Camera: jump camera hold NOT applied (class check not found)");
-    HookMid(patches::kCamAerialUpdate, g_aerialUpdateHook, OnAerialUpdate, "jump camera hold (platform camera update)");
+    // The Soul Splitter's kept camera, the moving platform's look-at carry and the move recorder (tests).
+    HookMid(patches::kCamAerialUpdate, g_aerialUpdateHook, OnPlatformUpdate, "platform camera update (Soul Splitter, lift ride)");
     HookMid(patches::kCamStateCameraUpdated, g_stateCamUpdatedHook, OnStateCameraUpdated,
             "Soul Splitter rejoin camera (state camera update)");
     logger::Write("Camera: installed");

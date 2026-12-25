@@ -1,7 +1,7 @@
 #pragma once
 // Camera pause freeze (fixes/camera.cpp): while the game is paused (pause menu, menus over gameplay, photo mode's
 // freeze, Alt+Tab with the game paused) its camera states don't run, so the game's camera matrix stays the same bit for
-// bit. DS2Fix's camera changes on the rendered matrix (aim side offset, jump hold and landing, height / side offset)
+// bit. DS2Fix's camera changes on the rendered matrix (aim side offset, height / side offset)
 // decide from time and from "the camera state ran recently" tests, which would read the pause as the end of aiming
 // or of a hold and move the view behind the menu, then again on resume. Instead, a frame while the game is paused (its
 // own pause count, fixes::framelimiter::Paused) whose game matrix equals the last one gets the last rendered matrix

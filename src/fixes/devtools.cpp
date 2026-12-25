@@ -50,6 +50,7 @@
 #include "fixes/arena.h"
 #include "fixes/bloodless.h"
 #include "fixes/leveldefer.h"
+#include "fixes/lightfade.h"
 #include "fixes/rolleyball.h"
 #include "fixes/camera.h"
 #include "fixes/captions.h"
@@ -1121,6 +1122,9 @@ void Execute(void* movie, const std::string& raw) {
         transition::SetTestEarly(arg == "1");
         return Note("transearly " + arg);
     }
+    if (cmd == "lightwatch") {  // test only: lights that popped since the last lightwatch=1 (#67)
+        return Note("lightwatch " + lightfade::TestWatch(arg == "1"));
+    }
     if (cmd == "safecap") {  // test only: loading / paused cap override (fps, 0 = none, -1 = the shipped caps)
         framelimiter::SetTestSafeCap(std::atof(arg.c_str()));
         return Note("safecap " + arg);
@@ -1173,7 +1177,6 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "movefix") climb::SetMoveFix(on);
         else if (name == "dust") dust::SetEnabled(on);
         else if (name == "liftride") camera::SetLiftRide(on);
-        else if (name == "liftjump") camera::SetLiftJumpGame(on);
         else if (name == "railoffset") camera::SetRailNoOffset(on);
         else if (name == "splitcam") camera::SetSplitKeep(on);
         else if (name == "constructaim") camera::SetConstructGameAim(on);
@@ -1185,15 +1188,13 @@ void Execute(void* movie, const std::string& raw) {
         else if (name == "sacwarn") sacrifice::SetWarnLegendary(on);
         else if (name == "possframe") possessedframe::SetEnabled(on);
         else if (name == "headroom") dollrotate::SetHeadroom(on);
-        else if (name == "jumphold") camera::SetJumpHold(on);
-        else if (name == "doorway") envvolume::SetDoorEnabled(on);
         else if (name == "cubeless") envvolume::SetCubelessEnabled(on);
         else if (name == "volbox") envvolume::SetBoxEnabled(on);
         else if (name == "portalclip") shadows::SetTestPortalClip(on);
         else if (name == "occluders") shadows::SetTestOccluders(on);
         else return Fail("sw " + arg + ": arena, bloodless, menustuck, scenestuck, rays, heartstone, keysave, gnomad, levelhold, gearrefresh, ballfort, ballhelm, ballforge, bonepass, enemywins, splitgrip, nounder, aimscale, splitstill, captionlog, shortpresses, climbfix, movefix, "
-                         "dust, liftride, liftjump, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
-                         "jumphold, doorway, cubeless, volbox, portalclip or occluders");
+                         "dust, liftride, railoffset, splitcam, tpslash, endguard, gamekeys, videokeys, cutvanilla, sacwarn, possframe, headroom, "
+                         "cubeless, volbox, portalclip or occluders");
         return Note(std::format("sw {} {}", name, on ? "on" : "off"));
     }
     if (cmd == "tpcast") {  // test only: tpcast=<dz>[,<vk>]: Death dz higher now and the key (default '6') down

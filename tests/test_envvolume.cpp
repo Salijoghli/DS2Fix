@@ -69,16 +69,6 @@ TEST_CASE("envvolume: implausible constants are left alone") {
     CHECK_FALSE(Plausible(cam, nan, size));
 }
 
-TEST_CASE("envvolume: a zone of another type seen through a doorway is left out") {
-    CHECK(SkipDoorwayZone(2, 1));         // the Tree's interior seen from outdoors
-    CHECK(SkipDoorwayZone(1, 2));         // the outside seen from inside
-    CHECK_FALSE(SkipDoorwayZone(1, 1));   // another outdoor zone: combined as before
-    CHECK_FALSE(SkipDoorwayZone(2, -1));  // nothing combined yet: the game's choice
-    CHECK_FALSE(SkipDoorwayZone(-1, 1));
-    CHECK_FALSE(SkipDoorwayZone(0, 1));   // a room without the sun behind a dungeon doorway: as before
-    CHECK_FALSE(SkipDoorwayZone(1, 0));
-}
-
 TEST_CASE("envvolume: a volume without cube maps (cave Z2_OS_08_06) is left out, both draws") {
     // The cave volume and the camera at the black-out (2026-12-13 frame capture).
     const float centre[4] = {29425.0f, -13498.2f, -2405.1f, 1.0f}, size[4] = {2500.0f, 2500.0f, 2500.0f, 0.1f};

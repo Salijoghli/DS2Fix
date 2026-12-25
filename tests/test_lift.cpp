@@ -62,7 +62,6 @@ TEST_CASE("Lift: a physics prop jiggling under Death never rides (2026-12-04: br
     // A slow steady creep (20 units/s) for a whole second: below kMinSpeed.
     for (int i = 0; i < 60; ++i) CHECK(r.Step(true, kLift, z += 20.0f / 60, t += kFrame).event == Ride::Event::None);
     CHECK_FALSE(r.Riding());
-    CHECK_FALSE(liftlogic::LiftJump(t, r.LastRideAt()));  // so a jump off it keeps the jump camera hold
 }
 
 TEST_CASE("Lift: a slow lift (40 units/s) still rides, at any frame rate") {
@@ -155,20 +154,6 @@ TEST_CASE("Lift: Stop ends a ride; the next movement starts a new one") {
     for (int i = 0; i < 30 && !again; ++i)
         again = r.Step(true, kLift, z += 2, t += kFrame).event == Ride::Event::Started;
     CHECK(again);
-}
-
-TEST_CASE("Lift: jumps during or right after a ride keep the game's camera") {
-    Ride r;
-    double t = 10;
-    float z = 0;
-    CHECK_FALSE(liftlogic::LiftJump(t, r.LastRideAt()));  // never rode
-    for (int i = 0; i < 30; ++i) r.Step(true, kLift, z -= 2, t += kFrame);
-    REQUIRE(r.Riding());
-    double last = r.LastRideAt();
-    CHECK(liftlogic::LiftJump(t, last));                // jump while riding
-    CHECK(liftlogic::LiftJump(last - 0.05, last));      // the ride still read active a few frames after take-off
-    CHECK(liftlogic::LiftJump(last + 0.4, last));       // jumped right after it stopped
-    CHECK_FALSE(liftlogic::LiftJump(last + 2.0, last));  // a normal jump later on
 }
 
 TEST_CASE("Lift: ground pick takes the first object under the feet and keeps last frame's one") {

@@ -158,7 +158,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::splitstore::Install();  // Soul Splitter: Death's data copied once per split
     fixes::stringtable::Install();  // the interned-string table with more buckets
     fixes::shadows::Install();  // no-op if the CreateDevice hook already installed it
-    fixes::envvolume::Install();  // zones seen through a doorway
+    fixes::envvolume::Install();  // ambient volumes round the camera
     menu::native::Install(g_dir);
     fixes::narration::Install();  // after native (marks the list movies it reads) and hud (draw listener)
     fixes::title::Install();  // after native (gfx hooks), hud (draw listener) and loadtimes (tick listener order)

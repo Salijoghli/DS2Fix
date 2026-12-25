@@ -16,7 +16,6 @@
 #include "config.h"
 #include "diag/diag.h"
 #include "devplaces_list.h"
-#include "fixes/camera.h"
 #include "fixes/captions.h"
 #include "fixes/polejump.h"
 #include "fixes/devtools.h"
@@ -28,7 +27,6 @@
 #include "input.h"
 #include "fixes/hud.h"
 #include "fixes/ngplus.h"
-#include "fixes/envvolume.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
 #include "log.h"
@@ -246,27 +244,13 @@ void Player() {
     ImGui::SameLine();
     if (ImGui::Checkbox("God mode", &g_god)) Send(g_god ? "god=1" : "god=0");
 }
-// Switches for changes still being tried out in game (compare on / off; not saved, not on the Mod Settings page). Each
-// goes once the change is confirmed.
-void Testing() {
+// Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
+// [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.
+void Diagnostics() {
     bool captionLog = fixes::captions::LogEvents();
     if (ImGui::Checkbox("Captions: log sound event names", &captionLog)) fixes::captions::SetLogEvents(captionLog);
     ImGui::SameLine();
     ImGui::TextDisabled("every sound event name once in DS2Fix.log (Captions: event ...), to add captions (captionlogic.h)");
-    bool doorFix = fixes::envvolume::DoorEnabled();
-    if (ImGui::Checkbox("Shadows: zones seen through a doorway", &doorFix)) fixes::envvolume::SetDoorEnabled(doorFix);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: an interior seen through its doorway (or the outside from inside) doesn't switch the whole view's "
-                        "lighting as the camera turns; off: the game's");
-    // Jump camera changes: off by default (the game's jump camera) until they are finished.
-    bool jumpHold = fixes::camera::JumpHoldEnabled();
-    if (ImGui::Checkbox("Jump camera: hold through jumps", &jumpHold)) fixes::camera::SetJumpHold(jumpHold);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: the view stays still in a jump and catches up within a second of landing; off: the game's camera");
-}
-// Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
-// [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.
-void Diagnostics() {
     bool crashLog = config::GetBool(L"CrashLog", L"Enabled", true);
     if (ImGui::Checkbox("Crash log (restart)", &crashLog)) config::SetBool(L"CrashLog", L"Enabled", crashLog);
     ImGui::SameLine();
@@ -312,7 +296,6 @@ void Draw() {
     if (ImGui::CollapsingHeader("Go to a place", ImGuiTreeNodeFlags_DefaultOpen)) Places();
     if (ImGui::CollapsingHeader("Scenes, events, flags, quests")) Scenes();
     if (ImGui::CollapsingHeader("Player")) Player();
-    if (ImGui::CollapsingHeader("Testing", ImGuiTreeNodeFlags_DefaultOpen)) Testing();
     if (ImGui::CollapsingHeader("Diagnostics")) Diagnostics();
     ImGui::SeparatorText("Command");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.7f);

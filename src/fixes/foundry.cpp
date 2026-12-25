@@ -35,10 +35,12 @@
 // played. The other listeners of that event: Z1_LD_Rm12_GHook_Heartstone_VSM (sets Z1_LD_Rm06_FinalHeartstone, marks
 // the objective obj_z1_ld_third_heartstone complete, a camera region off) and Z1_LD_Rm12_Construct Fight_VSM (pathing
 // blocker on, Z1_LD_Rm06_Construct_Ridable.onDisableInteraction). All of them set a state that is already set the
-// second time, so firing onGround again is a clean retry (Karn says his pickup line again). Stuck = Rm12_HeartstoneOnGround
-// and Z1_LD_Rm12_ENC_Complete (the fight in that room is over) True, HasHeartStoneRm12 and Z1_LD_BossConstructed not
-// True, the stone object itself lying on Rm12's floor (Rm06 resets HasHeartStoneRm12 when it takes the stone, so the
-// stone's own position tells "never picked up" from "already in the guardian"), Karn not in an HS_ state.
+// second time, so firing onGround again is a clean retry (Karn says his pickup line again). Karn taking the stone
+// (onHeartStonePickup) is what starts the fight in that room, so Z1_LD_Rm12_ENC_Complete can't be True while he is stuck:
+// it isn't asked for (until 2026-12 it was, and the fix never stepped in). Stuck = Rm12_HeartstoneOnGround True,
+// HasHeartStoneRm12 and Z1_LD_BossConstructed not True, the stone object itself lying on Rm12's floor (Rm06 resets
+// HasHeartStoneRm12 when it takes the stone, so the stone's own position tells "never picked up" from "already in the
+// guardian"), Karn not in an HS_ state.
 //
 // The first heartstone (Rm08) also starts Karn's walk from the stone's onGround, but that event also drives the room's
 // crumble (ModSysContainerModule Z1_LD_Rm08_RoomCrumble) and the lava escape, so re-firing it isn't a clean retry: left
@@ -103,7 +105,7 @@ struct Stone {
 const Stone kStones[] = {
     {"second", "Youngin_Rm11_HeartStone", "onGhostHookImpactEvent", "Z1_LD_Rm11_HeartstoneOnGround",
      "Z1_LD_Rm11_Second_Heartstone_Obtained", "HasHeartStoneRm11", "Z1_LD_Rm06_Heartstone_02_Placed", false, {}, true},
-    {"third", "Youngin_Rm12_HeartStone", "onGround", "Z1_LD_Rm12_HeartstoneOnGround", "Z1_LD_Rm12_ENC_Complete",
+    {"third", "Youngin_Rm12_HeartStone", "onGround", "Z1_LD_Rm12_HeartstoneOnGround", "Z1_LD_Rm12_HeartstoneOnGround",
      "HasHeartStoneRm12", "Z1_LD_BossConstructed", true, {3200.f, -53056.f, 14012.f}, false},
 };
 constexpr int kNumStones = sizeof(kStones) / sizeof(kStones[0]);
