@@ -15,6 +15,7 @@
 #include "fixes/achievements.h"
 
 #include <windows.h>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -51,6 +52,7 @@ struct Api {
 SafetyHookInline g_statsHook, g_unlockHook;
 
 constexpr const char* kAll = "BFA";
+std::atomic<bool> g_hold{false};
 bool g_done = false;  // BFA is unlocked: nothing left to check
 
 void CheckAll() {
@@ -78,6 +80,10 @@ void __fastcall StatsDetour(void* self, void* param) {
 }
 
 bool __fastcall UnlockDetour(void* self, const char* name) {
+    if (g_hold) {
+        logger::Info("Achievements: {} not unlocked during a boss rematch", name ? name : "?");
+        return false;
+    }
     bool r = g_unlockHook.call<bool>(self, name);
     CheckAll();
     return r;
@@ -98,6 +104,8 @@ bool Proc(HMODULE m, const char* name, T& out) {
     return out != nullptr;
 }
 }  // namespace
+
+void Hold(bool on) { g_hold = on; }
 
 void Install() {
     HMODULE m = GetModuleHandleW(L"steam_api64.dll");

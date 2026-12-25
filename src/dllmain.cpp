@@ -41,6 +41,7 @@
 #include "fixes/shop.h"
 #include "fixes/stonetable.h"
 #include "fixes/junk.h"
+#include "fixes/rematch.h"
 #include "fixes/mazebook.h"
 #include "fixes/possessedframe.h"
 #include "fixes/cutsceneskip.h"
@@ -212,6 +213,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::junk::Install(g_dir);  // after rename and cheats
     fixes::possessedframe::Install();  // after itemhelp and shop: the movies whose item tiles it tints
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
+    fixes::rematch::Install(g_dir);  // after devtools, randomizer and savebackup
     testchannel::Install(g_dir);  // test sessions only, local tools; after devtools
     diag::Install(g_dir);  // last: the patch summary covers every hook above; watchdog / health thread
     fixes::title::NoteHooksDone();  // Start in your last save picks the save once this is over

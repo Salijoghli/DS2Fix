@@ -89,6 +89,7 @@ add_library(DS2Fix SHARED
     src/menu/menu.cpp
     src/menu/native.cpp
     src/menu/modpage.cpp
+    src/menu/bosslist.cpp
     src/menu/cameditor.cpp
     src/menu/menuclose.cpp
     src/menu/photomode.cpp
@@ -185,6 +186,7 @@ add_library(DS2Fix SHARED
     src/fixes/shop.cpp
     src/fixes/stonetable.cpp
     src/fixes/junk.cpp
+    src/fixes/rematch.cpp
     src/fixes/mazebook.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/sacrificefire.cpp
@@ -318,6 +320,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_shopnames.cpp
         tests/test_stonetable.cpp
         tests/test_junk.cpp
+        tests/test_rematch.cpp
         tests/test_mazebook.cpp
         tests/test_savebackup.cpp
         tests/test_diag.cpp

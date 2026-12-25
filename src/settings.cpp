@@ -55,6 +55,7 @@
 #include "fixes/randomizer.h"
 #include "fixes/cutweapons.h"
 #include "fixes/renderer.h"
+#include "menu/bosslist.h"
 #include "menu/cameditor.h"
 #include "menu/menu.h"
 
@@ -636,6 +637,13 @@ std::vector<Setting> Build() {
              "in the game, the inventory and the catalog.",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
     }
+    // ---- Boss rematch (menu/bosslist.cpp)
+    add({"General/Boss rematch", L"Rematch", L"Open", "Fight a boss again...",
+         "Closes the menus and lists bosses to fight again, with your best times. Nothing of a rematch is saved, no loot, no "
+         "XP: afterwards, or when you die, your last save is loaded. What you did since that save is lost, so save first. "
+         "Open the list again during a rematch to give up. Needs a loaded game.",
+         K::Action, 0, 0, 0, nullptr, nullptr, {}, false, menu::bosslist::Open, menu::bosslist::Available,
+         "Load a game to fight a boss"});
 
     // ---- Accessibility: subtitles and menu text (acc-ui block; the other Accessibility sections are added elsewhere)
     {

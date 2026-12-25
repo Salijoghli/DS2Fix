@@ -38,6 +38,12 @@ void SetPopupText(const char* key, const std::string& text);
 // getActiveSaveSlot (int(void*), `this` unused: the active save slot), taken from Save.loadContinueGame before
 // Restart from checkpoint hooks it; 0 if not found. For fixes/title, which must not resolve that hooked pattern again.
 uintptr_t ActiveSaveSlotFunction();
+// Reloads the active save slot as "Restart from checkpoint" does, through `movie` (a movie of the game that is up, e.g.
+// the HUD's in its update). Game thread. False if the game refused.
+bool ReloadLastSave(void* movie);
+// Loads of a save the game has taken since startup (a death, Restart from checkpoint, the save list). Any thread.
+unsigned SaveLoads();
+void NoteSaveLoad();  // fixes/title: a save picked in the save list
 // The pause list as DS2Fix last set it up (game thread, while it is shown): per movie row its label (the game's text
 // key or DS2Fix's label), what choosing it does ("game", "restart", "photo", "modsettings", "f2menu") and the game's
 // index it is handed with that index's text; the frame's bottom edge, the row step and the frame seam (stage px).
