@@ -16,15 +16,9 @@
 //   - never a spawn point with an NPCName: the level's scripts know that enemy by name (story and scripted fights);
 //   - same size group (small, humanoid, elite, large, flying), so a ground fight stays a ground fight and a big enemy
 //     doesn't land where only a small one fits;
-//   - a type the loaded area uses itself: the ClassToSpawn of a spawn point that updated in the last 3 s (spawn points
-//     update while their part of the world is loaded) or of the same encounter, seen with the same SpawnEmergeState
-//     (rise out of the ground, drop from the air, ...), so the new type knows that emerge;
-//   - already in the game's class registry (looked up without loading), so nothing is loaded for it: no missing assets
-//     and no hitch; or a type of the encounter that is spawning, which the game loads in that step anyway (else the
-//     first spawns of a load, whose order changes, would keep their type on one load and swap on the next).
-// The original type takes part in the draw, so some spawns keep it. "Same swaps every time" (default) draws from the
-// seed and the spawn point's name: the same spawn point gets the same type on every load as long as the same types are
-// around. Otherwise every spawn draws anew.
+//   - in memory: the packages of every listed type and of the bosses are asked for once, as early as the title (StepPackages);
+//     until they are in, spawns keep their type.
+// The original type takes part in the draw, so some spawns keep it. Every spawn is a new draw.
 //
 // Loot and XP are the new type's: its class decides the base XP and the loot table; the spawn point's level, XP scale
 // and loot override (when it has one) still apply, so an enemy of the same group at the same level gives about the
@@ -95,9 +89,8 @@ NameAssign_t g_nameAssign = nullptr;
 FindClass_t g_findClass = nullptr;
 void** g_registry = nullptr;
 
-std::atomic<bool> g_enabled{false}, g_stable{true};
+std::atomic<bool> g_enabled{false};
 bool g_forTest = false;  // installed for the probe while not available
-std::atomic<uint32_t> g_seed{1};
 uint64_t g_nonce = 0, g_spawnCounter = 0;
 std::atomic<int> g_swaps{0};
 void (*g_testListener)(const Spawn&) = nullptr;
@@ -329,10 +322,8 @@ void LogSkip(const std::string& point, const std::string& cls, rl::Outcome o) {
 using NameCtor_t = void*(__fastcall*)(Name*, const char*, bool);
 NameCtor_t g_nameCtor = nullptr;
 std::atomic<int> g_whole{0};  // test: 1: every listed type may stand in, 2: also for enemies the scripts know by name
-std::atomic<bool> g_bosses{false};  // [Randomizer] Enemies = + Bosses (All areas, and now and then a boss)
-std::atomic<bool> g_poolGame{true};  // [Randomizer] Enemies = All areas
 void* g_packages = nullptr;  // the request for every listed type's package (game thread)
-bool g_packagesAsked = false, g_packagesReady = false, g_packagesBosses = false;
+bool g_packagesAsked = false, g_packagesReady = false;
 double g_packagesAt = 0;
 std::vector<std::string> g_force;  // game thread: these types in turn, whatever the size
 size_t g_forceNext = 0;
@@ -471,8 +462,7 @@ Seen* AnyType(std::string_view cls) {
 // The models and animations of every listed type, asked for once, as early as the title screen; about 1 GB of memory. They
 // stay until the game closes. Until they are in, spawns keep their type.
 void StepPackages(double now) {
-    if (g_packagesAsked && g_bosses && !g_packagesBosses && (g_packagesReady || !g_packages)) g_packagesAsked = g_packagesReady = false;  // bosses switched on later
-    if (g_packagesReady || !g_enabled || !g_poolGame) return;
+    if (g_packagesReady || !g_enabled) return;
     if (!g_packagesAsked) {
         if (!respackage::Available()) {
             g_packagesAsked = true;
@@ -488,9 +478,7 @@ void StepPackages(double now) {
         };
         for (const rl::ClassEntry& e : rl::kClasses)
             if (!rl::IsTemplate(e.cls)) want(e.cls);
-        if (g_bosses)
-            for (const char* b : rl::kBosses) want(b);
-        g_packagesBosses = g_bosses;
+        for (const char* b : rl::kBosses) want(b);
         if (ids.empty()) return;  // the game's package list isn't there yet
         g_packagesAsked = true;
         g_packagesAt = now;
@@ -520,8 +508,8 @@ void* SpawnOne(void* sp, void** out, int extra) {
     rl::Group group = rl::GroupOf(req.cls);
     if (group == rl::Group::None) return g_spawnHook.call<void*>(sp, out);  // NPCs, bosses, ...: not even logged
     req.emerge = rl::Lower(Text(&emerge));
-    const int whole = g_whole.load(std::memory_order_relaxed) ? g_whole.load() : g_poolGame && g_packagesReady ? 2 : 0;
-    if (g_poolGame && !whole) return g_spawnHook.call<void*>(sp, out);  // not loaded yet: the original
+    const int whole = g_whole.load(std::memory_order_relaxed) ? g_whole.load() : g_packagesReady ? 2 : 0;
+    if (!whole) return g_spawnHook.call<void*>(sp, out);  // not loaded yet: the original
     req.named = npc != 0 && whole < 2;
     char pn[160];
     Vec3 at{};
@@ -530,33 +518,24 @@ void* SpawnOne(void* sp, void** out, int extra) {
                                                      : std::format("spawn point at ({:.0f}, {:.0f}, {:.0f})", at.x, at.y, at.z);
     if (extra) point += "#" + std::to_string(extra);
     ++g_spawnCounter;
-    req.key = g_stable ? rl::StableKey(g_seed, point) : rl::RandomKey(g_nonce, g_spawnCounter);
+    req.key = rl::RandomKey(g_nonce, g_spawnCounter);
 
     std::vector<rl::Candidate> cands;
     std::vector<Seen*> from;
-    if (!req.named && whole) {
+    if (!req.named)
         for (const rl::ClassEntry& e : rl::kClasses)
             if (Seen* s = rl::Compatible(e.cls, req.cls) && !rl::IsTemplate(e.cls) ? AnyType(e.cls) : nullptr) {
                 cands.push_back({s->cls, req.emerge, true, false});
                 from.push_back(s);
             }
-    } else if (!req.named) {
-        for (auto& [k, s] : g_pool) {
-            if (now - s.lastSeen > kFresh || rl::GroupOf(s.cls) != group) continue;
-            bool inEncounter =
-                g_module && std::find(g_moduleTypes.begin(), g_moduleTypes.end(), s.cls) != g_moduleTypes.end();
-            cands.push_back({s.cls, s.emerge, Resident(s.name), inEncounter});
-            from.push_back(&s);
-        }
-    }
     rl::Decision d = rl::Pick(req, cands);
-    if (whole && !g_force.empty() && !req.named)
+    if (!g_force.empty() && !req.named)
         if (Seen* s = AnyType(g_force[g_forceNext++ % g_force.size()])) {
             from.push_back(s);
             d = {rl::Outcome::Swap, static_cast<int>(from.size()) - 1, 1};
         }
 
-    if (whole && g_bosses && g_force.empty() && !npc)
+    if (g_force.empty() && !npc)
         if (const char* boss = rl::PickBoss(group, point, extra, req.key))
             if (Seen* s = AnyType(boss)) {
                 from.push_back(s);
@@ -580,7 +559,7 @@ void* SpawnOne(void* sp, void** out, int extra) {
         Name replacement = *to->name;
         // From another area: the special entrance (out of the ceiling, a wall, the ground) belongs to the original; a type
         // that isn't known to use it would wait in it for good, so it spawns with its own default instead.
-        const bool foreign = whole && !g_pool.contains(to->cls + "|" + req.emerge);
+        const bool foreign = !g_pool.contains(to->cls + "|" + req.emerge);
         int level = foreign ? OwnLevel(sp, req.cls, &cls) : -1;
         WriteName(sp, kClassToSpawn, replacement);  // for this call only; the spawn point keeps its own reference
         if (foreign && emerge) WriteName(sp, kEmergeState, 0);
@@ -635,7 +614,7 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
             const std::string c = rl::Lower(Text(&cls));
             char pn[160];
             const std::string point = PointName(sp, pn, sizeof pn) ? pn : "";
-            const int n = rl::Extras(amount, rl::GroupOf(c), rl::StableKey(g_seed, "more " + point));
+            const int n = rl::Extras(amount, rl::GroupOf(c), rl::RandomKey(g_nonce, ++g_spawnCounter));
             for (int i = 1; i <= n; ++i) {
                 float half = 0;
                 std::memcpy(&half, &xp, sizeof half);
@@ -699,26 +678,12 @@ uintptr_t CallTarget(uintptr_t insn) {
 }  // namespace
 
 void Reload() {
-    const std::wstring from = config::GetString(kSection, L"Enemies");
-    const bool bosses = _wcsicmp(from.c_str(), L"+ Bosses") == 0;  // All areas, and now and then a boss
-    bool game = bosses || _wcsicmp(from.c_str(), L"All areas") == 0;
-    if (g_bosses.exchange(bosses) != bosses) logger::Info("Randomizer: bosses {}", bosses ? "now and then" : "never");
-    bool enabled = (kAvailable || g_forTest) && (game || _wcsicmp(from.c_str(), L"Same area") == 0);
-    bool stable = config::GetBool(kSection, L"Stable", true);
-    int seed = config::GetInt(kSection, L"Seed", 1);
+    const bool enabled = (kAvailable || g_forTest) && config::GetBool(kSection, L"Enabled", false);
     const std::wstring more = config::GetString(kSection, L"Amount");
     const double amount = kAvailable || g_forTest ? rl::AmountOf(std::string(more.begin(), more.end())) : 1;
     if (g_amount.exchange(amount) != amount) logger::Info("MoreEnemies: {}x", amount);
-    if (seed < 0 || seed > 9999) seed = 1;
-    bool was = g_enabled.exchange(enabled);
-    bool wasStable = g_stable.exchange(stable);
-    bool wasGame = g_poolGame.exchange(game);
-    uint32_t wasSeed = g_seed.exchange(static_cast<uint32_t>(seed));
-    if (was != enabled || wasStable != stable || wasGame != game || wasSeed != static_cast<uint32_t>(seed))
-        logger::Info("Randomizer: {}{}{}", enabled ? "on" : "off",
-                     !enabled ? "" : game ? ", enemies from the whole game" : ", enemies from the same area",
-                     enabled ? (stable ? std::format(", same swaps every time (seed {})", seed) : std::string(", new draw every spawn"))
-                             : std::string());
+    if (g_enabled.exchange(enabled) != enabled)
+        logger::Info("Randomizer: {}", enabled ? "on: enemies from the whole game, now and then a boss, a new draw every spawn" : "off");
 }
 
 void SetTestListener(void (*fn)(const Spawn&)) { g_testListener = fn; }

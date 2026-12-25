@@ -516,29 +516,18 @@ std::vector<Setting> Build() {
         using fixes::randomizer::Enabled;
         using fixes::randomizer::Reload;
         constexpr const char* kRnd = "General/Enemy randomizer";
-        constexpr const char* kOff =
-            fixes::randomizer::kAvailable ? "Turn on Random enemies to use these" : "Coming in a later update";
-        add({kRnd, L"Randomizer", L"Enemies", "Random enemies",
-             "Regular enemies spawn as another regular enemy of the same size, at the level of the one they replace. "
-             "All areas: any of them can turn up anywhere, for example a legion soldier in the Forge Lands; needs about "
-             "1 GB more memory until the game closes. Same area: only types the area already uses; many areas have just "
-             "one. + Bosses: All areas, and now and then a boss in place of a regular enemy: rarely outdoors, more often where a "
-             "big enemy would be. The story's own bosses never change. XP and loot are the new enemy's. Applies to enemies that spawn from now on "
-             "(re-enter an area to see it).",
-             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Same area", L"All areas", L"+ Bosses"}, false, Reload, Available,
-             "Coming in a later update"});
+        add({kRnd, L"Randomizer", L"Enabled", "Random enemies",
+             "Every regular enemy spawns as any other one of its size from the whole game, for example a legion soldier in the "
+             "Forge Lands, and now and then as a boss. Drawn anew every time. They have the level of the enemy they replace; XP "
+             "and loot are their own. The story's bosses and characters never change. Needs about 1.5 GB more memory until the "
+             "game closes. Applies to enemies that spawn from now on (re-enter an area to see it).",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
         add({kRnd, L"Randomizer", L"Amount", "Enemy amount",
              "More regular enemies at every spot: 1.5x, 2x or 3x as many (of the big ones at most twice as many). The extra "
              "ones give half the XP. A fight is over when its own enemies are dead, whatever is left of the extra ones. Never "
              "bosses. Costs frame rate. Applies to enemies that spawn from now on.",
              K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"1.5x", L"2x", L"3x"}, false, Reload, Available,
              "Coming in a later update"});
-        add({kRnd, L"Randomizer", L"Stable", "Same swaps every time",
-             "On: each spawn point always gets the same type (from the seed), also after a reload. Off: every spawn "
-             "draws anew.",
-             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
-        add({kRnd, L"Randomizer", L"Seed", "Seed", "Another seed gives other swaps (with Same swaps every time).",
-             K::Int, 1, 0, 9999, "%.0f", nullptr, {}, false, Reload, Enabled, kOff});
     }
 
     // ---- Enemy level scaling
@@ -1026,7 +1015,7 @@ std::vector<Setting> Build() {
         {L"CutsceneSkip", L"Enabled", "Space or a click skips the short scenes the game gives no skip for; Esc pauses."},
         {L"CutsceneSkip", L"ShowPrompt", "The Skip prompt in in-game scenes. Off: none, Space/Enter/click still skip."},
         {L"IntroVideos", L"SkipTitle", "Starts straight in your last save, as Continue would."},
-        {L"Randomizer", L"Enemies", "Regular enemies spawn as another of the same size. All areas: any of them anywhere."},
+        {L"Randomizer", L"Enabled", "Any regular enemy can stand anywhere, now and then a boss."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
         {L"Loot", L"CutWeapons", "Five unused weapons (axe, claws, three Noss models) can come out of chests."},
