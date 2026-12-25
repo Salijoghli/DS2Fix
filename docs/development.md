@@ -3975,7 +3975,8 @@ doesn't have, so armor keeps its generated name (always on, for pieces already i
 (`$Item.Armor.Pre3Rank4.FeetType3.Suf0`), whose text gets "Possessed" in front, like the game's "Possessed Mace".
 
 Rolled in the game: 101 of 2000 pieces possessed (5.0 %); from two chest tables 93 / 84 Common pieces left with the setting off / on, 0 with Demonheart. A legendary
-piece forced through offers "INVALID ID" at the level-up (it has no attribute table), which is why legendary armor stays out.
+piece forced through offers "INVALID ID" at the level-up (it has no attribute table), which is why legendary armor stays out. Special abilities of
+sacrificed legendaries don't carry over to armor: they belong to hits with a weapon (`sacrifice.cpp` IsArmorPiece).
 
 ### How the relic rewards work
 

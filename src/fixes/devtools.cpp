@@ -1046,6 +1046,10 @@ void Execute(void* movie, const std::string& raw) {
         Note("possess " + arg + " before: " + before);
         return r == 1 ? Note("possessed: " + sacrifice::Describe(item)) : Fail(std::string("possess: ") + (r ? "fault" : "the game refused"));
     }
+    if (cmd == "posschance") {  // test only: posschance=<percent or -1>: the chance of possessed armor in play
+        possessedarmor::SetTestChance(std::atoi(arg.c_str()));
+        return Note("possessed armor chance " + arg);
+    }
     if (cmd == "loot") {  // test only: loot=<table>/<level>/<rolls>/<armor chance or -1>[/give]: rolls a loot table, lists what came
         auto p = Split(arg, '/');
         if (p.size() < 4) return Fail("loot " + arg + ": needs table/level/rolls/chance[/give]");

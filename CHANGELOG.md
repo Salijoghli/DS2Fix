@@ -15,7 +15,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### New
 - **Possessed armor** (General > Shops and loot, off by default): shoulders, chest pieces, gloves and boots can drop possessed, as rarely as weapons
   do. Sacrifice items to them like to a possessed weapon: they level up and gain attributes that suit armor. The Demonheart talisman counts for armor
-  too. Legendary armor stays as it is.
+  too. Legendary armor stays as it is, and special abilities can't carry over to armor.
 - **Boss rematch** (General > **Fight a boss again...**): pick one of twelve bosses and fight it again, against your own best time. Nothing
   of a rematch is saved: win, lose or give up (in the pause menu), and your last save is loaded.
 - **Junk** in the inventory: Accept on an item, then **Mark as junk**. While something is marked, **Sell junk** in the bar at the bottom
