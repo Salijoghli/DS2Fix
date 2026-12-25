@@ -1,4 +1,4 @@
-// Sound captions ([Captions] Enabled / Size, off by default).
+// Sound captions ([Captions] Enabled, off by default).
 //
 // Two sources (captionlogic.h):
 //
@@ -28,13 +28,14 @@
 // exe): the tick asks, since the Query calls take Wwise's main lock, which its audio thread holds while it calls back
 // into the game.
 //
-// Display: one fixed place, bottom centre (captionlogic::Anchor: starts at 66.5 % of the screen height, above
-// the game's button prompts and boss name banner, and only moves up to clear the subtitle line and the boss health bar, never over them). Three lines at most, newest at the bottom,
+// Display: where the subtitles are, in square brackets as subtitles write sounds (captionlogic::Anchor: the first subtitle
+// line's place; while a subtitle or the boss health bar is there, right above it). The button prompts keep off the lines
+// (LinesOnScreen, fixes/hud.cpp). Three lines at most, newest at the bottom,
 // priority attacks > alerts / roars > world > movement, a repeat refreshes its line (captionlogic::Board), each line
 // fades out after 2 s. The lines are text fields DS2Fix adds to the HUD movie (hudcanvas _root.ds2Cap0..2, depth above
-// the game's own HUD clips) in the menu font ($MenuFontMedium, white on a dark box), so they look like the game's text;
-// the side is an arrow in the line ("◄ Enemy attack", "Roar ►") when that font has the arrow glyphs, else "<" / ">",
-// and "(behind)". Size scales them (75 to 250 %). If the fields can't be made (no HUD movie text), the DS2Fix overlay
+// the game's own HUD clips) in the subtitles' font, colour, size and box ([Subtitles] Size, Background, BackgroundOpacity; subtitles::LookNow), so they look like the game's text;
+// the side is an arrow beside the line ("◄ [Enemy attack]", "[Roar] ►") when that font has the arrow glyphs, else "<" /
+// ">", and "[Roar, behind]". If the fields can't be made (no HUD movie text), the DS2Fix overlay
 // draws the same lines at the same place instead (Active / Draw, menu.cpp).
 //
 // Log: the first caption of each rule, each distinct combat action once, "Captions: on / off". Test aid: with captions
@@ -106,7 +107,6 @@ double g_loadedAt = -100;                // game thread: the last loading frame
 constexpr float kSpawnRange = 6000;    // encounter spawns farther from the camera than this (game units) get no line
 
 std::atomic<bool> g_enabled{false}, g_log{false};
-std::atomic<float> g_size{1.0f};
 std::atomic<void*> g_player{nullptr};  // Death, as of the last tick (the hooks compare targets with it)
 std::mutex g_mutex;
 cl::Board g_board;  // g_mutex
@@ -470,10 +470,14 @@ void OnTick() {
 // ---- display: text fields in the HUD movie (game thread, HUD update listener)
 
 constexpr const char* kFieldNames[cl::Board::kMax] = {"_root.ds2Cap0", "_root.ds2Cap1", "_root.ds2Cap2"};
+// A black copy of each line under it, a little to the lower right: the subtitles' text has a shadow too.
+constexpr const char* kShadowNames[cl::Board::kMax] = {"_root.ds2CapS0", "_root.ds2CapS1", "_root.ds2CapS2"};
+constexpr double kShadowOff = 1.6, kShadowAlpha = 0.85;  // stage units at 100 %, share of the line's alpha
 constexpr const char* kFmt = "_root.ds2CapFmt";
 constexpr double kDepth = 15911;     // above the boss name label (15901) and the game's HUD clips
-constexpr double kFontSize = 22;     // stage units (1280 x 720 stage) at Size 100 %
-constexpr double kLineGap = 4;       // between lines, stage units at Size 100 %
+constexpr double kFontSize = 22;     // stage units (1280 x 720 stage) at a subtitle size of 100 %
+constexpr double kBoxPad = 8;        // the box around the text, as the subtitles' (at 100 %)
+constexpr const char* kBox = "_root.ds2CapBg";
 
 void* g_root = nullptr;       // movie root the fields were made in
 bool g_fieldsOk = false;      // fields made and the font draws letters
@@ -483,7 +487,34 @@ std::string g_fieldText[cl::Board::kMax];
 bool g_fieldShown[cl::Board::kMax] = {};
 double g_checkAt = 0;
 cl::Anchor g_anchor;          // pixels, game thread
+cl::Rect g_linesPx;           // the area the lines took last (LinesOnScreen)
+int g_linesW = 0, g_linesH = 0;
+uint64_t g_linesMs = 0;
 std::atomic<int> g_overlayBottom{0};  // the anchor for the overlay fallback (pixels; 0 = default)
+
+// The box behind the lines, one for all of them as behind a subtitle of several lines.
+struct Box {
+    double l = 0, t = 0, r = 0, b = 0, opacity = -1;
+    bool operator==(const Box&) const = default;
+} g_box;
+
+void DrawBox(void* root, const Box& x, double alpha) {
+    std::string c = kBox;
+    if (!(x == g_box)) {
+        g_box = x;
+        gfx::Invoke(root, (c + ".clear").c_str(), nullptr, 0);
+        gfx::Value fill[2] = {gfx::Value::Number(0x000000), gfx::Value::Number(x.opacity)};
+        gfx::Invoke(root, (c + ".beginFill").c_str(), fill, 2);
+        const double pts[5][2] = {{x.l, x.t}, {x.r, x.t}, {x.r, x.b}, {x.l, x.b}, {x.l, x.t}};
+        for (int i = 0; i < 5; ++i) {
+            gfx::Value xy[2] = {gfx::Value::Number(pts[i][0]), gfx::Value::Number(pts[i][1])};
+            gfx::Invoke(root, (c + (i == 0 ? ".moveTo" : ".lineTo")).c_str(), xy, 2);
+        }
+        gfx::Invoke(root, (c + ".endFill").c_str(), nullptr, 0);
+    }
+    gfx::SetNumber(root, (c + "._alpha").c_str(), alpha);
+    gfx::SetValue(root, (c + "._visible").c_str(), gfx::Value::Bool(alpha > 0));
+}
 
 double FieldWidth(void* root, const std::string& f, const char* text) {
     gfx::SetString(root, (f + ".text").c_str(), text);
@@ -493,8 +524,8 @@ double FieldWidth(void* root, const std::string& f, const char* text) {
 }
 
 bool MakeFields(void* root) {
-    for (int i = 0; i < cl::Board::kMax; ++i) {
-        std::string f = kFieldNames[i];
+    for (int i = 0; i < 2 * cl::Board::kMax; ++i) {  // the shadows first: under every line
+        std::string f = i < cl::Board::kMax ? kShadowNames[i] : kFieldNames[i - cl::Board::kMax];
         gfx::Value a[6] = {gfx::Value::String(f.c_str() + 6), gfx::Value::Number(kDepth + i), gfx::Value::Number(0),
                            gfx::Value::Number(0),             gfx::Value::Number(900),         gfx::Value::Number(40)};
         gfx::Invoke(root, "_root.createTextField", a, 6);
@@ -506,12 +537,13 @@ bool MakeFields(void* root) {
         gfx::SetValue(root, (f + ".html").c_str(), gfx::Value::Bool(false));
         gfx::SetValue(root, (f + ".embedFonts").c_str(), gfx::Value::Bool(true));
         gfx::SetString(root, (f + ".autoSize").c_str(), "center");
-        gfx::SetValue(root, (f + ".background").c_str(), gfx::Value::Bool(true));
-        gfx::SetNumber(root, (f + ".backgroundColor").c_str(), 0x101010);
         gfx::SetValue(root, (f + ".border").c_str(), gfx::Value::Bool(false));
         gfx::SetString(root, (f + ".text").c_str(), "");
         gfx::SetValue(root, (f + "._visible").c_str(), gfx::Value::Bool(false));
     }
+    gfx::Value box[2] = {gfx::Value::String(kBox + 6), gfx::Value::Number(kDepth - 1)};
+    gfx::Invoke(root, "_root.createEmptyMovieClip", box, 2);
+    g_box = {};
     // The menu font on all three (as the boss name label: the field's own format, changed), then the glyph checks.
     std::string f0 = kFieldNames[0], fmtPath = kFmt;
     gfx::Value fmt;
@@ -521,17 +553,18 @@ bool MakeFields(void* root) {
     if (!ok) return false;
     gfx::SetString(root, (fmtPath + ".font").c_str(), ::enemyinfo::kReticleFont);
     gfx::SetNumber(root, (fmtPath + ".size").c_str(), kFontSize);
-    gfx::SetNumber(root, (fmtPath + ".color").c_str(), 0xFFFFFF);
+    gfx::SetNumber(root, (fmtPath + ".color").c_str(), 0xCCCCCC);
     gfx::SetString(root, (fmtPath + ".align").c_str(), "center");
     gfx::SetValue(root, (fmtPath + ".bold").c_str(), gfx::Value::Bool(false));
     gfx::SetValue(root, (fmtPath + ".italic").c_str(), gfx::Value::Bool(false));
-    gfx::SetNumber(root, (fmtPath + ".leftMargin").c_str(), 6);
-    gfx::SetNumber(root, (fmtPath + ".rightMargin").c_str(), 6);
+    gfx::SetNumber(root, (fmtPath + ".leftMargin").c_str(), 0);
+    gfx::SetNumber(root, (fmtPath + ".rightMargin").c_str(), 0);
     if (!gfx::GetValue(root, kFmt, fmt) || (fmt.type & 0x8F) < 8) {
         gfx::ReleaseValue(fmt);
         return false;
     }
     for (const char* f : kFieldNames) gfx::Invoke(root, (std::string(f) + ".setNewTextFormat").c_str(), &fmt, 1);
+    for (const char* f : kShadowNames) gfx::Invoke(root, (std::string(f) + ".setNewTextFormat").c_str(), &fmt, 1);
     gfx::ReleaseValue(fmt);
     double wi = FieldWidth(root, f0, "iiiiiiii"), wm = FieldWidth(root, f0, "MMMMMMMM");
     // Arrows: drawn glyphs differ in width from a code point no font has (U+E000, private use: the missing-glyph box).
@@ -547,9 +580,13 @@ bool MakeFields(void* root) {
 }
 
 void HideFields(void* root) {
+    if (root == g_root && std::any_of(std::begin(g_fieldShown), std::end(g_fieldShown), [](bool s) { return s; }))
+        gfx::SetValue(root, (std::string(kBox) + "._visible").c_str(), gfx::Value::Bool(false));
     for (int i = 0; i < cl::Board::kMax; ++i)
         if (g_fieldShown[i]) {
-            if (root == g_root) gfx::SetValue(root, (std::string(kFieldNames[i]) + "._visible").c_str(), gfx::Value::Bool(false));
+            if (root == g_root)
+                for (const char* f : {kFieldNames[i], kShadowNames[i]})
+                    gfx::SetValue(root, (std::string(f) + "._visible").c_str(), gfx::Value::Bool(false));
             g_fieldShown[i] = false;
         }
 }
@@ -581,8 +618,12 @@ bool PlaceAnchor(double areaPx, int& sw, int& sh) {
     double l = 0, t = 0, r = 0, b = 0;
     int bw = 0, bh = 0;
     uint64_t ms = 0;
-    if (subtitles::LineOnScreen(l, t, r, b, bw, bh, ms) && bw == sw && bh == sh && timing::Ms() - ms < 250 &&
-        g_anchor.Clear({l, t, r, b}, areaPx))
+    const bool line = subtitles::LineOnScreen(l, t, r, b, bw, bh, ms) && bw == sw && bh == sh && timing::Ms() - ms < 250;
+    // With the background on, both boxes reach past their text there: the subtitle's by kBoxPad, the captions' by half.
+    const subtitles::Look look = subtitles::LookNow();
+    if (line && look.background)
+        t -= std::max(0.0, 1.5 * kBoxPad * look.size / 100 * ::enemyinfo::StageMap(sw, sh).s - sh * cl::Anchor::kGap);
+    if (line && g_anchor.Clear({l, t, r, b}, areaPx))
         logger::Info("Captions: lines moved up to {:.0f} px (of {}) to clear the subtitles", g_anchor.bottom, sh);
     const hud::MeasuredRect& boss = mr[3];  // hudpresets::kPartKeys order: Health, Potions, ActiveGear, BossHealth, ...
     if (boss.valid && boss.visible && g_anchor.Clear({boss.l, boss.t, boss.r, boss.b}, areaPx))
@@ -606,6 +647,7 @@ void OnHudUpdate(void*, void* movie) {
     }
     bool show = g_enabled.load(std::memory_order_relaxed) && b.n > 0 && gamestate::InGameplay() && !framelimiter::Loading();
     if (!show) {
+        g_anchor.Reset();
         if (g_root) HideFields(g_root);
         return;
     }
@@ -614,7 +656,8 @@ void OnHudUpdate(void*, void* movie) {
         PlaceAnchor(0, sw, sh);  // the overlay uses the same place
         return;
     }
-    double scale = g_size.load(std::memory_order_relaxed);
+    const subtitles::Look look = subtitles::LookNow();
+    double scale = look.size / 100.0;
     double lineH = 0;
     double width[cl::Board::kMax] = {};
     for (int i = 0; i < b.n; ++i) {
@@ -622,17 +665,21 @@ void OnHudUpdate(void*, void* movie) {
         std::string text = cl::LineText(b.lines[i].text, b.lines[i].side, g_arrows);
         if (text != g_fieldText[i]) {
             gfx::SetString(root, (f + ".text").c_str(), text.c_str());
+            gfx::SetString(root, (std::string(kShadowNames[i]) + ".text").c_str(), text.c_str());
+            gfx::SetNumber(root, (std::string(kShadowNames[i]) + ".textColor").c_str(), 0x000000);
             g_fieldText[i] = text;
         }
-        gfx::SetNumber(root, (f + "._xscale").c_str(), scale * 100);
-        gfx::SetNumber(root, (f + "._yscale").c_str(), scale * 100);
+        for (const char* n : {kFieldNames[i], kShadowNames[i]}) {
+            gfx::SetNumber(root, (std::string(n) + "._xscale").c_str(), scale * 100);
+            gfx::SetNumber(root, (std::string(n) + "._yscale").c_str(), scale * 100);
+        }
         double h = 0;
         gfx::GetNumber(root, (f + "._width").c_str(), width[i]);
         gfx::GetNumber(root, (f + "._height").c_str(), h);
         lineH = std::max(lineH, h);
     }
     if (lineH <= 0) lineH = (kFontSize + 6) * scale;
-    double gap = kLineGap * scale;
+    const double gap = 0;
     int sw = 0, sh = 0;
     ::enemyinfo::StageMap map(1280, 720);
     double areaPx = 0;
@@ -643,13 +690,23 @@ void OnHudUpdate(void*, void* movie) {
         uint64_t frame = 0;
         if (hud::Measured(mr, sw, sh, frame) && sw > 0 && sh > 0) map = ::enemyinfo::StageMap(sw, sh);
         areaPx = (cl::Board::kMax * lineH + (cl::Board::kMax - 1) * gap) * map.s;
-        if (PlaceAnchor(areaPx, sw, sh)) bottomStage = (g_anchor.bottom - map.oy) / map.s;
+        if (PlaceAnchor(areaPx, sw, sh)) {
+            bottomStage = (g_anchor.bottom - map.oy) / map.s;
+            double wide = *std::max_element(width, width + b.n) * map.s;
+            g_linesPx = {(sw - wide) / 2, g_anchor.bottom - (b.n * lineH + (b.n - 1) * gap) * map.s, (sw + wide) / 2,
+                         g_anchor.bottom};
+            g_linesW = sw;
+            g_linesH = sh;
+            g_linesMs = timing::Ms();
+        }
     }
+    double most = 0;
     for (int i = 0; i < cl::Board::kMax; ++i) {
-        std::string f = kFieldNames[i];
+        std::string f = kFieldNames[i], sh0 = kShadowNames[i];
         if (i >= b.n) {
             if (g_fieldShown[i]) {
                 gfx::SetValue(root, (f + "._visible").c_str(), gfx::Value::Bool(false));
+                gfx::SetValue(root, (sh0 + "._visible").c_str(), gfx::Value::Bool(false));
                 g_fieldShown[i] = false;
             }
             continue;
@@ -657,12 +714,22 @@ void OnHudUpdate(void*, void* movie) {
         double top = cl::LineTop(i, b.n, bottomStage, lineH, gap);
         gfx::SetNumber(root, (f + "._x").c_str(), ::enemyinfo::kStageW / 2 - width[i] / 2);
         gfx::SetNumber(root, (f + "._y").c_str(), top);
-        gfx::SetNumber(root, (f + "._alpha").c_str(), 90.0 * cl::Board::Alpha(b.lines[i], now));
+        double alpha = 100.0 * cl::Board::Alpha(b.lines[i], now);
+        most = std::max(most, alpha);
+        gfx::SetNumber(root, (f + "._alpha").c_str(), alpha);
+        gfx::SetNumber(root, (sh0 + "._x").c_str(), ::enemyinfo::kStageW / 2 - width[i] / 2 + kShadowOff * scale);
+        gfx::SetNumber(root, (sh0 + "._y").c_str(), top + kShadowOff * scale);
+        gfx::SetNumber(root, (sh0 + "._alpha").c_str(), alpha * kShadowAlpha);
         if (!g_fieldShown[i]) {
             gfx::SetValue(root, (f + "._visible").c_str(), gfx::Value::Bool(true));
+            gfx::SetValue(root, (sh0 + "._visible").c_str(), gfx::Value::Bool(true));
             g_fieldShown[i] = true;
         }
     }
+    double half = *std::max_element(width, width + b.n) / 2 + kBoxPad * scale;
+    DrawBox(root, {::enemyinfo::kStageW / 2 - half, cl::LineTop(0, b.n, bottomStage, lineH, gap) - kBoxPad * scale / 2,
+                   ::enemyinfo::kStageW / 2 + half, bottomStage + kBoxPad * scale / 2, look.opacity},
+            look.background ? most : 0);
 }
 
 void UpdateWatcher() {
@@ -717,8 +784,6 @@ void Reload() {
         std::lock_guard lock(g_mutex);
         g_fight = cl::FightNames{};
     }
-    float size = config::GetFloat(L"Captions", L"Size", 100.0f);
-    g_size = (size < 75 ? 75 : size > 250 ? 250 : size) / 100.0f;
     if (!g_enabled) {
         std::lock_guard lock(g_mutex);
         g_board = cl::Board{};
@@ -726,6 +791,15 @@ void Reload() {
         g_any = g_anyPending = false;  // queued combat events are released by the next tick
     }
     UpdateWatcher();
+}
+
+bool LinesOnScreen(double& l, double& t, double& r, double& b, int& bufferWidth, int& bufferHeight, uint64_t& ms) {
+    if (!g_linesMs) return false;
+    l = g_linesPx.l, t = g_linesPx.t, r = g_linesPx.r, b = g_linesPx.b;
+    bufferWidth = g_linesW;
+    bufferHeight = g_linesH;
+    ms = g_linesMs;
+    return true;
 }
 
 // The overlay draws only when the HUD movie fields could not be made.
@@ -742,7 +816,7 @@ void Draw() {
     auto& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImFont* font = ImGui::GetFont();
-    float size = ImGui::GetFontSize() * 1.3f * g_size.load();
+    float size = ImGui::GetFontSize() * 1.3f * subtitles::LookNow().size / 100.0f;
     float pad = size * 0.35f, gap = size * 0.25f;
     int anchor = g_overlayBottom.load(std::memory_order_relaxed);
     float bottom = anchor > 0 ? static_cast<float>(anchor) : io.DisplaySize.y * static_cast<float>(cl::Anchor::kDefaultBottom);

@@ -309,13 +309,13 @@ inline Side SideOf(Vec front, Vec top, Vec listener, Vec sound) {
 }
 
 // The line as shown: the side as an arrow in front (left) or behind (right) the text when the font has the arrow
-// glyphs (U+25C4 / U+25BA, UTF-8), else "<" / ">"; "(behind)" after the text for behind; nothing for ahead.
+// glyphs (U+25C4 / U+25BA, UTF-8), else "<" / ">"; ", behind" after the text for behind; nothing for ahead. In square
+// brackets, as sounds are written in subtitles: "[Roar] >", "[Roar, behind]".
 inline std::string LineText(const char* text, Side side, bool arrows) {
-    std::string t = text ? text : "";
+    std::string t = "[" + std::string(text ? text : "") + (side == Side::Behind ? ", behind]" : "]");
     switch (side) {
         case Side::Left: return (arrows ? "\xE2\x97\x84 " : "< ") + t;
         case Side::Right: return t + (arrows ? " \xE2\x96\xBA" : " >");
-        case Side::Behind: return t + " (behind)";
         default: return t;
     }
 }
@@ -377,18 +377,18 @@ struct Board {
     }
 };
 
-// ---- Where the lines go: one fixed place at the bottom centre. The bottom of the lowest line starts at
-// kDefaultBottom of the screen height and only ever moves up, to clear what is drawn below it there (the subtitle
+// ---- Where the lines go: the subtitles' place at the bottom centre. The bottom of the lowest line starts at
+// kDefaultBottom of the screen height and, while lines are up, only moves up, to clear what is drawn there (the subtitle
 // line, the boss health bar): obstacles are the rects (pixels) that overlap the caption column horizontally and reach
 // above the lines' bottom while their own bottom is below the top of the caption area. It never goes above kHighest.
-// A new screen size starts over. So the place is the same all the time, once the subtitles and the boss bar were seen.
+// A new screen size and an empty board (Reset) start over.
 struct Rect {
     double l = 0, t = 0, r = 0, b = 0;
 };
 struct Anchor {
-    // Of the screen height. kDefaultBottom: above the game's button prompts (their ring starts at 68.5 %) and the boss
-    // name banner (71 %), which take the same middle column.
-    static constexpr double kDefaultBottom = 0.665, kHighest = 0.5, kGap = 0.012;
+    // Of the screen height. kDefaultBottom: where the first subtitle line ends (its movie is the bottom 150 of 720 stage
+    // units, the text in it at 44 to 71). The button prompts keep off the lines (fixes/hud.cpp).
+    static constexpr double kDefaultBottom = 0.89, kHighest = 0.5, kGap = 0.012;
     static constexpr double kColumn = 0.5;  // the caption column: this share of the screen width, centred
     int w = 0, h = 0;
     double bottom = 0;  // pixels
@@ -398,6 +398,7 @@ struct Anchor {
         h = sh;
         bottom = sh * kDefaultBottom;
     }
+    void Reset() { bottom = h * kDefaultBottom; }
     // `area`: the height the lines take (pixels). True if the place moved.
     bool Clear(const Rect& o, double area) {
         if (w <= 0 || h <= 0 || !(o.r > o.l) || !(o.b > o.t)) return false;

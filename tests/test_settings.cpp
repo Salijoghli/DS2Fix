@@ -446,7 +446,7 @@ TEST_CASE("features not checked in game yet are disabled and their rows greyed o
     const std::pair<const wchar_t*, const wchar_t*> rows[] = {
         {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
         {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Controls", L"ButtonMashing"},
-        {L"Vision", L"FlashReduction"}, {L"Captions", L"Enabled"},      {L"Captions", L"Size"},
+        {L"Vision", L"FlashReduction"}, {L"Captions", L"Enabled"},
     };
     for (auto& [section, key] : rows) {  // available: the rows can be changed
         CAPTURE(settings::Narrow(section));

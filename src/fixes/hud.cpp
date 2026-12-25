@@ -126,6 +126,7 @@
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
 #include "fixes/minimap.h"
+#include "fixes/captions.h"
 #include "fixes/subtitles.h"
 #include "hudhidelogic.h"
 #include "hudpresetlogic.h"
@@ -1113,6 +1114,13 @@ bool SubtitleZoneNow(const Box& main, hudpresets::Rect& out) {
     uint64_t ms = 0;
     bool up = subtitles::LineOnScreen(l, t, r, b, bw, bh, ms) && bw == main.bufferWidth && bh == main.bufferHeight &&
               timing::Ms() - ms < 250;  // drawn in the last frames (the movie stops drawing when hidden)
+    double cl = 0, ct = 0, cr = 0, cb = 0;
+    if (captions::LinesOnScreen(cl, ct, cr, cb, bw, bh, ms) && bw == main.bufferWidth && bh == main.bufferHeight &&
+        timing::Ms() - ms < 250) {  // the sound captions, in the same place
+        if (up) l = std::min(l, cl), t = std::min(t, ct), r = std::max(r, cr), b = std::max(b, cb);
+        else l = cl, t = ct, r = cr, b = cb;
+        up = true;
+    }
     g_subZone.Step(up, {l, t, r, b}, timing::Seconds());
     out = g_subZone.r;
     return g_subZone.have;

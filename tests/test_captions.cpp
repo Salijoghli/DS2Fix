@@ -175,12 +175,12 @@ TEST_CASE("captions: side of a sound from the listener's front and top (Wwise)")
 }
 
 TEST_CASE("captions: the side in the line, arrow or text") {
-    CHECK(LineText("Enemy attack", Side::Left, true) == "\xE2\x97\x84 Enemy attack");
-    CHECK(LineText("Enemy attack", Side::Right, true) == "Enemy attack \xE2\x96\xBA");
-    CHECK(LineText("Enemy attack", Side::Left, false) == "< Enemy attack");
-    CHECK(LineText("Enemy attack", Side::Right, false) == "Enemy attack >");
-    CHECK(LineText("Roar", Side::Behind, true) == "Roar (behind)");
-    CHECK(LineText("Roar", Side::None, true) == "Roar");
+    CHECK(LineText("Enemy attack", Side::Left, true) == "\xE2\x97\x84 [Enemy attack]");
+    CHECK(LineText("Enemy attack", Side::Right, true) == "[Enemy attack] \xE2\x96\xBA");
+    CHECK(LineText("Enemy attack", Side::Left, false) == "< [Enemy attack]");
+    CHECK(LineText("Enemy attack", Side::Right, false) == "[Enemy attack] >");
+    CHECK(LineText("Roar", Side::Behind, true) == "[Roar, behind]");
+    CHECK(LineText("Roar", Side::None, true) == "[Roar]");
 }
 
 TEST_CASE("captions: board refreshes repeats, keeps three lines by priority and fades") {
@@ -226,22 +226,24 @@ TEST_CASE("captions: board refreshes repeats, keeps three lines by priority and 
     CHECK_FALSE(c.Add("", Side::None, Prio::Attack, 0));
 }
 
-TEST_CASE("captions: one fixed place, moved up only to clear the subtitles and the boss bar") {
+TEST_CASE("captions: the subtitles' place, moved up only to clear the subtitles and the boss bar") {
     Anchor a;
     a.Size(2560, 1440);
     CHECK(a.bottom == doctest::Approx(1440 * Anchor::kDefaultBottom));
     double area = 200;
-    // The game's button prompt (its ring) and the boss name banner are below the lines already.
-    CHECK_FALSE(a.Clear({1160, 986, 1400, 1220}, area));
-    CHECK_FALSE(a.Clear({780, 1022, 1780, 1140}, area));
-    // Subtitle line below the lines: nothing moves.
-    CHECK_FALSE(a.Clear({800, 1200, 1760, 1300}, area));
+    // Something below the lines: nothing moves.
+    CHECK_FALSE(a.Clear({800, 1300, 1760, 1400}, area));
+    // The subtitle line is in their place: right above it, and back once no line is up.
+    CHECK(a.Clear({800, 1228, 1760, 1282}, area));
+    CHECK(a.bottom == doctest::Approx(1228 - 1440 * Anchor::kGap));
+    a.Reset();
+    CHECK(a.bottom == doctest::Approx(1440 * Anchor::kDefaultBottom));
     // A boss bar that reaches up into the lines' bottom: moved up just above it.
-    CHECK(a.Clear({700, 940, 1860, 980}, area));
-    CHECK(a.bottom == doctest::Approx(940 - 1440 * Anchor::kGap));
+    CHECK(a.Clear({700, 1100, 1860, 1140}, area));
+    CHECK(a.bottom == doctest::Approx(1100 - 1440 * Anchor::kGap));
     double placed = a.bottom;
     // The same bar again, something lower, something beside the column, something far above: no move.
-    CHECK_FALSE(a.Clear({700, 940, 1860, 980}, area));
+    CHECK_FALSE(a.Clear({700, 1100, 1860, 1140}, area));
     CHECK_FALSE(a.Clear({800, 1250, 1700, 1300}, area));
     CHECK_FALSE(a.Clear({0, 1000, 500, 1200}, area));
     CHECK_FALSE(a.Clear({800, 100, 1700, 300}, area));

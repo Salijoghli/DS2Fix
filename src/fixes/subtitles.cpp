@@ -553,6 +553,8 @@ void OnHudUpdate(void* hud, void*) {
 }
 }  // namespace
 
+Look LookNow() { return {g_size.load(), g_bg.load(), g_bgOpacity.load()}; }
+
 bool LineOnScreen(double& l, double& t, double& r, double& b, int& bufferWidth, int& bufferHeight, uint64_t& ms) {
     AcquireSRWLockShared(&g_lineLock);
     bool have = g_lineMs != 0;
