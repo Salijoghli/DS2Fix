@@ -39,7 +39,8 @@
 //     holds (for the menu), and for each equipped piece whether the look it shows (recorded at createVisual) is the
 //     one wanted. If not (the setting changed, or the piece was loaded before the player existed), it makes the game
 //     load the piece's visual again: unload() then load(), and polls isLoaded() until the game has created and merged
-//     the new visual. A look that didn't take (asset not found) is not retried until the setting changes.
+//     the new visual. A look that didn't take (asset not found) is tried
+//     a few times (lookretrylogic.h), then not again until the setting changes.
 //   - The inventory's 3D Death (a PaperDoll, see patches::kPaperDollSetup) draws Death's own visual in its own scene,
 //     filled once when it opens: a piece merged / attached afterwards (new mesh sub-visuals) stays in the world scene
 //     and is missing from the preview (the body was gone after a Chest pick in the catalog). The game refreshes the doll
@@ -87,6 +88,7 @@
 #include "fixes/itemhelp.h"
 #include "gearlist.h"
 #include "headpiecelogic.h"
+#include "lookretrylogic.h"
 #include "log.h"
 #include "scriptvm.h"
 #include "memory.h"
@@ -188,6 +190,7 @@ struct Record {
     uint64_t shown = 0;      // Visual name hash the item's current visual was created from
     uint64_t attempted = 0;  // look DS2Fix last re-loaded the piece for (0 = none)
     unsigned generation = 0;
+    lookretry::Tries tries;  // re-loads for `attempted`
     bool pending = false;    // re-load running
     double pendingSince = 0;
     bool seen = false;       // found in the last inventory scan
@@ -312,6 +315,7 @@ struct Decision {
     int slot = -1;        // armor slot, -1 = not an armor piece
     bool equipped = false;
     bool mine = false;    // owned by the player (or the player isn't known yet)
+    void* owner = nullptr;
     int look = -1;        // wanted look, -1 = own
     uint64_t* name = nullptr;  // the override's Name, nullptr = no override
     bool misfit = false;       // the wanted look is another weapon class than the piece
@@ -328,7 +332,9 @@ bool DecideRaw(void* item, Decision& d) {
         void* container = At<void*>(item, kItemContainer);
         void* owner = container ? At<void*>(container, kContainerOwner) : nullptr;
         void* player = Player();
-        d.mine = !player || owner == player || SameDeath(owner, player);
+        // After a trip to another area Death's worn pieces load before their container has its owner: only he wears any.
+        d.owner = owner;
+        d.mine = !player || owner == player || (d.equipped && !owner) || SameDeath(owner, player);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         d = Decision{};
@@ -414,6 +420,12 @@ void __fastcall CreateVisualDetour(void* item, void* node) {
                      LookLabel(d.look), al::kFamilyNames[al::kLooks[d.look].family],
                      OwnFamilyName(d.slot, At<uint64_t>(d.desc, kDescVisual)));
     if (!armor || !d.name || had) {
+        if (armor && !had && d.equipped && !d.mine && g_want[d.slot].load(std::memory_order_relaxed) >= 0) {
+            static int logs = 0;
+            if (logs < 40 && ++logs)
+                logger::Info("Appearance: {}: {} made with its own look: its owner {} isn't known as Death", al::kSlots[d.slot].label,
+                             VisualName(reinterpret_cast<uint64_t*>(static_cast<char*>(d.desc) + kDescVisual)), d.owner);
+        }
         g_createHook.call<void>(item, node);
         if (armor && !had && At<void*>(item, kItemVisual)) RecordShown(item, d.desc, At<uint64_t>(d.desc, kDescVisual));
         return;
@@ -1121,12 +1133,14 @@ void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
             VFunc<VBool_t>(item, kSlotIsLoaded)(item);  // what the item's own update does: finishes the load when ready
             if (now - r->pendingSince > 30) {
                 r->pending = false;
+                lookretry::Done(r->tries, false, now);
                 logger::Info("Appearance: {}: the piece's visual is still streaming after 30 s", al::kSlots[slot].label);
             }
             return;
         }
         if (state == 2 && vis) {
             r->pending = false;
+            lookretry::Done(r->tries, r->shown == r->attempted, now);
             RefreshShow(item, slot);
             RefreshPreview(item, slot);
             int look = al::LookByVisual(slot, r->shown);
@@ -1134,6 +1148,7 @@ void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
                          r->shown == own ? "its own look" : LookLabel(look), At<int>(item, kItemMergeState));
         } else if (now - r->pendingSince > 30) {
             r->pending = false;
+            lookretry::Done(r->tries, false, now);
         } else {
             return;
         }
@@ -1142,9 +1157,12 @@ void Reconcile(void* item, void* desc, int slot, double now, unsigned gen) {
     if (!shown) shown = own;
     if (shown == want || g_scanMarkOnly) return;
     if (state != 2 || !vis) return;  // not loaded: the hooks pick the look when it loads
-    if (r && r->attempted == want && r->generation == gen) return;  // tried; it didn't take
+    bool again = r && r->attempted == want && r->generation == gen;
+    if (again && !lookretry::May(r->tries, now)) return;  // tried; it didn't take
     r = GetRec(item);
     if (!r) return;
+    if (!again) r->tries = {};
+    lookretry::Start(r->tries, now);
     r->desc = desc;
     if (!r->shown) r->shown = own;
     r->attempted = want;

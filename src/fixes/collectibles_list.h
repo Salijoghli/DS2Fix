@@ -132,19 +132,19 @@ inline constexpr Spot kSpots[] = {
     {kPage, kIconPage, 7, 47, 1, 60, 1, 283, 105, -2915.8f, 2681.8f, 2944.0f},  // Z4_LD_06 Z4_LD_06_bookofthedead_page
     {kPage, kIconPage, 7, 48, 1, 77, 1, 160, 607, 1921.8f, 3198.1f, 7298.0f},  // Z4_LD_07Pst Z4_LD_07Pst_bookofthedead_page
     {kRelic, kIconRelicMedium, 5, 18, -1, 392, 1, 117, 200, 26729.3f, -11686.3f, -1909.0f},  // Z2_OS_08_02 Z2_OS_08_02_ostegoth_relic_rare
+    {kRelic, kIconRelicSmall, 5, 18, 1, 391, 1, 47, 106, 26562.7f, -18574.0f, -2684.2f},  // Z2_OS_08_04 Z2_OS_08_04_Ostegoth_Relic_Scarce
     {kRelic, kIconRelicMedium, 5, 21, 1, 269, 2, 220, 102, 11392.0f, 5902.0f, -3055.0f},  // Z2_LD_Rm02 Z2_LD_Rm02_Ostegoth_Relic_Rare
     {kRelic, kIconRelicSmall, 5, 21, 2, 274, 1, 590, 207, 6729.2f, 4004.3f, -2106.2f},  // Z2_LD_Rm06 Z2_LD_Rm06_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicMedium, 5, 22, -4, 242, 4, 167, 601, -27668.8f, 16908.3f, 2313.0f},  // Z2_MD1_Dock Z2_MD1_Dock_Ostegoth_Relic_Rare
     {kRelic, kIconRelicMedium, 5, 22, 2, 153, 1, 719, 203, -23765.8f, 33524.6f, 4613.4f},  // Z2_MD1_Rm03 Z2_MD1_Rm03_Ostegoth_Relic_Rare
     {kRelic, kIconRelicSmall, 5, 22, 2, 377, 1, 20, 109, -32741.3f, 30491.5f, 3397.7f},  // Z2_MD1_Rm16 Z2_MD1_RM16_Ostegoth_Relic_Scarce
     {kRelic, kIconRelicSmall, 5, 23, 3, 183, 1, 23, 306, 3755.6f, -9986.7f, -6206.3f},  // Z2_MD2_Rm07 Z2_MD2_Rm07_Ostegoth_Relic_Scarce
     {kRelic, kIconRelicLarge, 5, 24, 2, 208, 1, 78, 212, 7986.5f, -27014.7f, -2525.8f},  // Z2_MD3_Rm06 Z2_MD3_Rm06_Ostegoth_Relic_Extremely_Rare
     {kRelic, kIconRelicSmall, 5, 24, 2, 214, 1, 175, 309, 15636.4f, -25507.0f, -2240.2f},  // Z2_MD3_Rm09 Z2_MD3_RM09_Ostegoth_Relic_Scarce
     {kRelic, kIconRelicSmall, 5, 36, 1, 408, 1, 83, 101, -2693.8f, 16415.3f, 78.5f},  // Z2_Crypt_02 Z2_Crypt_02_Ostegoth_Relic_Scarce
+    {kRelic, kIconRelicMedium, 5, 36, 1, 242, 4, 167, 5000, -27668.8f, 16908.3f, 2313.0f},  // Z2_MD1_Dock Z2_MD1_Dock_Ostegoth_Relic_Rare
     {kRelic, kIconRelicSmall, 5, 36, 1, 194, 1, 158, 101, -6018.5f, 30408.9f, 2266.7f},  // Z2_OS_01 Z2_OS_01_Ostegoth_Relic_Scarce
     {kRelic, kIconRelicMedium, 5, 36, 1, 199, 1, 244, 106, 19403.1f, -22347.3f, -1973.8f},  // Z2_OS_06 Z2_OS_06_Ostegoth_Relic_Rare
     {kRelic, kIconRelicSmall, 5, 36, 1, 199, 1, 252, 106, 7070.6f, -5055.3f, -2649.0f},  // Z2_OS_06 Z2_OS_06_Ostegoth_Relic_Scarce
-    {kRelic, kIconRelicSmall, 5, 36, 1, 391, 1, 47, 109, 26562.7f, -18574.0f, -2684.2f},  // Z2_OS_08_04 Z2_OS_08_04_Ostegoth_Relic_Scarce
     {kRelic, kIconRelicSmall, 5, 36, 1, 390, 1, 63, 103, 595.4f, -649.9f, -699.8f},  // Z2_OS_RN04b Z2_OS_RN04B_Ostegoth_Relic_Scarce
     {kRelic, kIconRelicLarge, 5, 36, 1, 365, 1, 19, 105, -15504.0f, -7488.0f, 2880.0f},  // Z2_OS_RN05c Z2_OS_RN05C_Ostegoth_Relic_Extremely_Rare
     {kRelic, kIconRelicSmall, 5, 42, 1, 176, 1, 99, 102, -26106.6f, 10271.9f, 5844.9f},  // Z2_Town_Int Z2_Twn_Trv_Ostegoth_Relic_Scarce
@@ -224,12 +224,12 @@ inline constexpr Spot kSpots[] = {
     {kStonebite, kIconStoneGold, 6, 46, 3, 39, 1, 518, 510, 21885.5f, 46191.9f, 2300.8f},  // Z3_LD_Rm10 Z3_LD_Rm10_BlkRootStone_Gold
     {kStonebite, kIconStoneRed, 6, 46, 2, 41, 0, 547, 612, 25403.5f, 49737.6f, 1197.9f},  // Z3_LD_Rm12 Z3_LD_Rm12_BlkRootStone_Red
     {kStonebite, kIconStoneGold, 6, 46, 3, 42, 0, 34, 913, 27033.3f, 47348.6f, 1681.8f},  // Z3_LD_Rm13 Z3_LD_RM13_BlkRootStone_Gold
-    {kStonebite, kIconStoneRed, 7, 47, 1, 70, 1, 53, 105, -0.4f, 3844.3f, 7848.2f},  // Z4_LD_05Pst Z4_LD_05_Pst_BlkRootStone_Red
     {kStonebite, kIconStoneRed, 7, 47, 1, 60, 1, 216, 105, -3144.4f, 2602.7f, 3264.3f},  // Z4_LD_06 Z4_LD_Rm06_BlkRootStone_Red
-    {kStonebite, kIconStoneRed, 7, 47, 1, 75, 3, 207, 105, -3910.1f, 340.4f, 7364.4f},  // Z4_LD_06Pst Z4_LD_06_pst_BlkRootStone_Red
-    {kStonebite, kIconStoneGold, 7, 47, 1, 77, 1, 92, 105, 3581.5f, 2226.7f, 8284.5f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_BlkRootStone_Gold
     {kStonebite, kIconStoneRed, 7, 47, 2, 89, 1, 25, 203, 3859.5f, -7513.0f, 3497.1f},  // Z4_LD_DT Z4_LD_01_BlkRootStone_Red
     {kStonebite, kIconStoneRed, 7, 47, 2, 89, 1, 26, 203, 2750.4f, -7583.8f, 3267.1f},  // Z4_LD_DT Z4_LD_01_BlkRootStone_Red_2
+    {kStonebite, kIconStoneRed, 7, 48, 1, 70, 1, 53, 508, -0.4f, 3844.3f, 7848.2f},  // Z4_LD_05Pst Z4_LD_05_Pst_BlkRootStone_Red
+    {kStonebite, kIconStoneRed, 7, 48, 1, 75, 3, 207, 506, -3910.1f, 340.4f, 7364.4f},  // Z4_LD_06Pst Z4_LD_06_pst_BlkRootStone_Red
+    {kStonebite, kIconStoneGold, 7, 48, 1, 77, 1, 92, 507, 3581.5f, 2226.7f, 8284.5f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_BlkRootStone_Gold
     {kGnome, kIconGnome, 3, 6, 2, 287, 1, 178, 305, 17538.8f, 8026.7f, 14195.8f},  // Z1_OS_06_06 Z1_OS_06_06_Gnome
     {kGnome, kIconGnome, 5, 21, 4, 281, 1, 341, 411, 11391.8f, 8561.1f, 1330.0f},  // Z2_LD_Rm11 Z2_LD_Rm11_MyGnomie
     {kGnome, kIconGnome, 6, 46, 2, 39, 1, 793, 410, 24094.0f, 48700.9f, 1084.0f},  // Z3_LD_Rm10 Z3_LD_Rm10_Gnome
@@ -409,6 +409,7 @@ inline constexpr Spot kSpots[] = {
     {kChest, kIconChest, 5, 18, -2, 393, 1, 55, 301, 26755.3f, -11570.2f, -3873.5f},  // Z2_OS_08_03 Z2_OS_08_N_KeyChest_01
     {kChest, kIconChest, 5, 18, -2, 393, 1, 61, 301, 27680.0f, -10176.0f, -3968.0f},  // Z2_OS_08_03 Z2_OS_08_03_Chest_Large_02
     {kChest, kIconChest, 5, 18, -2, 393, 1, 62, 301, 27808.0f, -10176.0f, -3968.0f},  // Z2_OS_08_03 Z2_OS_08_03_Chest_Large_01
+    {kChest, kIconChest, 5, 18, 1, 391, 1, 142, 106, 26149.3f, -23171.4f, -3192.3f},  // Z2_OS_08_04 chest_level_SL_Reward
     {kChest, kIconChest, 5, 18, -1, 394, 1, 37, 500, 28540.1f, -9486.5f, -2813.7f},  // Z2_OS_08_05 Z2_OS_08_05_Chest_02
     {kChest, kIconChest, 5, 18, -1, 394, 1, 38, 500, 28549.1f, -9363.5f, -2817.7f},  // Z2_OS_08_05 Z2_OS_08_05_Chest_01
     {kChest, kIconChest, 5, 19, 1, 330, 1, 2, 102, -23966.6f, 33238.1f, -7211.5f},  // Z2_Cat_Rm02 Z2_Cat_Rm02_Chest_Nrml_Loot_Large
@@ -495,7 +496,6 @@ inline constexpr Spot kSpots[] = {
     {kChest, kIconChest, 5, 33, 1, 319, 1, 105, 181819, 33216.0f, -32320.0f, -12484.0f},  // Z2_MD5_Rm18 Z2_MD5_Rm18_Chest_Nrml_Loot_Large
     {kChest, kIconChest, 5, 34, 1, 321, 1, 87, 202019, 33536.0f, -38208.0f, -12352.0f},  // Z2_MD5_Rm20 Z2_MD5_Rm20_Chest_Nrml_Loot_Large
     {kChest, kIconChest, 5, 35, -1, 267, 1, 111, 111111, 29531.4f, -50297.3f, -13037.0f},  // Z2_MD5_Rm11 Z2_MD5_Rm11_Prize
-    {kChest, kIconChest, 5, 36, 1, 391, 1, 142, 109, 26149.3f, -23171.4f, -3192.3f},  // Z2_OS_08_04 chest_level_SL_Reward
     {kChest, kIconChest, 5, 36, 1, 219, 2, 97, 1000, -22541.7f, -7163.9f, 3299.6f},  // Z2_OS_Cave POI_Cave_Chest_01_Nrml_Loot_Small_01
     {kChest, kIconChest, 5, 36, 1, 290, 1, 78, 101, -6336.0f, 20801.0f, -346.0f},  // Z2_OS_DT Z2_DeathTomb_Secret_Chest
     {kChest, kIconChest, 5, 36, 1, 290, 1, 342, 101, -6331.7f, 20541.9f, -203.2f},  // Z2_OS_DT chest_deathtomb_SkillPoint
@@ -564,15 +564,15 @@ inline constexpr Spot kSpots[] = {
     {kChest, kIconChest, 7, 47, 2, 74, 1, 188, 204, 1384.3f, -10114.1f, 3475.8f},  // Z4_LD_00 Z4_LD_Chest_DLC_Crow_Armor
     {kChest, kIconChest, 7, 47, 1, 59, 1, 69, 105, 1014.9f, 2726.8f, 3200.9f},  // Z4_LD_05 Z4_LD_Rm05_Loot_Medium_01
     {kChest, kIconChest, 7, 47, 1, 60, 1, 14, 106, -3648.0f, 1471.3f, 2847.8f},  // Z4_LD_06 Z4_LD_Rm06_Chest_Key
-    {kChest, kIconChest, 7, 47, 1, 75, 3, 209, 105, -3777.6f, -536.2f, 6940.9f},  // Z4_LD_06Pst Z4_LD_RM06_Pst_Chest_Rare
-    {kChest, kIconChest, 7, 47, 1, 73, 1, 1221, 105, 0.0f, 7579.5f, 7373.9f},  // Z4_LD_08Pst Z4_LD_08Pst_Chest_Rare
     {kChest, kIconChest, 7, 47, 2, 89, 1, 39, 203, 5004.7f, -7585.0f, 2853.9f},  // Z4_LD_DT Z4_LD_DT_Chest_Rare_Abyssal
     {kChest, kIconChest, 7, 47, 2, 89, 1, 50, 203, 5435.2f, -7583.2f, 3030.4f},  // Z4_LD_DT chest_deathtomb_skillpoint
     {kChest, kIconChest, 7, 48, -1, 70, 1, 21, 405, -1456.0f, 3776.0f, 6803.0f},  // Z4_LD_05Pst Z4_LD_Rm05Pst_Loot_Medium_02
     {kChest, kIconChest, 7, 48, -1, 70, 1, 30, 405, 1456.0f, 3776.0f, 6803.0f},  // Z4_LD_05Pst Z4_LD_Rm05Pst_Loot_Medium_01
+    {kChest, kIconChest, 7, 48, 1, 75, 3, 209, 506, -3777.6f, -536.2f, 6940.9f},  // Z4_LD_06Pst Z4_LD_RM06_Pst_Chest_Rare
     {kChest, kIconChest, 7, 48, 1, 75, 3, 289, 506, -3261.7f, -534.9f, 7040.9f},  // Z4_LD_06Pst Z4_LD_06_chest_normal_loot_medium
     {kChest, kIconChest, 7, 48, 1, 77, 1, 81, 507, 3490.6f, 3253.0f, 6783.5f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_Chest_Map
     {kChest, kIconChest, 7, 48, 1, 77, 1, 96, 507, 3104.0f, 1600.0f, 7296.0f},  // Z4_LD_07Pst Z4_LD_Rm07Pst_Chest_Loot_Large_01
+    {kChest, kIconChest, 7, 48, 1, 73, 1, 1221, 508, 0.0f, 7579.5f, 7373.9f},  // Z4_LD_08Pst Z4_LD_08Pst_Chest_Rare
     {kChest, kIconChest, 7, 50, 1, 89, 1, 21, 109, 3472.0f, -7136.0f, 2880.0f},  // Z4_LD_DT Z4_DeathTomb_Large_01
     {kChest, kIconChest, 7, 50, 1, 89, 1, 22, 109, 3472.0f, -8032.0f, 2880.0f},  // Z4_LD_DT Z4_DeathTomb_Large_02
     {kChest, kIconChest, 7, 50, 1, 89, 1, 23, 109, 4559.4f, -7131.8f, 2879.8f},  // Z4_LD_DT Z4_DeathTomb_medium_01
