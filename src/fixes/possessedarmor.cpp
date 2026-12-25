@@ -8,7 +8,8 @@
 //   - The test (inline hook) also says yes to armor. So Demonheart counts for armor as it does for weapons.
 //   - The chance (mid hook before the table's value is read): armor entries have none, they get the Weapons table's.
 //   - The name (always on: such armor stays in the save when the setting is off): a possessed item gets the name for its
-//     rarity (EquippableItem::getName), which armor doesn't have: the name was empty. It keeps its generated name.
+//     rarity (EquippableItem::getName), which armor doesn't have: the name was empty. It gets its generated name with
+//     "Possessed" in front, as the game's own ("Possessed Mace"); the inventory turns that into the red "... (Possessed)" as for weapons.
 
 #include "fixes/possessedarmor.h"
 
@@ -16,11 +17,15 @@
 #include <atomic>
 #include <cstdint>
 #include <format>
+#include <string>
+#include <utility>
 
 #include <safetyhook.hpp>
 
 #include "config.h"
 #include "fixes/appearance.h"
+#include "fixes/cutweapons.h"
+#include "fixes/itemhelp.h"
 #include "inlinehook.h"
 #include "log.h"
 #include "memory.h"
@@ -34,7 +39,12 @@ using Test_t = bool(__fastcall*)(void*);
 using Rarity_t = int(__fastcall*)(void*);
 
 SafetyHookInline g_testHook;
-SafetyHookMid g_rollHook, g_nameHook;
+SafetyHookMid g_rollHook, g_nameHook, g_nameEndHook;
+using NameCtor_t = void*(__fastcall*)(void*, const char*, bool);
+using NameDtor_t = void(__fastcall*)(void*);
+NameCtor_t g_nameCtor = nullptr;
+NameDtor_t g_nameDtor = nullptr;
+thread_local void* t_naming = nullptr;  // possessed armor whose name is being made
 Rarity_t g_rarity = nullptr;  // the item's own, else its description's (0x1405C389C)
 std::atomic<bool> g_on{false}, g_ready{false};
 std::atomic<int> g_testChance{-1};
@@ -76,7 +86,30 @@ void OnRoll(safetyhook::Context& ctx) {  // at `mov edx, [rbp+188h]` (the table'
 }
 
 void OnName(safetyhook::Context& ctx) {  // at `test al, al` after "is it possessed"; rdi = the item
-    if ((ctx.rax & 0xFF) && pa::IsArmor(appearance::SlotOf(reinterpret_cast<void*>(ctx.rdi)))) ctx.rax &= ~uintptr_t{0xFF};
+    if ((ctx.rax & 0xFF) && pa::IsArmor(appearance::SlotOf(reinterpret_cast<void*>(ctx.rdi)))) {
+        ctx.rax &= ~uintptr_t{0xFF};
+        t_naming = reinterpret_cast<void*>(ctx.rdi);
+    }
+}
+
+void SwapName(uint64_t* name, const char* text) {
+    __try {
+        uint64_t made = 0;
+        g_nameCtor(&made, text, false);
+        std::swap(*name, made);
+        g_nameDtor(&made);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void OnNameEnd(safetyhook::Context& ctx) {  // rbx -> the finished Name, rdi = the item
+    if (!t_naming) return;
+    bool ours = std::exchange(t_naming, nullptr) == reinterpret_cast<void*>(ctx.rdi);
+    const char* text = ours && ctx.rbx ? itemhelp::NameString(reinterpret_cast<void*>(ctx.rbx)) : nullptr;
+    if (!text) return;
+    // The generator makes a text key per combination ("$Item.Armor.Pre3Rank4.FeetType3.Suf0"): its text in the game's language.
+    std::string made = *text == '$' ? cutweapons::Localize(text) : text;
+    if (std::string name = pa::Name(made); !name.empty()) SwapName(reinterpret_cast<uint64_t*>(ctx.rbx), name.c_str());
 }
 }  // namespace
 
@@ -95,6 +128,12 @@ void Install() {
     uintptr_t possess = memory::Resolve(patches::kPossessItem), roll = memory::Resolve(patches::kPossessionRoll);
     uintptr_t name = memory::Resolve(patches::kPossessedName);
     if (name) g_nameHook = safetyhook::create_mid(reinterpret_cast<void*>(name), &OnName);
+    g_nameCtor = reinterpret_cast<NameCtor_t>(memory::Resolve(patches::kNameCtor));
+    if (uintptr_t site = memory::Resolve(patches::kInventoryFind))
+        if (*reinterpret_cast<const uint8_t*>(site + 0xB9) == 0xE8) g_nameDtor = reinterpret_cast<NameDtor_t>(memory::RelTarget(site + 0xB9, 1, 5));
+    if (auto* end = reinterpret_cast<uint8_t*>(name + patches::kPossessedNameEnd);
+        g_nameHook && g_nameCtor && g_nameDtor && end[0] == 0x48 && end[1] == 0x8B && end[2] == 0xC3)
+        g_nameEndHook = safetyhook::create_mid(end, &OnNameEnd);
     uintptr_t test = 0;
     if (possess && *reinterpret_cast<const uint8_t*>(possess + patches::kPossessItemTestCall) == 0xE8)
         test = memory::RelTarget(possess + patches::kPossessItemTestCall, 1, 5);
@@ -107,6 +146,6 @@ void Install() {
     }
     Reload();
     logger::Info("PossessedArmor: {} ({}), names {}", g_ready ? "installed" : "NOT installed", g_on ? "on" : "off",
-                 g_nameHook ? "on" : "NOT hooked");
+                 g_nameEndHook ? "on" : g_nameHook ? "without \"Possessed\"" : "NOT hooked");
 }
 }  // namespace fixes::possessedarmor

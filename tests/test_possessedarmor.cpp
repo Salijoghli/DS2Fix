@@ -19,6 +19,13 @@ TEST_CASE("possessed armor: which items") {
     CHECK(CanPossess(true, false, 4, 0));         // weapons as ever
 }
 
+TEST_CASE("possessed armor: its name") {
+    CHECK(Name("Wanderer Shroud") == "Possessed Wanderer Shroud");
+    CHECK(Name("Possessed Wanderer Shroud").empty());
+    CHECK(Name("$Item.Armor.PickupTitle").empty());
+    CHECK(Name("").empty());
+}
+
 TEST_CASE("possessed armor: how often") {
     CHECK(Chance(true, 1, -1, -1) == kChance);
     CHECK(Chance(true, 1, 0, -1) == 0);    // a table that says never

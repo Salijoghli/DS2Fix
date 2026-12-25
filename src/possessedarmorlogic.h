@@ -1,4 +1,7 @@
 #pragma once
+#include <string>
+#include <string_view>
+
 // Rules of possessed armor (fixes/possessedarmor.cpp).
 namespace possessedarmor {
 inline constexpr int kArmorSlots = 4;  // appearancelist::kSlots: shoulders, chest, gloves, boots; then the weapons
@@ -18,5 +21,12 @@ inline int Chance(bool on, int slot, int table, int test) {
     if (!on || !IsArmor(slot)) return table;
     if (test >= 0) return test;
     return table < 0 ? kChance : table;
+}
+
+// The name of possessed armor, like the game's "Possessed Mace" ("" = leave it: a text key, or it says so already).
+inline std::string Name(std::string_view made) {
+    constexpr std::string_view kWord = "Possessed ";
+    if (made.empty() || made.front() == '$' || made.starts_with(kWord)) return {};
+    return std::string(kWord) + std::string(made);
 }
 }  // namespace possessedarmor

@@ -1973,6 +1973,7 @@ inline constexpr int kPossessionRollChance = 0x188;
 
 // EquippableItem::getName (0x140673EE0): `test al, al` after its call of "is it possessed" (rdi = the item). Mid hook.
 inline constexpr PatchSpec kPossessedName{"loot.possessedName", "48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85 C0 00 00 00 48 8B 0D", 8, 0x673F76, 0};
+inline constexpr int kPossessedNameEnd = 0xDE;  // from there: `mov rax, rbx` (48 8B C3), where every way through ends (rbx = the Name)
 
 // EquippableItem::onPickup (0x14066E54C, vtable slot of every equippable item class; also called directly from
 // 0x140667377): runs Item::onPickup (0x1405C27E4: re-levels scaling items, raises the onPickup / onItemPickup script
