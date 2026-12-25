@@ -67,6 +67,7 @@
 #include "fixes/dollrotate.h"
 #include "fixes/possessedframe.h"
 #include "fixes/envvolume.h"
+#include "fixes/remains.h"
 #include "fixes/resolution.h"
 #include "fixes/sacrifice.h"
 #include "fixes/shadows.h"
@@ -1119,6 +1120,7 @@ void Execute(void* movie, const std::string& raw) {
         if (name == "enemywins") gearscroll::SetEnemyWins(on);
         else if (name == "splitgrip") gearscroll::SetSplitGrip(on);
         else if (name == "aimscale") gun::SetAimTargetScaleFix(on);
+        else if (name == "bonepass") remains::SetEnabled(on);
         else if (name == "splitstill") gearscroll::SetSplitStill(on);
         else if (name == "nounder") gearscroll::SetClearUnder(on);
         else if (name == "captionlog") captions::SetLogEvents(on);
