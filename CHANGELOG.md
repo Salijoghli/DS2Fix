@@ -46,6 +46,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   as `[Enemy attack]`, in the subtitles' size, colour and box.
 - **Flash reduction** (Accessibility > Vision, off by default): lightning, explosions and white flashes brighten the picture
   only a little at a time.
+- **DS2Fix version while playing**: small, in the top right corner of the screen. It is part of the HUD: hidden in menus, scenes and with the HUD key.
 
 ### Changes
 - **Stop light popping** (Graphics) is on by default and no longer part of the graphics presets: lights stay steady while the camera

@@ -45,7 +45,8 @@ controller.
 - Rest the mouse on a row to see a short explanation.
 - A * after a name means that the change applies after you restart the game. Most other changes apply right away.
 - Back (Esc, or B on a controller) returns to the menu you came from.
-- Your DS2Fix version is in the top right corner of the page.
+- Your DS2Fix version is in the top right corner of the page and, small, of the screen while
+  playing (part of the HUD: the HUD key hides it).
 
 Changes are saved to `DS2Fix.ini` at once. You can also edit that file with a text editor while the game is closed;
 each setting is explained there. A few settings are only in that file. The lists below say so.
