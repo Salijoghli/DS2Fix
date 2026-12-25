@@ -418,16 +418,15 @@ TEST_CASE("every Mod Settings row has a short tooltip (the help's first sentence
     }
 }
 
-// The item name tags were checked in game (2026-12-09): available, rows editable; the rarity word on by default (user's
-// choice), the level marker off.
-TEST_CASE("item name tags are available; rarity on, level marker off by default") {
+// The item name tags were checked in game (2026-12-09): available, rows editable; both on by default.
+TEST_CASE("item name tags are available and on by default") {
     CHECK(fixes::menutext::ItemTagsAvailable());
     for (const wchar_t* key : {L"RarityName", L"LevelMarker"}) {
         CAPTURE(settings::Narrow(key));
         auto& s = Find(L"ItemPanel", key);
         CHECK(s.enabled == nullptr);
         CHECK(s.disabledHint == nullptr);
-        CHECK(s.def == (std::wstring(key) == L"RarityName" ? 1 : 0));
+        CHECK(s.def == 1);  // both on by default
     }
 }
 

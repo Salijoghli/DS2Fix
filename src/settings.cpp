@@ -650,7 +650,7 @@ std::vector<Setting> Build() {
         add({kText, L"ItemPanel", L"LevelMarker", "Mark too-high levels",
              "Items whose required level is above Death's get \"level too high\" after their name, not only a red "
              "level number.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
         constexpr const char* kSubs = "Accessibility/Subtitles";
         add({kSubs, L"Subtitles", L"Size", "Subtitle size",
              "Size of the subtitles (dialogue and cutscenes) in percent of the game's. Longer lines wrap into more "

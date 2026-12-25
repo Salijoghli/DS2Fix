@@ -52,7 +52,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **DS2Fix version while playing**: small, in the top right corner of the screen. It is part of the HUD: hidden in menus, scenes and with the HUD key.
 
 ### Changes
-- **Cut weapons in chests** (General > Shops and loot) are on by default. A `DS2Fix.ini` from before keeps its own value.
+- **On by default now**: **Cut weapons in chests** (General > Shops and loot) and **Mark too-high levels** (Accessibility > Text). A `DS2Fix.ini` from before
+  keeps its own values.
 - **Naming a fully upgraded possessed item** has a window of its own in the game's style, instead of typing over the item's name in the panel. An item can
   be named once.
 - **Stop light popping** (Graphics) is on by default and no longer part of the graphics presets: lights stay steady while the camera
