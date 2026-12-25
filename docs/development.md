@@ -3592,7 +3592,9 @@ length of the call and put back right after, so the game streams and creates the
 everything after (merge, held, stowed, trails), while the item itself (stats, modifiers, name, merge slot, stow
 points, effects) stays the real one. Weapons only take looks of their own class, so the moves and the stow points fit.
 In the inventory, DS2Fix adds its rows to the game's own item popup while the movie builds it (the popup's row list is extended before the list shows it) and takes the clicks on them. After a re-load DS2Fix runs the weapon's show / stow placement again (the game skips it while the weapon's state hasn't changed, which left a re-loaded weapon hanging nowhere visible). When the setting changes, or an item was loaded before the player existed, DS2Fix makes the game load the item's
-visual again (its own unload / load, which also rebuilds the weapon's trail effects). The looks (201 armor pieces in
+visual again (its own unload / load, which also rebuilds the weapon's trail effects). After a trip to another area Death's worn pieces load before their container has its
+owner, so an equipped piece without one counts as his; a piece that still ends on the wrong look is loaded again (`src/lookretrylogic.h`: at most three
+fails in a row). The looks (201 armor pieces in
 51 sets, 194 weapon models) come from the item descriptions in `scripts.obsp` (`src/appearancelist.h`). Details in
 `src/fixes/appearance.cpp`.
 

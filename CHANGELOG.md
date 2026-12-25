@@ -56,6 +56,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   intro ones under **General**, **Try Vulkan again** is by the renderer. `DS2Fix.ini` stays as it was.
 
 ### Fixes
+- **Looks from Appearance stay**: after a trip to another area, Death wore his armor's own look again until the setting was changed.
+- **Collectibles on the map**: eight were listed on the wrong map and got no icon where they are, among them the Lost Relic at the dock
+  below the Gilded Arena, two in the Kingdom of the Dead and five in the past of The Black Stone.
 - A black area with straight edges behind the title menu, with some saves: the area's ambient light was cut off where it reached past
   the camera's view distance.
 - **Skeleton bones no longer stop Death**: a killed skeleton's bones lie around for a few seconds, and a few of them together
