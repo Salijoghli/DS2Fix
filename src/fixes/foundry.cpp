@@ -42,9 +42,9 @@
 // HasHeartStoneRm12 when it takes the stone, so the stone's own position tells "never picked up" from "already in the
 // guardian"), Karn not in an HS_ state.
 //
-// The first heartstone (Rm08) also starts Karn's walk from the stone's onGround, but that event also drives the room's
-// crumble (ModSysContainerModule Z1_LD_Rm08_RoomCrumble) and the lava escape, so re-firing it isn't a clean retry: left
-// alone (docs/development.md, known bug #38).
+// The first heartstone (Rm08) also starts Karn's walk from the stone's onGround (Youngin_Rm08_VS), but that event drives the
+// room's crumble and the lava (Z1_LD_Rm08_Heartstone_VSM) and a scene (Z1_LD_Rm08_Heartstone_Cine_VSM) too. The retry fires
+// it so that only Youngin_Rm08_VS hears it (FireOnlyFor): Karn walks, picks the stone up and follows, the room stays as it is.
 //
 // Karn stuck far from Death (#37): logged only (foundrylogic::KarnWatch), see docs/development.md, known game bugs.
 #include "fixes/foundry.h"
@@ -101,12 +101,16 @@ struct Stone {
     bool checkSpot;        // the stone must lie on its room's floor (hang = where it hangs, worlds.bin)
     foundrylogic::Vec3 hang;
     bool demoFlag;         // after the pickup: the Rm06 socket's DEMO flag (second stone only)
+    const char* only = nullptr;  // the event drives more than Karn's walk: only this level script hears it again
 };
 const Stone kStones[] = {
     {"second", "Youngin_Rm11_HeartStone", "onGhostHookImpactEvent", "Z1_LD_Rm11_HeartstoneOnGround",
      "Z1_LD_Rm11_Second_Heartstone_Obtained", "HasHeartStoneRm11", "Z1_LD_Rm06_Heartstone_02_Placed", false, {}, true},
     {"third", "Youngin_Rm12_HeartStone", "onGround", "Z1_LD_Rm12_HeartstoneOnGround", "Z1_LD_Rm12_HeartstoneOnGround",
      "HasHeartStoneRm12", "Z1_LD_BossConstructed", true, {3200.f, -53056.f, 14012.f}, false},
+    {"first", "Youngin_Rm08_HeartStone", "onGround", "Z1_LD_Rm08_HeartstoneOnGround",
+     "Z1_LD_Rm08_HeartstoneOnGround", "HasHeartStoneRm08", "Z1_LD_Rm06_Heartstone_01_Placed", true,
+     {-6494.8f, -46523.5f, 12771.2f}, false, "Youngin_Rm08_VS"},
 };
 constexpr int kNumStones = sizeof(kStones) / sizeof(kStones[0]);
 // Where the game's own catch-up (_Karn_CatchUp_VSM) notes Karn as trapped; logged with a stuck Karn.
@@ -172,6 +176,62 @@ int Fire(void* obj, const char* event) {  // 1 / 0 = the game's result, -1 = fai
         g_nameCtor(&n, event, false);
         r = g_exec(obj, &n) ? 1 : 0;
         g_nameDtor(&n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        r = -1;
+    }
+    return r;
+}
+
+// An object's event listeners (executeEvent, 0x140118E70, walks them): a list at object +0x70. The listeners of a level
+// script (visscriptmodulesystem) each point to a module of it: container at +0xA0, its array at +0x38, count +0x40 (as visScriptCall
+// 0x14095EBD0 walks them).
+struct Listener {
+    void* object;
+    void* native;
+    Listener* next;
+    uint8_t removed;
+};
+constexpr int kListeners = 0x70;
+constexpr int kListenerModule = 0xD0;  // a level script's listener object: the module it works for
+constexpr int kScriptModules = 0xA0, kModuleArray = 0x38, kModuleCount = 0x40;
+constexpr int kMaxListeners = 64, kMaxModules = 4096;
+
+// Fires an event on obj so that only the listeners of one level script hear it (and obj's own handler): the others are
+// taken off the list for the call and put back in front afterwards. The game's own nodes stay in use: a listener that
+// leaves or joins during the call is handled by the game as always. 1 / 0 = the game's result, -1 = failed, -2 = that script has
+// no listener here (nothing fired).
+int FireOnlyFor(void* obj, const char* event, void* script) {
+    Name n = 0;
+    int r = -1;
+    __try {
+        auto** head = reinterpret_cast<Listener**>(static_cast<char*>(obj) + kListeners);
+        auto* box = *reinterpret_cast<char**>(static_cast<char*>(script) + kScriptModules);
+        if (!box) return -2;
+        void** modules = *reinterpret_cast<void***>(box + kModuleArray);
+        const int count = *reinterpret_cast<int*>(box + kModuleCount);
+        if (!modules || count <= 0 || count > kMaxModules) return -2;
+        Listener* mine[kMaxListeners];
+        Listener* rest[kMaxListeners];
+        int nm = 0, nr = 0, all = 0;
+        for (Listener* l = *head; l; l = l->next) {
+            if (++all > kMaxListeners) return -2;
+            bool own = false;
+            void* module = *reinterpret_cast<void**>(static_cast<char*>(l->object) + kListenerModule);
+            for (int i = 0; i < count && !own; ++i) own = module && modules[i] == module;
+            if (own) mine[nm++] = l;
+            else rest[nr++] = l;
+        }
+        if (!nm) return -2;
+        for (int i = 0; i < nm; ++i) mine[i]->next = i + 1 < nm ? mine[i + 1] : nullptr;
+        for (int i = 0; i + 1 < nr; ++i) rest[i]->next = rest[i + 1];
+        *head = mine[0];
+        g_nameCtor(&n, event, false);
+        r = g_exec(obj, &n) ? 1 : 0;
+        g_nameDtor(&n);
+        if (nr) {
+            rest[nr - 1]->next = *head;  // whatever the list is now
+            *head = rest[0];
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         r = -1;
     }
@@ -319,9 +379,10 @@ void StepStone(int i, void* world, void* karn, double now, double dt) {
     }
     if (!ss.rescue.Step(s, true, dt)) return;
     std::string karnBefore = ObjText("Karn", karn), stoneBefore = ObjText("stone", stone);
-    int r = Fire(stone, st.event);
+    void* script = st.only ? Find(world, st.only) : nullptr;
+    int r = !st.only ? Fire(stone, st.event) : script ? FireOnlyFor(stone, st.event, script) : -2;
     logger::Info("Foundry: Karn never picked up the {} heartstone; asking him again ({} on {}: {}; {}; {})", st.label,
-                 st.event, st.name, r < 0 ? "call FAILED" : "sent", karnBefore, stoneBefore);
+                 st.event, st.name, r == -2 ? "NOT sent, Karn's script doesn't listen" : r < 0 ? "call FAILED" : "sent", karnBefore, stoneBefore);
     if (r >= 0) ss.firedAt = now;
     ++ss.fires;
 }
@@ -438,6 +499,6 @@ void Install() {
         return;
     }
     framelimiter::AddTickListener(OnTick);
-    logger::Write("Foundry: heartstone fix installed (second and third heartstone; Karn watch)");
+    logger::Write("Foundry: heartstone fix installed (all three heartstones; Karn watch)");
 }
 }  // namespace fixes::foundry

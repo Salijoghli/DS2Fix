@@ -80,7 +80,7 @@ These are always on and have no settings.
 
 | Fix | What it does |
 |---|---|
-| The Foundry: heartstones | Karn sometimes never picks up the second or third heartstone. When the stone has been on the ground for 30 seconds, DS2Fix asks him again, and he follows you as usual. The first heartstone is not covered. |
+| The Foundry: heartstones | Karn sometimes never picks up one of the three heartstones. When the stone has been on the ground for 30 seconds, DS2Fix asks him again, and he follows you as usual. |
 | The Bloodless | Some players had the quest stay at 2 of 3. DS2Fix now also counts a Bloodless that something other than Death killed. One that already died uncounted in a save can't be brought back. |
 | Push balls in the Drenchfort and the Abyssal Forge | A ball that fell out of its room, or that is stuck, goes back to its place. A solved puzzle is never undone, and a ball you hold is never moved. In the Shadow Helm the ball that wedges on the rotating bridge goes back after 60 seconds. |
 | Stuck enemies in arena fights | The gates of an arena stay shut until every enemy is dead. An enemy stuck where Death can't reach it is moved back into the arena after 20 to 30 seconds and fights on. Only fights whose enemies are spawned are covered. |
