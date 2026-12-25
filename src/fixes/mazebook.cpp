@@ -5,7 +5,7 @@
 //
 // Added:
 //   - a list of the way through all ten levels, to the stairs and to the secret room, and what the maze gives, over the
-//     rules; opened and closed with a prompt of its own (Y, Tab, a click). The window's script sets only Accept and Back
+//     rules. A way is shown once its scroll is in the inventory (they stay there), "?" before that; opened and closed with a prompt of its own (Y, Tab, a click). The window's script sets only Accept and Back
 //     and the movie does nothing with that key, so the three prompts are shown through navbar::SetPrompts;
 //   - a fix for the game's marks: every row reads "Complete" and "Secret", finished or not. The row's code hides them
 //     only if (m_Background != null), and the row has no part with that name. The data behind the rows is right
@@ -23,6 +23,7 @@
 #include <format>
 #include <string>
 
+#include "fixes/cheats.h"
 #include "fixes/foundry.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
@@ -59,6 +60,7 @@ std::atomic<DWORD> g_gameThread{0};
 // Game thread.
 void* g_window = nullptr;
 bool g_open = false, g_failed = false, g_prompts = false, g_arbiterDone = false;
+mz::Found g_found;  // read when the book opens
 int g_marked = -1;  // the row that is marked in the list
 std::string g_marks;
 int g_logs = 0;
@@ -90,6 +92,8 @@ bool Build(void* root) {
         return true;
     };
     if (!put(kList, "title", kPad, kRight, kTitleY, kTitleSize, kWhite, kPrompt) ||
+        !put(kList, "found", kPrizeX, kRight, kTitleY + (kTitleSize - kSize) * 0.6, kSize, kGrey,
+             std::format("Scrolls: {} / {}", g_found.Count(), 2 * mz::kLevels)) ||
         !put(kList, "way", kWayX, kSecretX, kHeadY, kSize, kGrey, "Stairs") ||
         !put(kList, "secret", kSecretX, kPrizeX, kHeadY, kSize, kGrey, rename::Translate("$UI.Arbiter.Secret")) ||
         !put(kList, "prize", kPrizeX, kRight, kHeadY, kSize, kGrey, "Reward"))
@@ -113,11 +117,12 @@ bool Build(void* root) {
             break;
         }
         const mz::Level& l = mz::kTable[i];
-        const std::string way = mz::Directions(l.way, letters), secret = mz::Directions(l.secret, letters);
+        const std::string way = g_found.have[i][0] ? mz::Directions(l.way, letters) : mz::kUnknown;
+        const std::string secret = g_found.have[i][1] ? mz::Directions(l.secret, letters) : mz::kUnknown;
         const std::string prize = l.prize ? rename::Translate(l.prize) : "Large chest";
         if (!put(row, "level", kPad, kWayX, y, size, kGrey, rename::Translate("$UI.Arbiter.Level" + std::to_string(i + 1))) ||
-            !put(row, "way", kWayX, kSecretX, y, size, kWhite, way) ||
-            !put(row, "secret", kSecretX, kPrizeX, y, size, kWhite, secret) ||
+            !put(row, "way", kWayX, kSecretX, y, size, g_found.have[i][0] ? kWhite : kGrey, way) ||
+            !put(row, "secret", kSecretX, kPrizeX, y, size, g_found.have[i][1] ? kWhite : kGrey, secret) ||
             !put(row, "prize", kPrizeX, kRight, y, size, l.prize ? kBlue : kGrey, prize))
             return false;
         Log(std::format("level {}: {} | {} | {}", i + 1, way, secret, prize));
@@ -200,6 +205,8 @@ void Tick() {
         g_open = g_failed = false;
         g_marks.clear();
         g_toggle.store(false);
+        for (int i = 0; window && i < 2 * mz::kLevels; ++i)
+            g_found.have[i / 2][i % 2] = cheats::dev::Holds(mz::ScrollItem(i / 2, i % 2 != 0).c_str()) > 0;
         if (window) g_arbiterDone = foundry::SaveFlag("Z2_MD5", "Z2_MD5_Rm11_Enc_Complete") == "True";
     }
     const bool prompts = window && !g_failed;

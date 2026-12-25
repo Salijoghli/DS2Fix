@@ -19,7 +19,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Letters on stones** (Accessibility > Vision, off by default): P, M or R on Blackroot's three kinds of stones, which
   otherwise differ only in colour, and the name of the stone you are on. Also on while the colour-blind filter is on.
 - **The Soul Arbiter's Maze tells you the way**: **Directions** (Y, Tab or a click) in the book at its entrance lists all ten
-  levels: the way to the stairs, the way to the secret room and what waits there.
+  levels and what waits in their secret rooms. The way to the stairs or to the secret room shows once you have found its
+  scroll (the game itself tells it only once, when you pick the scroll up).
 - **Ostegoth shows what a Lost Relic gives** before you sell it: gilt, health and wrath, or skill points, for the relics you
   have and for a single one. More Info has the extra for the last of its kind.
 

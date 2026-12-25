@@ -32,6 +32,17 @@ TEST_CASE("mazebook: only the maze's levels have no map") {
 TEST_CASE("mazebook: scroll keys") {
     CHECK(ScrollKey(0, false) == "$Item.Quest.MazeScroll_Level01.PickupDetails");
     CHECK(ScrollKey(9, true) == "$Item.Quest.MazeScroll_Level10_Special.PickupDetails");
+    CHECK(ScrollItem(0, false) == "items/item_arbiter_maze_scroll_level_01");
+    CHECK(ScrollItem(9, true) == "items/item_arbiter_maze_scroll_level_10_special");
+}
+
+TEST_CASE("mazebook: scrolls found") {
+    Found f;
+    CHECK(f.Count() == 0);
+    f.have[0][0] = f.have[4][1] = true;
+    CHECK(f.Count() == 2);
+    for (auto& level : f.have) level[0] = level[1] = true;
+    CHECK(f.Count() == 2 * kLevels);
 }
 
 TEST_CASE("mazebook: directions in the game's language") {
