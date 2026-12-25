@@ -51,6 +51,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the tab icons no longer has an empty end when you play with the keyboard.
 - **Controller remapping**: the prompts in the game (the button over Talk, "Switch Forms" and the others) show the button you
   gave the action, not the game's own one.
+- **White screen after leaving a menu**: players reported that the white wipe that closes the inventory or the map can stay on
+  the screen for good, with no button working. It happens when the game loads faster than the wipe gets ready; DS2Fix now waits for it.
+- **Teleport Slash goes to the enemy you locked on to**, also when that enemy stands higher or lower than Death and another one
+  is closer to his height. The game often picked the other one.
 - **Blackroot on wide screens**: the black bar behind his name goes on to the screen's edge, as in the other menus.
 
 ## v1.0.0

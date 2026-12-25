@@ -74,6 +74,7 @@ These are always on and have no settings.
 | Hang when closing | Closing the game right after skipping the opening story video could hang it. It now closes after 2 seconds at the latest. |
 | Rare crash when closing the game or leaving an area | Some glowing objects released their light twice, which crashed the game now and then. |
 | Green screen in cutscenes | A cutscene video whose sound never starts showed only a green screen with subtitles. After 2.5 seconds it now plays without its sound. |
+| White screen after a menu | Players reported that the white wipe that closes the inventory or the map can stay on the screen, with no button working. It happens when the game loads faster than the wipe gets ready. DS2Fix waits for it. |
 | Invisible menu | Opening two menus at once could leave one invisible while it held the controls. Such a menu is closed after a second, and you are back in the game. |
 
 **Quests and progress**
@@ -88,7 +89,7 @@ These are always on and have no settings.
 | Scenes that never end | A scene that is over but still running after 5 seconds, such as the Guardian scene after the Heart of the Mountain boss, now ends properly and the game goes on. |
 | Uriel's barriers on Earth | A barrier that is still up 10 seconds after her scene is taken down while Death is in the room. |
 | GnoMAD | If all four gnome statues were found but the Serpent Tome letter came empty, you get the Gnomad scythe and the quest is completed. This also works on saves where it already happened. |
-| Phasewalker after Lilith | The Phasewalker works at the next portal at once. Before, you had to quit and continue. |
+| Phasewalker after Lilith | Players of the original game reported that it did not work at the first portal until they reloaded. DS2Fix equips it again after her scene, as a reload does. |
 | Possessed weapon levels | Dropping a fully levelled possessed weapon and picking it up again no longer gives it 5 more levels. Weapons levelled this way before keep their stats. |
 | Chests from level 21 on | From level 21 the game's chests rolled early-game rarities again: a medium chest gave mostly Common gear. They now keep the odds of levels 17 to 20. Item level, stats, gilt and enemy drops stay as they are. |
 | BFA achievement | It unlocks once every other achievement is unlocked on Steam. The game's own count could stay one short. |
@@ -97,9 +98,10 @@ These are always on and have no settings.
 
 | Fix | What it does |
 |---|---|
-| Climbing at high frame rates | Players reported that Death gets stuck on climbable walls, such as the vines in the Land of the Dead, at very high frame rates. DS2Fix measures his movement by time instead of by frame there. |
+| Climbing at high frame rates | Players reported that Death gets stuck on climbable walls, such as the vines in the Land of the Dead, at very high frame rates. DS2Fix measures his movement by time instead of by frame there, and also when he moves slowly along a wall. |
 | Death Grip swings at low frame rates | A single slow frame could make Death miss the moment to swing, so he hung on the hook and fell. He now swings a frame later instead. |
 | Quick presses at low frame rates | A key or button pressed and let go between two frames was lost. It now counts. |
+| Teleport Slash on the locked enemy | With an enemy locked on, Death's Teleport Slash goes to that enemy, also when they stand higher or lower than he does. The game often picked another one. |
 | Easier jump off poles | Jump alone now jumps backwards off a pole or climbable pillar. Holding the stick away from the pole and pressing Jump works anywhere on it. |
 | Skeleton bones | The loose bones of a killed skeleton could stop Death like a wall. He walks through them now. Living enemies block him as always. |
 

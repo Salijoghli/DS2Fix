@@ -108,4 +108,5 @@ struct PhotoState {
     uint32_t filterRuns;  // look passes drawn (counts up)
 };
 PhotoState GetPhotoState();
+void SetTestRaysFix(bool on);  // dev sw=rays: off = the god rays as the game draws them
 }  // namespace fixes::postfx

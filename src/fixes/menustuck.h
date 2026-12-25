@@ -23,4 +23,5 @@ void Describe(char* out, size_t cap);
 // Probe only (game thread): the active menu window counts as drawing nothing and the HUD as shown, so the fix can be
 // seen closing it (the real case needs the two-menu race).
 void TestSimulateHidden(bool on);
+void SetTestEnabled(bool on);  // dev sw=menustuck: off = a hidden menu stays (the game's way)
 }  // namespace fixes::menustuck

@@ -16,14 +16,11 @@
 #include "config.h"
 #include "diag/diag.h"
 #include "devplaces_list.h"
-#include "fixes/tpslash.h"
 #include "fixes/camera.h"
 #include "fixes/captions.h"
-#include "fixes/climb.h"
 #include "fixes/polejump.h"
 #include "fixes/devtools.h"
 #include "fixes/dollrotate.h"
-#include "fixes/gearscroll.h"
 #include "fixes/shop.h"
 #include "fixes/possessedframe.h"
 #include "fixes/framelimiter.h"
@@ -34,7 +31,6 @@
 #include "fixes/envvolume.h"
 #include "fixes/savebackup.h"
 #include "fixes/worldmap.h"
-#include "fixes/transition.h"
 #include "log.h"
 
 namespace menu::devmenu {
@@ -257,44 +253,16 @@ void Testing() {
     if (ImGui::Checkbox("Captions: log sound event names", &captionLog)) fixes::captions::SetLogEvents(captionLog);
     ImGui::SameLine();
     ImGui::TextDisabled("every sound event name once in DS2Fix.log (Captions: event ...), to add captions (captionlogic.h)");
-    bool transFix = fixes::transition::Enabled();
-    if (ImGui::Checkbox("Menus: hold the transition call", &transFix)) fixes::transition::SetEnabled(transFix);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: leaving a menu at high FPS can't leave the white wipe stuck on screen (#17); off: as the game");
     bool doorFix = fixes::envvolume::DoorEnabled();
     if (ImGui::Checkbox("Shadows: zones seen through a doorway", &doorFix)) fixes::envvolume::SetDoorEnabled(doorFix);
     ImGui::SameLine();
     ImGui::TextDisabled("on: an interior seen through its doorway (or the outside from inside) doesn't switch the whole view's "
                         "lighting as the camera turns; off: the game's");
-    bool climbFix = fixes::climb::ClimbFix();
-    if (ImGui::Checkbox("Climb: stuck check per time", &climbFix)) fixes::climb::SetClimbFix(climbFix);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: climbing walls (vines) work above 60 FPS; off: the game's per-frame check (#32, #33)");
-    bool moveFix = fixes::climb::MoveFix();
-    if (ImGui::Checkbox("Move: stuck check per time", &moveFix)) fixes::climb::SetMoveFix(moveFix);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: walking / falling / ledges / portal flights the same at any FPS; off: the game's per-frame check");
     // Jump camera changes: off by default (the game's jump camera) until they are finished.
     bool jumpHold = fixes::camera::JumpHoldEnabled();
     if (ImGui::Checkbox("Jump camera: hold through jumps", &jumpHold)) fixes::camera::SetJumpHold(jumpHold);
     ImGui::SameLine();
     ImGui::TextDisabled("on: the view stays still in a jump and catches up within a second of landing; off: the game's camera");
-    bool gearRefresh = fixes::gearscroll::GearRefresh();
-    if (ImGui::Checkbox("Gear refresh after a story swap", &gearRefresh)) fixes::gearscroll::SetGearRefresh(gearRefresh);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: gear a script swaps (Voidwalker -> Phasewalker) is equipped and selected as a load does (#48)");
-    bool splitCam = fixes::camera::SplitKeep();
-    if (ImGui::Checkbox("Soul Splitter: keep the camera", &splitCam)) fixes::camera::SetSplitKeep(splitCam);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: a split / rejoin keeps the camera's distance and view; off: the game moves it (often closer)");
-    bool constructAim = fixes::camera::ConstructGameAim();
-    if (ImGui::Checkbox("Construct: the game's aim camera", &constructAim)) fixes::camera::SetConstructGameAim(constructAim);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: riding a construct, the arm aims with the game's camera (#7); off: DS2Fix's on-foot aim camera");
-    bool tpSlash = fixes::tpslash::Enabled();
-    if (ImGui::Checkbox("Teleport Slash: lock-on target first", &tpSlash)) fixes::tpslash::SetEnabled(tpSlash);
-    ImGui::SameLine();
-    ImGui::TextDisabled("on: locked on, Teleport Slash goes to that enemy if the skill accepts it; off: the game's pick");
 }
 // Developer switches kept in DS2Fix.ini but not on the Mod Settings page or the player tabs ([CrashLog] Enabled,
 // [Debug] VerboseLog; missing keys read as the defaults). Saved to the ini.

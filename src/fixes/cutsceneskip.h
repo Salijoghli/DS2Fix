@@ -32,6 +32,7 @@ void SetGameKeys(bool on);
 // F2 Dev > Testing switches it until it is confirmed in game. Any thread.
 bool EndGuard();
 void SetEndGuard(bool on);
+void SetTestStuckScene(bool on);  // dev sw=scenestuck: off = a scene stuck at its end stays (the game's way)
 // Esc / Start presses and releases kept from the game by that guard so far (probe).
 unsigned EndGuardKept();
 // The skip prompt's key picture on keyboard / mouse is the left click (the HUD movie's UI_CANCEL picture, chosen when

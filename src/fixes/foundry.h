@@ -13,6 +13,7 @@ std::string SaveFlag(const char* level, const char* flag);
 // ---- For the in-game check. Game thread.
 // The wait before asking Karn again (seconds; -1 = the fix's own 30 s).
 void SetTestGrace(double seconds);
+void SetTestEnabled(bool on);  // dev sw=heartstone
 // Finds a named object in Death's world and its position; false if it isn't loaded.
 bool TestStone(const char* name, void** stone, float pos[3]);
 // Moves an object with the game's setPosition (vtable +0x68).

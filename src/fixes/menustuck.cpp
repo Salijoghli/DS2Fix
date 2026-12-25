@@ -251,6 +251,8 @@ void FollowUp(double now) {
     }
 }
 
+bool g_testOn = true;  // game thread; dev sw=menustuck
+
 void Tick() {
     double now = timing::Seconds();
     double dt = g_last > 0 ? now - g_last : 0;
@@ -278,7 +280,7 @@ void Tick() {
     in.underLoaded = unloaded == 0;
     g_hidden = hm::Watch::Hidden(in);
     FollowUp(now);
-    if (!g_pop) {
+    if (!g_pop || !g_testOn) {
         g_watch = {};
         g_hiddenFor = 0;
         return;
@@ -363,6 +365,7 @@ void Describe(char* out, size_t cap) {
     }
 }
 
+void SetTestEnabled(bool on) { g_testOn = on; }
 void TestSimulateHidden(bool on) {
     g_sim = on;
     logger::Info("MenuStuck: probe: the active menu window {} as drawing nothing", on ? "now counts" : "no longer counts");
