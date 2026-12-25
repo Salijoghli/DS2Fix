@@ -14,7 +14,7 @@ void Install();
 void Reload();
 // Mono audio is not checked in game yet: while false its output voice isn't looked up, [Audio] Mono in DS2Fix.ini is
 // ignored and its Mod Settings row is greyed out (the rest of this module is unaffected). Set to true once checked.
-constexpr bool kMonoAvailable = false;
+constexpr bool kMonoAvailable = true;
 inline bool MonoAvailable() { return kMonoAvailable; }
 
 // Roll probe. Listener for every sound event the game posts (name, playing ID; 0 = refused), called on

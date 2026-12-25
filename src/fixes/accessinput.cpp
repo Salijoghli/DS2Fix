@@ -15,11 +15,12 @@
 // nothing. Only in gameplay, not riding Despair; elsewhere the button is passed as it is and the toggle drops (so a
 // menu, cutscene or the horse ends it).
 //
-// Hold instead of mashing, [Controls] HoldToMash. Grabs, finishers and struggles that ask for button mashing run the
+// Hold instead of mashing / no mashing, [Controls] ButtonMashing = Press, Hold or Automatic. Grabs, finishers and struggles that ask for button mashing run the
 // interactive move state's mash update (patches::kMashUpdate) every frame: decay, then +MashIncrement for a press of
 // its button (read from the player's "pressed" byte of interact / jump / primary attack / gear). While that button is
 // held, DS2Fix sets the pressed byte for the length of one mash update call every mash::kPeriod (10 per second; real
-// presses count as before and restart the wait), so the game's own increment (and its struggle path) runs.
+// presses count as before and restart the wait), so the game's own increment (and its struggle path) runs. Automatic does
+// the same without a button held: every such prompt succeeds by itself.
 //
 // Controller remapping, [Controller] (Mod Settings' Controller tab); Remap is the master switch. The buttons: one per game
 // action, in the game's own pad map (fixes/padbinds.cpp, the Controller tab's action rows). Here: Swap sticks, before the
@@ -83,7 +84,8 @@ constexpr int kFocusDown = 0x99;    // controller state: focus (lock-on) down
 constexpr int kBuildSlot = 0x68;    // input map vtable: build the controller state
 
 // Settings (any thread).
-std::atomic<bool> g_lockToggle{false}, g_holdMash{false};
+std::atomic<bool> g_lockToggle{false};
+std::atomic<ai::mash::Mode> g_mashMode{ai::mash::Mode::Press};
 std::atomic<float> g_aimAssist{0};  // 0..1
 std::atomic<int> g_autoRunKey{0}, g_camLeft{0}, g_camRight{0};
 std::atomic<float> g_camSpeed{1};
@@ -181,10 +183,11 @@ void OnInputBuilt(safetyhook::Context& ctx) {
 // ---- Hold instead of mashing
 ai::mash::State g_mash;  // game thread
 unsigned g_mashCounted = 0;
-double g_mashLastT = -10;
+double g_mashLastT = -10, g_mashSeenAt = -10;
 
 void __fastcall MashDetour(uint8_t* st, float dt) {
-    if (!g_holdMash.load(std::memory_order_relaxed) || !st) return g_mashHook.call<void>(st, dt);
+    const ai::mash::Mode mode = g_mashMode.load(std::memory_order_relaxed);
+    if (mode == ai::mash::Mode::Press || !st) return g_mashHook.call<void>(st, dt);
     uintptr_t desc = ReadSafe<uintptr_t>(reinterpret_cast<uintptr_t>(st) + 0x10, 0);
     uintptr_t player = ReadSafe<uintptr_t>(reinterpret_cast<uintptr_t>(st) + 0x18, 0);
     if (!desc || !player || player != reinterpret_cast<uintptr_t>(Player())) return g_mashHook.call<void>(st, dt);
@@ -198,7 +201,12 @@ void __fastcall MashDetour(uint8_t* st, float dt) {
         if (ReadSafe<uint8_t>(press, 0)) pressed = true;
         if (heldOff < 0 && ReadSafe<uint8_t>(press + 1, 0)) heldOff = ai::mash::kPressOffsets[i];
     }
+    const bool byItself = heldOff < 0;
+    heldOff = ai::mash::PressOffset(mode, cand, heldOff);
     double now = timing::Seconds();
+    // Automatic never sees a release: a pause in the calls is a new prompt, which waits one period again.
+    if (now - g_mashSeenAt > 0.5) g_mash = {}, g_mashCounted = 0;
+    g_mashSeenAt = now;
     if (!ai::mash::Step(g_mash, heldOff >= 0, pressed, now)) {
         if (heldOff < 0 && g_mashCounted) {
             logger::Info("AccessInput: mash button let go: {} held presses counted", g_mashCounted);
@@ -209,7 +217,8 @@ void __fastcall MashDetour(uint8_t* st, float dt) {
     uint8_t old = 0;
     if (!SwapByte(player + heldOff, 1, &old)) return g_mashHook.call<void>(st, dt);
     if (g_mashCounted++ == 0 || now - g_mashLastT > 5)
-        logger::Info("AccessInput: mash button {} held: a press counted every {:.2f} s", button, ai::mash::kPeriod);
+        logger::Info("AccessInput: mash button {} {}: a press counted every {:.2f} s", button,
+                     byItself ? "automatic" : "held", ai::mash::kPeriod);
     g_mashLastT = now;
     g_mashHook.call<void>(st, dt);
     SwapByte(player + heldOff, old, nullptr);
@@ -348,9 +357,10 @@ void LogSettings() {
     if (g_remapOn.load()) {
         if (g_map.swapSticks) remap = "on";
     }
-    logger::Info("AccessInput: lock-on toggle (controller) {}, hold instead of mashing {}, aim assist {:.0f}%, auto-run "
+    const ai::mash::Mode mode = g_mashMode.load();
+    logger::Info("AccessInput: lock-on toggle (controller) {}, button mashing {}, aim assist {:.0f}%, auto-run "
                  "key {}, camera keys {} / {} (speed x{:.1f}), controller stick swap {}",
-                 g_lockToggle.load() ? "on" : "off", g_holdMash.load() ? "on" : "off", g_aimAssist.load() * 100.0f,
+                 g_lockToggle.load() ? "on" : "off", mode == ai::mash::Mode::Hold ? "hold" : mode == ai::mash::Mode::Automatic ? "automatic" : "as the game", g_aimAssist.load() * 100.0f,
                  KeyText(g_autoRunKey.load()), KeyText(g_camLeft.load()), KeyText(g_camRight.load()), g_camSpeed.load(),
                  remap.empty() ? std::string("off") : remap);
 }
@@ -411,7 +421,8 @@ void AimAssist(float* yawPitch, const float* prevOut, float dt, float minPitch, 
 void Reload() {
     // Features disabled for now (accessinput.h k*Available) read as off: their ini values are ignored.
     g_lockToggle = Avail(kLockOnToggleAvailable) && config::GetBool(kControls, L"LockOnToggle", false);
-    g_holdMash = Avail(kHoldToMashAvailable) && config::GetBool(kControls, L"HoldToMash", false);
+    g_mashMode = Avail(kHoldToMashAvailable) ? ai::mash::ModeOf(config::GetString(kControls, L"ButtonMashing"))
+                                             : ai::mash::Mode::Press;
     g_aimAssist = Avail(kAimAssistAvailable)
                       ? std::clamp(config::GetFloat(kControls, L"AimAssist", 0.0f), 0.0f, 100.0f) / 100.0f
                       : 0.0f;
@@ -442,7 +453,7 @@ void Install() {
     if (!lockOk) off("lock-on toggle", "LockOnToggle");
     else if (uintptr_t a = memory::Resolve(patches::kPlayerInputBuilt))
         g_builtHook = safetyhook::create_mid(reinterpret_cast<void*>(a), &OnInputBuilt);
-    if (!mashOk) off("hold instead of mashing", "HoldToMash");
+    if (!mashOk) off("button mashing", "ButtonMashing");
     else if (uintptr_t a = memory::Resolve(patches::kMashUpdate))
         hooks::Inline(g_mashHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&MashDetour));
     if (!aimOk) off("aim assist", "AimAssist");

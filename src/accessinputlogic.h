@@ -7,6 +7,7 @@
 //   padremap   controller buttons swapped / reassigned before the game reads them, sticks swapped
 //   aimassist  the aim camera's yaw / pitch eased toward the aimed enemy
 //   autorun    keeps the move stick forward until cancelled
+#include <string_view>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -34,8 +35,20 @@ inline bool Step(State& s, bool raw, bool allowed) {
 }
 }  // namespace latch
 
-// ---- mash: holding the mash button counts as mashing
+// ---- mash: holding the mash button counts as mashing, or no button is needed ([Controls] ButtonMashing)
 namespace mash {
+enum class Mode { Press, Hold, Automatic };  // Press = the game's
+inline Mode ModeOf(std::wstring_view v) {
+    auto is = [&](std::wstring_view name) {
+        if (v.size() != name.size()) return false;
+        for (size_t i = 0; i < v.size(); ++i) {
+            wchar_t c = v[i] >= L'A' && v[i] <= L'Z' ? static_cast<wchar_t>(v[i] - L'A' + L'a') : v[i];
+            if (c != name[i]) return false;
+        }
+        return true;
+    };
+    return is(L"hold") ? Mode::Hold : is(L"automatic") ? Mode::Automatic : Mode::Press;
+}
 constexpr double kPeriod = 0.1;  // one press every 0.1 s while held (10 per second, a quick human mash)
 struct State {
     bool held = false;
@@ -67,6 +80,13 @@ inline unsigned Candidates(int button) {
     if (button >= 0 && button <= 3) return 1u << button;
     if (button == 5) return 0xF;
     return 0;
+}
+// The press byte to set: the held button's; in Automatic without one the first that counts. -1 = none.
+inline int PressOffset(Mode mode, unsigned candidates, int heldOffset) {
+    if (heldOffset >= 0 || mode != Mode::Automatic) return heldOffset;
+    for (int i = 0; i < 4; ++i)
+        if (candidates & (1u << i)) return kPressOffsets[i];
+    return -1;
 }
 }  // namespace mash
 

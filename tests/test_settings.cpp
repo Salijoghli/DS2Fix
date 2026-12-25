@@ -434,29 +434,29 @@ TEST_CASE("item name tags are available; rarity on, level marker off by default"
 // Features not checked in game yet ship disabled (2026-12-08): the module reports Available() == false and every one
 // of its Mod Settings rows is greyed out with the "Being designed" hint. Flip a test here when a gate is lifted.
 TEST_CASE("features not checked in game yet are disabled and their rows greyed out") {
-    CHECK_FALSE(fixes::narration::Available());
-    CHECK_FALSE(fixes::audio::MonoAvailable());
+    CHECK(fixes::narration::Available());
+    CHECK(fixes::audio::MonoAvailable());
     CHECK_FALSE(fixes::postfx::FlashAvailable());
     CHECK(fixes::accessinput::LockOnToggleAvailable());  // game test 2026-12-13
-    CHECK_FALSE(fixes::accessinput::HoldToMashAvailable());
+    CHECK(fixes::accessinput::HoldToMashAvailable());
     CHECK(fixes::accessinput::AimAssistAvailable());   // game test 2026-12-13
     CHECK(fixes::accessinput::AutoRunAvailable());     // game test 2026-12-13
     CHECK(fixes::accessinput::CameraKeysAvailable());  // game test 2026-12-13
     CHECK(fixes::accessinput::RemapAvailable());  // controller remapping: off by default instead ([Controller] Remap)
     const std::pair<const wchar_t*, const wchar_t*> rows[] = {
         {L"Narration", L"Enabled"},     {L"Narration", L"Voice"},        {L"Narration", L"Rate"},
-        {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Vision", L"FlashReduction"},
-        {L"Controls", L"HoldToMash"},
+        {L"Narration", L"Volume"},      {L"Audio", L"Mono"},             {L"Controls", L"ButtonMashing"},
     };
-    for (auto& [section, key] : rows) {
+    for (auto& [section, key] : rows) {  // available: the rows can be changed
         CAPTURE(settings::Narrow(section));
         CAPTURE(settings::Narrow(key));
         auto& s = Find(section, key);
-        REQUIRE(s.enabled);
-        CHECK_FALSE(s.enabled());
-        REQUIRE(s.disabledHint);
-        CHECK(std::string(s.disabledHint) == "Coming in a later update");
+        CHECK((!s.enabled || s.enabled()));
     }
+    auto& flash = Find(L"Vision", L"FlashReduction");
+    REQUIRE(flash.enabled);
+    CHECK_FALSE(flash.enabled());
+    CHECK(std::string(flash.disabledHint) == "Coming in a later update");
     // The Controller tab's rows other than the master switch wait for it (RemapOn is false in the unit tests).
     // Reset (actions and gear stepping) works with remapping off too: the gear rows do.
     CHECK_FALSE(Find(L"Controller", L"ResetButtons").enabled);

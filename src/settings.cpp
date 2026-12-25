@@ -758,13 +758,13 @@ std::vector<Setting> Build() {
             add(x);
         }
         {
-            Setting x{kAcc, L"Controls", L"HoldToMash", "Hold instead of mashing",
-                      "When the game asks you to mash a button (grabs, finishers, struggles), holding it counts as "
-                      "pressing it 10 times a second. Pressing it still counts too.",
-                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload,
+            Setting x{kAcc, L"Controls", L"ButtonMashing", "Button mashing",
+                      "When the game asks you to mash a button (grabs, struggles, weapon clashes): Press = mash it "
+                      "yourself, Hold = holding it counts as 10 presses a second, Automatic = you don't have to press "
+                      "anything.",
+                      K::Choice, 0, 0, 0, nullptr, L"Press", {L"Press", L"Hold", L"Automatic"}, false, Reload,
                       fixes::accessinput::HoldToMashAvailable, kDesigned};
-            x.tip = "Holding the button the game asks you to mash counts as mashing it.";
-            x.shortLabel = "Hold to mash";
+            x.tip = "Hold: holding the button counts as mashing it. Automatic: no button needed.";
             add(x);
         }
         {

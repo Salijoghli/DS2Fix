@@ -7,7 +7,7 @@
 namespace fixes::narration {
 // Not checked in game yet: while false nothing is installed, [Narration] in DS2Fix.ini is ignored (nothing is ever
 // said, samples included) and the Mod Settings rows are greyed out. Set to true once it has been checked in game.
-constexpr bool kAvailable = false;
+constexpr bool kAvailable = true;
 inline bool Available() { return kAvailable; }
 
 void Install();  // after menu::native (its movie kinds) and fixes::hud (draw listener)
