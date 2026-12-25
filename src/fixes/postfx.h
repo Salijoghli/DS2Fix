@@ -16,7 +16,7 @@ void Reload();   // re-read [PostFX] (menu changes apply live)
 long CreateOwnRenderTexture(IDirect3DDevice9* dev, unsigned w, unsigned h, int format, IDirect3DTexture9** out);
 // Flash reduction ([Vision] FlashReduction) is not checked in game yet: while false the value is ignored (no flash
 // pass, no shaders or textures for it) and its Mod Settings row is greyed out. Set to true once checked in game.
-constexpr bool kFlashAvailable = false;
+constexpr bool kFlashAvailable = true;
 inline bool FlashAvailable() { return kFlashAvailable; }
 
 // For the graphics self-test: the live values and how often each hook ran. The counters only ever grow,

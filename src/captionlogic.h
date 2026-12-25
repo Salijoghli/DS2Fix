@@ -386,7 +386,9 @@ struct Rect {
     double l = 0, t = 0, r = 0, b = 0;
 };
 struct Anchor {
-    static constexpr double kDefaultBottom = 0.78, kHighest = 0.5, kGap = 0.012;  // of the screen height
+    // Of the screen height. kDefaultBottom: above the game's button prompts (their ring starts at 68.5 %) and the boss
+    // name banner (71 %), which take the same middle column.
+    static constexpr double kDefaultBottom = 0.665, kHighest = 0.5, kGap = 0.012;
     static constexpr double kColumn = 0.5;  // the caption column: this share of the screen width, centred
     int w = 0, h = 0;
     double bottom = 0;  // pixels

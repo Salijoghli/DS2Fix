@@ -28,8 +28,8 @@
 // exe): the tick asks, since the Query calls take Wwise's main lock, which its audio thread holds while it calls back
 // into the game.
 //
-// Display: one fixed place, bottom centre (captionlogic::Anchor: starts at 78 % of the screen height and only moves up
-// to clear the subtitle line and the boss health bar, never over them). Three lines at most, newest at the bottom,
+// Display: one fixed place, bottom centre (captionlogic::Anchor: starts at 66.5 % of the screen height, above
+// the game's button prompts and boss name banner, and only moves up to clear the subtitle line and the boss health bar, never over them). Three lines at most, newest at the bottom,
 // priority attacks > alerts / roars > world > movement, a repeat refreshes its line (captionlogic::Board), each line
 // fades out after 2 s. The lines are text fields DS2Fix adds to the HUD movie (hudcanvas _root.ds2Cap0..2, depth above
 // the game's own HUD clips) in the menu font ($MenuFontMedium, white on a dark box), so they look like the game's text;
@@ -101,6 +101,8 @@ constexpr int kActionMonster = 0x190, kActionAttackType = 0x1A0, kActionId = 0xD
 constexpr int kMonsterTarget = 0xA40;  // Monster::getCurrentTarget
 constexpr int kGetPosSlot = 0x70;      // WorldObject vtable: getPosition(this, float out[4]) -> out
 constexpr int kDescName = 0x1F8;       // description: name (a text key such as "$Creature.TheSwarm.Name")
+constexpr double kSpawnAfterLoad = 5.0;  // enemies an area puts in place while it loads aren't "appearing" (seconds)
+double g_loadedAt = -100;                // game thread: the last loading frame
 constexpr float kSpawnRange = 6000;    // encounter spawns farther from the camera than this (game units) get no line
 
 std::atomic<bool> g_enabled{false}, g_log{false};
@@ -422,7 +424,18 @@ void CombatTick(double now) {
         if (c != cl::Combat::None) {
             float dist = -1;
             cl::Side side = SideOfObject(e.monster, &dist);
-            if (!(e.src == Src::Spawn && dist > kSpawnRange)) {
+            static int sidesLogged = 0;  // the side against the positions, for checks from a log
+            cl::Vec at;
+            float cam[3], yaw = 0, pitch = 0;
+            if (sidesLogged < 40 && Pos(e.monster, at) && camera::RenderedCamera(cam, yaw, pitch)) {
+                ++sidesLogged;
+                logger::Info("Captions: '{}' {} (enemy at {:.0f}, {:.0f}; camera at {:.0f}, {:.0f}, yaw {:.0f})",
+                             cl::CombatText(c),
+                             side == cl::Side::Left ? "left" : side == cl::Side::Right ? "right"
+                                                           : side == cl::Side::Behind  ? "behind" : "ahead",
+                             at.x, at.y, cam[0], cam[1], yaw);
+            }
+            if (!(e.src == Src::Spawn && (dist > kSpawnRange || now - g_loadedAt < kSpawnAfterLoad))) {
                 if (!bossRead) {
                     bool alive = false;
                     enemyinfo::RegisteredBoss(boss, alive, bossName);
@@ -445,6 +458,7 @@ void CombatTick(double now) {
 void OnTick() {
     g_player.store(g_enabled.load(std::memory_order_relaxed) ? Player() : nullptr, std::memory_order_relaxed);
     double now = timing::Seconds();
+    if (framelimiter::Loading()) g_loadedAt = now;
     if (g_enabled.load(std::memory_order_relaxed)) FightTick(now);
     SoundTick(now);
     CombatTick(now);

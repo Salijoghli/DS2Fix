@@ -6,7 +6,7 @@
 namespace fixes::captions {
 // Being redesigned (combat events instead of sound names, one fixed place): disabled until then, like the enemy
 // randomizer; [Captions] in DS2Fix.ini is ignored and the Mod Settings rows are greyed out.
-constexpr bool kAvailable = false;
+constexpr bool kAvailable = true;
 inline bool Available() { return kAvailable; }
 
 void Install();  // after fixes::audio::Install (its sound event hook)

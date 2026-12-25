@@ -26,6 +26,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Mono audio** (Accessibility > Sound, off by default): both ears hear the whole sound, left and right mixed together.
 - **Menu narration** (Accessibility > Narration, off by default): Windows text-to-speech reads the pause menu, the title menu,
   Mod Settings and the names of the items in your inventory.
+- **Sound captions** (Accessibility > Sound, off by default): short lines for enemy attacks, roars, enemies noticing Death or
+  appearing, puzzle sounds, pickups and low health, with an arrow to the side they come from.
+- **Flash reduction** (Accessibility > Vision, off by default): lightning, explosions and white flashes brighten the picture
+  only a little at a time.
 
 ### Changes
 - **Mod Settings, sorted by topic**: everything for accessibility is on the **Accessibility** tab now, the control options too

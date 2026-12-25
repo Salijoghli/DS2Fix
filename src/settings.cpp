@@ -735,7 +735,7 @@ std::vector<Setting> Build() {
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::audio::Reload, fixes::audio::MonoAvailable, kDesigned});
     // ---- Accessibility: sound captions
     add({"Accessibility/Sound", L"Captions", L"Enabled", "Sound captions",
-         "Short captions at the bottom of the screen: enemy attacks, heavy attacks, roars, summons, enemies appearing "
+         "Short captions in the lower half of the screen: enemy attacks, heavy attacks, roars, summons, enemies appearing "
          "or noticing Death (enemies only), puzzle sounds, pickups, low health and quest updates, with an arrow (or "
          "\"behind\") when the source is to the side or behind.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
