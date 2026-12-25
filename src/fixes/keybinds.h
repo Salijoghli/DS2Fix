@@ -29,6 +29,7 @@ bool TestSetBinding(int command, int context, int device, int key);
 // Test probes only: save the bindings (controls.dcon) on the next game tick, the way DS2Fix does after a remap or a
 // reset on the Key Bindings screen (the same flag their answers set). Saves: how many times DS2Fix saved them. Any thread.
 void TestRequestSave();
+void SetTestSaveEnabled(bool on);  // dev sw=keysave: off = saved only when the game is left through its menu (the game's way)
 unsigned Saves();
 // Bit n set: the command has its own entry for input context n.
 unsigned BoundContexts(int command);

@@ -21,6 +21,7 @@
 //                                does; the level script's follow-up of that module does not run
 //   event=<object>/<event>       WorldObject::executeEvent on an object of Death's world (the objects' scripts and
 //                                their VisScript listeners run)
+//   objpos=<object>/<x>,<y>,<z>  test only: the game's setPosition on an object of Death's world
 //   flag=<level>/<flag>=<value>  set a save flag (SaveDataModule); flag=<level>/<flag> reads it
 //   objective=<quest>/<objective>=<locked|active|done|complete>   (complete = quantity, as quest scripts count);
 //                                objective=<quest>/<objective> reads it; quest=<quest> reads the quest's status

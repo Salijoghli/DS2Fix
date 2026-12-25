@@ -42,6 +42,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ### Fixes
 - **Skeleton bones no longer stop Death**: a killed skeleton's bones lie around for a few seconds, and a few of them together
   could hold him like a wall. He walks through them now; they look as before.
+- **Push balls that fell out or got stuck really come back now** (the Drenchfort, the Shadow Helm's rotating bridge, the Abyssal
+  Forge): DS2Fix had this since v0.5.0, but it moved only the ball's picture and not its weight, so the ball was gone again at
+  once. A ball that falls out of its room is back after 3 seconds, one wedged on the bridge after a minute.
 - **The Soul Arbiter's Maze**: its book called every level Complete and its Secret found, also the ones you had never finished.
   Now only what you have done is marked. The minimap, an empty circle inside the maze's levels, is hidden there.
 - **Mod Settings**: clicking the lowest row of a page that scrolls changes it, instead of only moving the page. The strip with

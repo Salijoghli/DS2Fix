@@ -32,7 +32,8 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 
 ## Install
 
-1. Download `DS2Fix.zip` from the [Releases](https://github.com/Salijoghli/DS2Fix/releases) page.
+1. Download `DS2Fix.zip` from the [Releases](https://github.com/Salijoghli/DS2Fix/releases) page or from
+   [Nexus Mods](https://www.nexusmods.com/darksiders2deathinitiveedition/mods/74).
 2. Extract `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder next to `Darksiders2.exe` (Steam: right-click the
    game, Manage, Browse local files).
 3. Start the game.
@@ -49,7 +50,7 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - No freeze at startup, also when the game starts in the background; faster loading screens
 - Fixes the crash with very high damage numbers, and the game running out of interface memory
 - Missing sound effects in busy moments, and a freeze when the sound device changes
-- Known quest bugs: The Foundry's second heartstone, The Bloodless kill credit, the Drenchfort push ball, enemies
+- Known quest bugs: The Foundry's second heartstone, the crash after meeting the Archon, enemies
   that get stuck in arena fights, scenes that never end, a menu left invisible while holding the controls
 - Ultrawide screens: the pause menu, pop-ups, menu backgrounds, minimap markers and ammo are where they belong
 - No dark strip at the right edge of the picture, and lights stay on after a resolution change
