@@ -52,6 +52,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **DS2Fix version while playing**: small, in the top right corner of the screen. It is part of the HUD: hidden in menus, scenes and with the HUD key.
 
 ### Changes
+- **Naming a fully upgraded possessed item** has a window of its own in the game's style, instead of typing over the item's name in the panel. An item can
+  be named once.
 - **Stop light popping** (Graphics) is on by default and no longer part of the graphics presets: lights stay steady while the camera
   turns, at no measurable cost. A `DS2Fix.ini` from before keeps its own value: switch it on once if you had it off.
 - **Render scale**: moving the slider no longer stops the game at every step; the value it is left on applies once.
@@ -60,6 +62,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   intro ones under **General**, **Try Vulkan again** is by the renderer. `DS2Fix.ini` stays as it was.
 
 ### Fixes
+- **Naming after the sacrifice screen**: with more than eight possessed items, the one that reached its last level could get no name window.
 - **Looks from Appearance stay**: after a trip to another area, Death wore his armor's own look again until the setting was changed.
 - **Collectibles on the map**: eight were listed on the wrong map and got no icon where they are, among them the Lost Relic at the dock
   below the Gilded Arena, two in the Kingdom of the Dead and five in the past of The Black Stone.

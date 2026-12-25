@@ -18,8 +18,9 @@
 //   every possessed level-up choice of an unnamed weapon (right after parent.selectPossessedOption for the same item);
 //   then the editor opens only when that level-up made the weapon maxed (renamelogic::OpenEditor), else the call is
 //   dropped as the PC game does today.
-// - The editor: in place over the item header (m_ItemSelection.m_ItemHeader, its own font and size): the text typed so
-//   far plus a blinking caret. Characters come from WM_CHAR (menu::SetTextListener), Backspace, Enter accepts, Esc
+// - The editor: a window (OpenBox): a copy of the movie's own level-up box with the title Change Name, the item's name and
+//   the typed name in the red of possessed items with a blinking caret; Accept and Cancel below it can be clicked. Should the copy fail, the name is typed over the item
+//   header (m_ItemSelection.m_ItemHeader), as before the window. The header still gives the width a name may have. Characters come from WM_CHAR (menu::SetTextListener), Backspace, Enter accepts, Esc
 //   cancels, pad A / B too. Every key press, mouse button, wheel and the pad are kept from the game while it is open
 //   (raw input / XInput filters; a key or button held when it closes stays hidden until released), and DS2Fix's own
 //   hotkeys are off (input::SetTextEntry). The pointer still moves. Characters the rules refuse (renamelogic: the menu
@@ -437,6 +438,8 @@ bool OnTextMessage(unsigned msg, uintptr_t wp, intptr_t lp) {
     return true;
 }
 
+std::atomic<bool> g_click{false};  // left button pressed while the editor is open, since its last Update
+
 void KeyFilter(RAWKEYBOARD& k) {
     if (k.VKey >= 0xFF) return;
     bool up = (k.Flags & RI_KEY_BREAK) != 0;
@@ -474,6 +477,7 @@ void MouseFilter(RAWMOUSE& m) {
     USHORT pass = m.usButtonFlags & ~f & RI_MOUSE_LEFT_BUTTON_DOWN;  // the bar's press: left alone
     for (int i = 0; i < 5; ++i) {
         if ((f & kDown[i]) && editing) {
+            if (i == 0) g_click = true;
             g_hiddenButtons |= 1 << i;
             f &= ~kDown[i];
         }
@@ -516,6 +520,7 @@ struct Edit {
     size_t charCap = 0;  // 0: renamelogic's cap; else this lower one (the header couldn't be measured)
     double started = 0;
     WORD padPrev = 0;
+    bool box = false;  // typed in the window (else in the item header, if the window could not be made)
 } g_edit;
 
 struct Pending {
@@ -577,7 +582,102 @@ void ShowBar() {
     navbar::SetPrompts(prompts);
 }
 
+// ---- the window: a copy of the movie's level-up box (its frame, title and Accept, over a shaded screen), with the typed name
+const char* RowLabel();
+constexpr const char* kBox = "_root.ds2NameBox";
+constexpr const char* kBoxClass = "PossessedFeedInterfaceLevelUp";  // its linkage name
+constexpr double kBoxX = 638, kBoxY = 319;                          // where the movie has its own
+constexpr int kBoxTitle = 5 - 16384, kBoxAccept = 6 - 16384, kBoxLine = 39 - 16384;  // timeline depths of its unnamed texts
+constexpr double kNameY = -12, kNameSize = 28, kNameColor = 0xE0413A;  // box coordinates, 0 = its middle
+constexpr double kAcceptY = 58, kCancelY = 86, kCancelColor = 0x808080;
+constexpr double kRowX = 90, kRowH = 27;                               // the two rows, for clicks
+
+std::string B(const char* m) { return std::string(kBox) + "." + m; }
+
+// Stores the box's unnamed text at a timeline depth in a variable of the box.
+bool BoxText(void* root, int depth, const char* var) {
+    Value d = Value::Number(depth), child;
+    if (!gfx::InvokeResult(root, B("getInstanceAtDepth").c_str(), &d, 1, child)) return false;
+    bool ok = (child.type & 0x8F) >= 8 && gfx::SetValue(root, B(var).c_str(), child);
+    gfx::ReleaseValue(child);
+    std::string t;
+    return ok && gfx::GetString(root, (B(var) + ".text").c_str(), t);
+}
+
+void CloseBox(void* root) {
+    if (root) gfx::Call(root, B("removeMovieClip"));
+}
+
+// A centred text of the box with the font of one of its own texts (size 0: its size too).
+bool Text(void* root, const char* name, double depth, const char* model, double y, double size, double color) {
+    gfx::Call(root, B("createTextField"), {Value::String(name), Value::Number(depth), Value::Number(-195), Value::Number(y),
+                                           Value::Number(390), Value::Number(44)});
+    gfx::SetBool(root, (B(name) + ".embedFonts").c_str(), true);
+    gfx::SetBool(root, (B(name) + ".selectable").c_str(), false);
+    Value fmt;
+    bool ok = gfx::InvokeResult(root, (B(model) + ".getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8 &&
+              gfx::SetValue(root, B("ds2Fmt").c_str(), fmt);
+    gfx::ReleaseValue(fmt);
+    if (!ok) return false;
+    if (size > 0) gfx::SetNumber(root, B("ds2Fmt.size").c_str(), size);
+    gfx::SetNumber(root, B("ds2Fmt.color").c_str(), color);
+    ok = gfx::GetValue(root, B("ds2Fmt").c_str(), fmt) && (fmt.type & 0x8F) >= 8;
+    if (ok) gfx::Invoke(root, (B(name) + ".setNewTextFormat").c_str(), &fmt, 1);
+    gfx::ReleaseValue(fmt);
+    return ok;
+}
+
+std::string CancelText() {
+    return Translate(rl::BarText(rl::BarLabel::Cancel, [](const char* k) { return LocalizeHas(k); }));
+}
+
+bool OpenBox(void* root, const std::string& line) {
+    CloseBox(root);
+    gfx::Call(root, "_root.attachMovie", {Value::String(kBoxClass), Value::String("ds2NameBox"), Value::Number(20000)});
+    double probe = 0;
+    if (!Num(root, B("_x"), probe) || !BoxText(root, kBoxTitle, "ds2Title") || !BoxText(root, kBoxLine, "ds2Line") ||
+        !BoxText(root, kBoxAccept, "ds2Accept")) {
+        logger::Info("Rename: the naming window could not be made; the name is typed in the item's header");
+        CloseBox(root);
+        return false;
+    }
+    gfx::SetNumber(root, B("_x").c_str(), kBoxX);
+    gfx::SetNumber(root, B("_y").c_str(), kBoxY);
+    for (int i = 0; i < 5; ++i)
+        for (const char* p : {"m_PassiveAttributeName", "m_PassiveAttributePreValue", "m_PassiveAttributePostValue",
+                              "m_PassiveAttributeNew", "m_PassiveAttributeChange"})
+            gfx::SetBool(root, (B(p) + std::to_string(i) + "._visible").c_str(), false);
+    gfx::SetBool(root, B("m_SelectionPane._visible").c_str(), false);
+    gfx::SetString(root, B("ds2Title.text").c_str(), RowLabel());
+    gfx::SetString(root, B("ds2Line.text").c_str(), line.c_str());
+    // As the game's own boxes: only text on the black. The name in the red possessed items have, Accept lit, Cancel grey below it.
+    bool ok = Text(root, "ds2Input", 20002, "ds2Title", kNameY, kNameSize, kNameColor) &&
+              Text(root, "ds2Cancel", 20003, "ds2Accept", kCancelY, 0, kCancelColor);
+    gfx::SetNumber(root, B("ds2Accept._y").c_str(), kAcceptY);
+    gfx::SetString(root, B("ds2Cancel.text").c_str(), CancelText().c_str());
+    gfx::SetString(root, B("ds2Input.text").c_str(), "WWWW");
+    double w = 0;
+    if (!ok || !Num(root, B("ds2Input.textWidth"), w) || w <= 0) {
+        logger::Info("Rename: the naming window has no text line; the name is typed in the item's header");
+        CloseBox(root);
+        return false;
+    }
+    gfx::SetString(root, B("ds2Input.text").c_str(), "");
+    gfx::SetBool(root, B("_visible").c_str(), true);
+    logger::Info("Rename: naming window open (\"{}\", \"WWWW\" {:.0f} wide)", line.substr(0, line.find('\n')), w);
+    return true;
+}
+
+// The row under the pointer: 1 Accept, -1 Cancel, 0 none.
+int RowUnderPointer(void* root) {
+    double x = 0, y = 0;
+    if (!Num(root, B("_xmouse"), x) || !Num(root, B("_ymouse"), y) || x < -kRowX || x > kRowX) return 0;
+    return y >= kAcceptY && y < kAcceptY + kRowH ? 1 : y >= kCancelY && y < kCancelY + kRowH ? -1 : 0;
+}
+
 void End() {
+    if (g_edit.box) CloseBox(g_edit.root);
+    g_edit.box = false;
     g_edit.on = false;
     g_edit.steam = false;
     g_edit.item = nullptr;
@@ -753,15 +853,20 @@ bool Start(void* root, void* item, bool fromLevelUp) {
     g_editing = true;
     input::SetTextEntry(true);
     if (input::PadUsedLast()) g_edit.steam = SteamShow(g_edit.text);
+    if (!g_edit.steam) {
+        const std::string name = Translate(DisplayName(item));
+        g_edit.box = OpenBox(root, name + "\n" + (fromLevelUp ? "Fully upgraded. " : "") + "You can name it once.");
+        g_click = false;
+    }
     logger::Info("Rename: editor open for {} {} (level {} of {}, {}{}; header width {:.0f}{})", container, index, level,
                  cap, fromLevelUp ? "after the level-up that maxed it" : "Change Name row",
                  custom[0] ? std::string(", now \"") + custom + "\"" : std::string(), g_edit.limit,
                  g_edit.steam ? "; Steam's keyboard" : "");
     ShowBar();
     if (g_edit.steam) {
-        narration::Say("Name the weapon on Steam's keyboard.");
+        narration::Say("Name this item on Steam's keyboard.");
     } else {
-        narration::Say("Name the weapon. Type a name, Enter to accept, Escape to cancel. An empty name gives it its "
+        narration::Say("Name this item. Type a name, Enter to accept, Escape to cancel. An empty name gives it its "
                        "own name back.");
     }
     return true;
@@ -812,10 +917,19 @@ void Update(void* root) {
         g_edit.padPrev = pad;
         if (pressed & XINPUT_GAMEPAD_A) return Accept(root);
         if (pressed & XINPUT_GAMEPAD_B) return Cancel(root, "pad B");
+        if (g_click.exchange(false) && g_edit.box) {
+            const int row = RowUnderPointer(root);
+            if (row > 0) return Accept(root);
+            if (row < 0) return Cancel(root, "Cancel clicked");
+        }
     }
     ShowBar();
     bool caret = rl::CaretOn(timing::Seconds() - g_edit.started);
-    SetHeader(root, rl::ToUtf8(g_edit.text) + (caret ? "|" : ""));
+    const std::string typed = rl::ToUtf8(g_edit.text);
+    if (!g_edit.box) return SetHeader(root, typed + (caret ? "|" : ""));
+    SetHeader(root, g_edit.savedHeader);                      // measuring a key's width went through it
+    gfx::SetBool(root, B("_visible").c_str(), true);          // the class hides itself once it is loaded
+    gfx::SetString(root, B("ds2Input.text").c_str(), (typed + (caret ? "|" : " ")).c_str());
 }
 
 // ---- the popup row and the movie's calls

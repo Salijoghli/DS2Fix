@@ -3633,6 +3633,10 @@ switches both back on:
   (`renamelogic::OpenEditor`: level before < cap, level after >= cap, no name yet). The level-up itself
   (0x1405A0964) sets the component level from the chosen level record, so the level before the choice is the old one.
   Every other automatic call is dropped (today's PC behaviour: nothing happens).
+- **Name window** (`OpenBox`): `attachMovie` of the movie's level-up box (linkage `PossessedFeedInterfaceLevelUp`) as `_root.ds2NameBox` where the movie
+  has its own; its unnamed texts are reached with `getInstanceAtDepth` (title 5, line 39, Accept 6, each - 16384), the stat rows hidden, the typed name and
+  Cancel are text fields with the formats of the title and Accept. Clicks go by `_xmouse` / `_ymouse` in the box. The class hides itself in `onLoad`, so it is
+  shown again every draw. If the copy fails, the text goes into the header as described next, which also gives the width a name may have.
 - **Editor** (next inventory draw, game thread): the item header (`m_ItemSelection.m_ItemHeader`, its own font and
   size) shows the text plus a blinking `|`; the header's old text is kept for Esc. It starts with the current name
   (empty for an unnamed weapon). Keys: `menu::SetTextListener` hands the game window's WM_KEYDOWN / WM_KEYUP /
