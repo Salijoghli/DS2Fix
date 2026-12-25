@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 
 // The Foundry (Z1_LD): Karn sometimes never picks up the second or third heartstone after Death pulls it down, and
 // nothing in the game makes him try again (the quest can't be finished). Detects that state and asks him again through
@@ -6,6 +7,8 @@
 // Death for two minutes (#37). See foundry.cpp.
 namespace fixes::foundry {
 void Install();
+// A save flag of Death's world: "True", "False", "" = never set, "?" = not read. Game thread.
+std::string SaveFlag(const char* level, const char* flag);
 
 // ---- For the in-game check. Game thread.
 // The wait before asking Karn again (seconds; -1 = the fix's own 30 s).
