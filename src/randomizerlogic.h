@@ -135,6 +135,33 @@ inline bool SameText(std::string_view a, std::string_view b) {
     return true;
 }
 
+// Bosses that may stand in for a regular enemy: each one seen in a meadow of the Forge Lands to turn up, chase Death, hurt him and
+// die, without its own arena and level script. Left out: moss_noss, dead_lord_champion/spiderlord, scribe, wicked_k, madsmith (stand
+// there), undead_guardian_v2, belial, archon, legion_captain, frostjuggernaught (not killed in the test), noss (rooted to its spot),
+// and those that need their arena (guardian, samael, the wailing host, bheithir, frostbane).
+inline constexpr const char* kBosses[] = {
+    "mud_golem/mud_golem",
+    "bone_giant/bone_giant",
+    "bone_giant_ice/bone_giant_ice_crucible",
+    "construct_champion_ghorn/construct_ghorn",
+    "construct_guardian_champion/construct_champion_boss",
+    "jailer/jailer",
+    "absolom/absolom_crucible",
+    "constructchampion_dlc60/construct_champion_dlc60",
+    "dead_lord/dead_lord_pharisee",
+    "dead_lord_arbiter/dead_lord_arbiter",
+    "suffering/suffering",
+    "construct_hulk/construct_hulk",
+    "wicked_fat/wicked_fat",
+};
+inline constexpr int kBossCount = static_cast<int>(sizeof(kBosses) / sizeof(kBosses[0]));
+
+inline const char* FindBoss(std::string_view cls) {
+    for (const char* b : kBosses)
+        if (SameText(cls, b)) return b;
+    return nullptr;
+}
+
 inline const ClassEntry* Find(std::string_view cls) {
     for (const ClassEntry& e : kClasses)
         if (SameText(cls, e.cls)) return &e;
@@ -297,4 +324,18 @@ inline Decision Pick(const Request& r, const std::vector<Candidate>& cands) {
     return d;
 }
 
+// [Randomizer] Enemies = + Bosses: which boss comes instead of the enemy of this spawn point, nullptr for none (nearly always).
+// Outdoors ("..._OS_..." regions) any walking enemy can be one, 1 in 40; elsewhere only a big one, whose place has the room, 1 in 8
+// (outdoors too). Never for one of the extra enemies.
+inline constexpr int kBossOneIn = 40, kBossOneInBig = 8;
+inline bool Outdoors(std::string_view point) {
+    return Lower(point).find("_os_") != std::string::npos;
+}
+inline const char* PickBoss(Group group, std::string_view point, int extra, uint64_t key) {
+    const bool big = group == Group::Elite || group == Group::Large;
+    if (extra || group == Group::None || group == Group::Flying || (!big && !Outdoors(point))) return nullptr;
+    const uint64_t roll = Mix(key ^ Hash("boss"));
+    if (roll % static_cast<uint64_t>(big ? kBossOneInBig : kBossOneIn)) return nullptr;
+    return kBosses[(roll >> 20) % kBossCount];
+}
 }  // namespace randomizerlogic

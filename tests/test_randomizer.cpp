@@ -280,3 +280,22 @@ TEST_CASE("Randomizer: an encounter's own types count whatever order it spawns i
     std::vector<Candidate> c = {C("skeleton_soldier/skeleton_soldier", "", false)};
     for (uint64_t k = 0; k < 50; ++k) CHECK(Pick(R("mummy/mummy", k), c).outcome == Outcome::NoAlternative);
 }
+
+TEST_CASE("randomizer: now and then a boss") {
+    int out = 0, in = 0, big = 0;
+    for (uint64_t k = 0; k < 8000; ++k) {
+        const uint64_t key = StableKey(1, std::to_string(k));
+        out += PickBoss(Group::Humanoid, "Z1_OS_01_Spn_1", 0, key) != nullptr;
+        in += PickBoss(Group::Humanoid, "Z2_MD3_Rm07_Spn_1", 0, key) != nullptr;
+        big += PickBoss(Group::Elite, "Z2_MD3_Rm07_Spn_1", 0, key) != nullptr;
+        CHECK(PickBoss(Group::Flying, "Z1_OS_01_Spn_1", 0, key) == nullptr);
+        CHECK(PickBoss(Group::Elite, "Z1_OS_01_Spn_1", 1, key) == nullptr);  // an extra one
+        CHECK(PickBoss(Group::None, "Z1_OS_01_Spn_1", 0, key) == nullptr);
+    }
+    CHECK(in == 0);
+    CHECK(out > 140);
+    CHECK(out < 260);
+    CHECK(big > 850);
+    CHECK(big < 1150);
+    for (const char* b : kBosses) CHECK(Find(b) == nullptr);  // never drawn as a regular enemy, never swapped away
+}

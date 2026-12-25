@@ -522,9 +522,10 @@ std::vector<Setting> Build() {
              "Regular enemies spawn as another regular enemy of the same size, at the level of the one they replace. "
              "All areas: any of them can turn up anywhere, for example a legion soldier in the Forge Lands; needs about "
              "1 GB more memory until the game closes. Same area: only types the area already uses; many areas have just "
-             "one. Bosses never change. XP and loot are the new enemy's. Applies to enemies that spawn from now on "
+             "one. + Bosses: All areas, and now and then a boss in place of a regular enemy: rarely outdoors, more often where a "
+             "big enemy would be. The story's own bosses never change. XP and loot are the new enemy's. Applies to enemies that spawn from now on "
              "(re-enter an area to see it).",
-             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Same area", L"All areas"}, false, Reload, Available,
+             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Same area", L"All areas", L"+ Bosses"}, false, Reload, Available,
              "Coming in a later update"});
         add({kRnd, L"Randomizer", L"Amount", "Enemy amount",
              "More regular enemies at every spot: 1.5x, 2x or 3x as many (of the big ones at most twice as many). The extra "

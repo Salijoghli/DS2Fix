@@ -20,7 +20,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   same **Sell junk** brings his full price. You decide what is junk; equipped items and those the game doesn't let you drop can't be marked.
 - **Random enemies** (General, off by default): regular enemies spawn as other ones of the same size. **All areas** draws from the
   whole game, so a legion soldier can wait in the Forge Lands and an ice skeleton in a tomb. They have the level of the enemy
-  they replace. Needs about 1 GB more memory. Bosses stay as they are.
+  they replace. Needs about 1 GB more memory. **+ Bosses** does the same, and now and then a boss stands there instead of a regular
+  enemy: Gorewood's kind, a bone giant, a Construct Hulk and ten others. The story's own bosses stay as they are.
 - **Enemy amount** (General, off by default): 1.5x, 2x or 3x as many regular enemies everywhere, of the big ones at most twice as
   many, never bosses. The extra ones give half the XP, and fights still end when their own enemies are dead. Costs frame rate.
 - **Enemy level scaling** (General, off by default): enemies below your level are raised to it, so earlier areas stay a fight.

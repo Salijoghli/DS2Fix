@@ -4910,6 +4910,12 @@ The original type takes part in the draw, so some enemies stay as they are; a sp
 type of its group keeps its type. With **Same swaps every time** the draw comes from the seed and the spawn point's
 name, so the same spawn point gets the same type on every load as long as the same types are around.
 
+**Bosses** (`Enemies = + Bosses`): `PickBoss` (randomizerlogic.h) draws from the spawn point's key, so a spot keeps its boss with Stable on:
+outdoors (`_OS_` regions) 1 in 40 walking enemies, 1 in 8 where an elite or large enemy stands, indoors only the latter (room). Never for
+named enemies, flying ones or the extra ones of Amount. `kBosses` holds the 13 types that chased, hurt and died in a Forge Lands meadow
+without their own arena; its comment names the ones left out and why. Checked: 1 boss among 77 enemies on a tour of the areas; ten forced
+ones killed, the story flags of Gorewood, Gharn, Ghorn, the hulk, the Phariseer and the Arbiter unchanged; +0.55 GB private memory.
+
 **More enemies** (`[Randomizer] Amount`): the hook calls the same spawn function again before the spawn point's own call, once
 per extra enemy, with `ExperienceValueScale` (+0x158) halved and `NPCName` empty for that call. The own enemy comes last, so
 the fight's counter, the respawn and the scripts follow it; extra ones are not counted. Checked: a tomb fight with 9 enemies has
