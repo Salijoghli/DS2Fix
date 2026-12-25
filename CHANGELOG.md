@@ -7,7 +7,7 @@ How this file is kept:
 - At release time **Unreleased** is renamed to the new version, and that section becomes the GitHub release notes
   (plus the install steps). A new, empty **Unreleased** section starts on top.
 
-Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Controls, Controller, Interface,
+Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Camera, Controller, Interface,
 General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 
 ## Unreleased
@@ -21,7 +21,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 
 ### Changes
 - **Mod Settings, sorted by topic**: everything for accessibility is on the **Accessibility** tab now, the control options too
-  (lock-on toggle, aim assist, auto-run and camera turn keys); that tab scrolls. The skip options for scenes are with the
+  (lock-on toggle, aim assist, auto-run and camera turn keys); that tab scrolls. The **Controls** tab is called **Camera**, for what is left on it. The skip options for scenes are with the
   intro ones under **General**, **Try Vulkan again** is by the renderer. `DS2Fix.ini` stays as it was.
 
 ### Fixes

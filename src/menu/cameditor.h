@@ -1,5 +1,5 @@
 #pragma once
-// Live camera editor: tune the camera while looking at the game. Opened from the "Camera editor" row (Controls >
+// Live camera editor: tune the camera while looking at the game. Opened from the "Camera editor" row (Camera >
 // Camera, in the Mod Settings page and the F2 menu; it has no key of its own). It closes the menus (their own Back,
 // the pause menu not drawn on the way; see cameditor.cpp), then shows a small panel over the game with FOV, distance,
 // height, side offset, aim camera strength and shake. The values apply live (camera::SetLive / fov::SetScaleLive) and

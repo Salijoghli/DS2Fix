@@ -1206,9 +1206,9 @@ bool BuildSelectors(const std::vector<const char*>& groups) {
         const char* category;   // else: a category icon's frame label (AttachCategoryIcon)
     };
     static const Icon kIcons[] = {{"Graphics", 4, nullptr},
-                                  {"Controls", 0, "movelist"},
+                                  {"Camera", 2, nullptr},
                                   {"Controller", 1, nullptr},
-                                  {"Interface", 2, nullptr},
+                                  {"Interface", 0, "quest"},
                                   {"General", 3, nullptr},
                                   {"Accessibility", 0, "character"},
                                   {"Cheats", 0, "stats"}};
