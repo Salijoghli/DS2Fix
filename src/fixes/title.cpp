@@ -24,7 +24,7 @@
 // clips if a movie has no URL, and the save list also by its window name. Each step is logged as a "Title:" line; the
 // way from launch to gameplay is one line at the end (and GetTimeline for the probe DS2Fix_titletest).
 //
-// Start in your last save ([IntroVideos] SkipTitle, off by default; General > Startup): DS2Fix takes the player's steps
+// Start in your last save ([IntroVideos] SkipTitle, off by default; General > Intros and scenes): DS2Fix takes the player's steps
 // itself through the movies' own ActionScript, as a key press / pick / click would: the press-any-key screen's
 // _root.onExit (once the save manager lists a save in the active slot, or after 1.5 s: the saves may only be read
 // after the key), the save list's row of the active slot (selectedIndex, read back) and _root.activateSelectedGame

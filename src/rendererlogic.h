@@ -122,7 +122,7 @@ inline std::string Write(const Record& r) {
     std::string s =
         r.state == State::Off
             ? "DS2Fix runs the game on DirectX 9 because Vulkan did not work on this PC. To try Vulkan again, delete this file\r\n"
-              "(or choose Mod Settings > General > Try Vulkan again) and restart the game.\r\n"
+              "(or choose Mod Settings > Graphics > Try Vulkan again) and restart the game.\r\n"
             : "The game is starting on Vulkan. DS2Fix deletes this file once the game runs.\r\n";
     auto line = [&](const char* key, const std::string& v) { s += std::string(key) + "=" + v + "\r\n"; };
     line("state", Name(r.state));
@@ -188,6 +188,6 @@ inline const char* SavedToast() {
 inline std::string Toast(Why w) {
     return std::string(w == Why::NoGpu ? "DS2Fix: Vulkan doesn't work with this graphics card or driver,\n"
                                        : "DS2Fix: the game didn't get going on Vulkan last time,\n") +
-           "so the game runs on DirectX 9.\nTo try Vulkan again: Mod Settings > General > Try Vulkan again.";
+           "so the game runs on DirectX 9.\nTo try Vulkan again: Mod Settings > Graphics > Try Vulkan again.";
 }
 }  // namespace rendererlogic

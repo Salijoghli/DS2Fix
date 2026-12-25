@@ -258,7 +258,7 @@ void InstallEarly(const std::wstring& gameDir) {
         g_off = true;
         if (d.reason == Reason::Failed) WriteFileText(rendererlogic::Write(g_record));
         logger::Warn("Renderer: running on DirectX 9 instead of Vulkan ({}: {}). To try Vulkan again: Mod Settings > "
-                     "General > Try Vulkan again, or delete {}",
+                     "Graphics > Try Vulkan again, or delete {}",
                      d.reason == Reason::Failed ? "the last start" : "since an earlier start", g_status.reason,
                      Narrow(rendererlogic::kFile));
         return;

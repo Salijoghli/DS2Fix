@@ -1,5 +1,5 @@
 #pragma once
-// Accessibility input options (Mod Settings > Controls > Accessibility and the Controller tab; [Controls], [Controller]
+// Accessibility input options (Mod Settings > Accessibility > Controls and the Controller tab; [Controls], [Controller]
 // in DS2Fix.ini). All off by default. See accessinput.cpp; the decisions are in accessinputlogic.h (unit tested).
 #include <cstdint>
 

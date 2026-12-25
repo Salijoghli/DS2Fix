@@ -327,6 +327,18 @@ std::vector<Setting> Build() {
     add({"Graphics/Display", L"FrameLimiter", L"MaxFps", "FPS cap (gameplay)",
          "0 = no cap. Loading screens and pauses are always held at 60 to prevent the freeze.", K::Float, 0, 0, 360, "%.0f", nullptr,
          {}, false, fixes::framelimiter::Reload});
+    // ---- Vulkan off after a failed start (renderer.h): only then
+    {
+        Setting x{"Graphics/Display", L"Graphics", L"TryVulkanAgain", "Try Vulkan again",
+                  "The game didn't get going on Vulkan at an earlier start, so it runs on DirectX 9. Choose the row to try "
+                  "Vulkan again the next time the game starts.",
+                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::renderer::TryVulkanAgain};
+        x.visible = fixes::renderer::VulkanOff;
+        x.tipText = fixes::renderer::VulkanOffText;
+        x.pageStatus = fixes::renderer::TryAgainStatus;
+        x.tip = "Vulkan failed at an earlier start, so the game runs on DirectX 9.";
+        add(std::move(x));
+    }
     add({"Graphics/Display", L"Graphics", L"RenderScale", "Render scale",
          "Draws the 3D picture smaller and scales it up, for more speed on weaker PCs. 100% = full size (off). The HUD "
          "and menus stay sharp at the full size. The screen goes black for a moment when you change it.",
@@ -419,6 +431,12 @@ std::vector<Setting> Build() {
         add({kVis, L"Vision", L"ColorBlindHud", "Colour filter on HUD",
              "The colour-blind filter also covers the HUD, the menus and the title screen. Off = only the 3D picture.",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, filterOn, kPickFilter});
+        add({kVis, L"Vision", L"StoneLetters", "Letters on stones",
+             "Puts a letter on Blackroot's three kinds of Stonebites, which otherwise differ only in colour: P (Power, red), "
+             "M (Mystics, blue) and R (Resistance, yellow). In his window: your stones, the traded ones and the list of "
+             "combinations. The stone you are on is named, and dimmed combinations are brighter. Also on while the "
+             "colour-blind filter is on.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::stonetable::Reload});
         add({kVis, L"Vision", L"FlashReduction", "Flash reduction",
              "Holds back sudden bright flashes (white flashes, lightning, explosions): parts of the 3D picture may "
              "brighten only a little at once and the rest over a fraction of a second. 0 = off. Higher values limit "
@@ -427,13 +445,6 @@ std::vector<Setting> Build() {
              K::Float, 0, 0, 100, "%.0f%%", nullptr, {}, false, Reload, fixes::postfx::FlashAvailable, kDesigned});
         auto dotOn = [] { return config::GetBool(L"Vision", L"CenterDot", false); };
         constexpr const char* kDotHint = "Turn on Centre dot to use this";
-        // [Subtitles] in DS2Fix.ini (fixes/subtitles.cpp), shown here: a sixth Subtitles row would not let the native
-        // Mod Settings page's Accessibility tab fit its 3 x 9 slots without scrolling (tests/test_modpage.cpp).
-        add({kVis, L"Subtitles", L"HideShade", "Hide dialogue shade",
-             "Hides the dark gradient the game puts over the bottom of the screen while a subtitle is up (any spoken "
-             "line: conversations, Death's remarks, Dust, scenes). The subtitle text stays; Accessibility > Subtitles > "
-             "Subtitle background keeps it readable over bright scenes.",
-             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::subtitles::Reload});
         add({kVis, L"Vision", L"CenterDot", "Centre dot",
              "A small dot in the middle of the screen during gameplay, a fixed point for the eyes that helps against "
              "motion sickness. Hidden in menus, cutscenes, dialogue and photo mode.",
@@ -457,38 +468,46 @@ std::vector<Setting> Build() {
         x.tip = "Your game version isn't the one DS2Fix is made for: some features are off.";
         add(std::move(x));
     }
-    // ---- Vulkan off after a failed start (renderer.h): only then
-    {
-        Setting x{"General/Vulkan", L"Graphics", L"TryVulkanAgain", "Try Vulkan again",
-                  "The game didn't get going on Vulkan at an earlier start, so it runs on DirectX 9. Choose the row to try "
-                  "Vulkan again the next time the game starts.",
-                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::renderer::TryVulkanAgain};
-        x.visible = fixes::renderer::VulkanOff;
-        x.tipText = fixes::renderer::VulkanOffText;
-        x.pageStatus = fixes::renderer::TryAgainStatus;
-        x.tip = "Vulkan failed at an earlier start, so the game runs on DirectX 9.";
-        add(std::move(x));
-    }
-    add({"General/Startup", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
+    add({"General/Intros and scenes", L"IntroVideos", L"Skip", "Skip intro logo videos", "Go straight to the title screen.", K::Bool, 1, 0, 0,
          nullptr, nullptr, {}, true});
-    add({"General/Startup", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
+    add({"General/Intros and scenes", L"IntroVideos", L"SkipRecap", "Skip story recap on load",
          "Skips the narrated \"story so far\" painting shown when a save loads; the normal loading screen shows instead.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::introvideos::Reload});
-    add({"Controls/Scenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",
+    add({"General/Intros and scenes", L"CutsceneSkip", L"Enabled", "Skip in-game scenes",
          "The short scenes the game gives no skip for (camera pans, boss intros) can be skipped: Space or a left "
          "click skips, any other key shows the Skip prompt and Enter confirms it. Esc always pauses. Off: no Skip "
          "prompt and no skipping in any scene, the story cutscenes and videos the game itself lets you skip included.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload});
-    add({"Controls/Scenes", L"CutsceneSkip", L"ShowPrompt", "Show skip prompt",
+    add({"General/Intros and scenes", L"CutsceneSkip", L"ShowPrompt", "Show skip prompt",
          "Shows the Skip prompt in scenes and videos when a key is pressed. Off: no prompt in any of them, but "
          "skipping still works: Space, Enter or a left click skips at once. Esc always pauses.",
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::cutsceneskip::Reload,
          [] { return config::GetBool(L"CutsceneSkip", L"Enabled", true); }, "Turn on Skip in-game scenes to use this"});
-    add({"General/Startup", L"IntroVideos", L"SkipTitle", "Start in your last save (skip title)",
+    add({"General/Intros and scenes", L"IntroVideos", L"SkipTitle", "Start in your last save (skip title)",
          "After the game starts, go straight into your last save, as Continue would: no press-any-key screen, save "
          "list or main menu. Hold Shift or Esc while the game starts to get the title screen instead. With no save to "
          "continue (an empty or damaged slot) the save list stays up as usual.",
          K::Bool, 0, 0, 0, nullptr, nullptr, {}, true});
+
+    // ---- Stability
+    {
+        Setting x{"General/Saves and reports", L"Debug", L"ExportReport", "Export problem report",
+                  "Something went wrong? Writes DS2Fix_report_<date>.zip to your Desktop: DS2Fix's logs of the last 5 "
+                  "sessions (this one up to now), crash and freeze dumps, DS2Fix.ini and the game's options file, with "
+                  "a summary.txt to read first. Your user name, computer name and Steam id are removed from the text "
+                  "files; save games are not included. You can type one line about what happened first (optional). "
+                  "Send the zip to whoever helps you with DS2Fix.",
+                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, diag::ExportPrompt};
+        x.status = diag::ExportStatus;
+        x.pageStatus = diag::ExportPageStatus;
+        add(std::move(x));
+    }
+    // ---- Save backups
+    add({"General/Saves and reports", L"SaveBackup", L"Enabled", "Back up saves automatically",
+         "Before the game overwrites a save slot, the current file is copied to Documents\\My Games\\Darksiders2\\"
+         "DS2Fix backups, named with the slot, date, time and Death's level. A copy identical to the newest backup is "
+         "skipped. FEATURES.md says how to restore one.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::savebackup::Reload});
 
     // ---- Enemy randomizer
     {
@@ -511,44 +530,6 @@ std::vector<Setting> Build() {
              K::Int, 1, 0, 9999, "%.0f", nullptr, {}, false, Reload, Enabled, kOff});
     }
 
-    // ---- Stability
-    {
-        Setting x{"General/Stability", L"Debug", L"ExportReport", "Export problem report",
-                  "Something went wrong? Writes DS2Fix_report_<date>.zip to your Desktop: DS2Fix's logs of the last 5 "
-                  "sessions (this one up to now), crash and freeze dumps, DS2Fix.ini and the game's options file, with "
-                  "a summary.txt to read first. Your user name, computer name and Steam id are removed from the text "
-                  "files; save games are not included. You can type one line about what happened first (optional). "
-                  "Send the zip to whoever helps you with DS2Fix.",
-                  K::Action, 0, 0, 0, nullptr, nullptr, {}, false, diag::ExportPrompt};
-        x.status = diag::ExportStatus;
-        x.pageStatus = diag::ExportPageStatus;
-        add(std::move(x));
-    }
-    // ---- Save backups
-    add({"General/Saves", L"SaveBackup", L"Enabled", "Back up saves automatically",
-         "Before the game overwrites a save slot, the current file is copied to Documents\\My Games\\Darksiders2\\"
-         "DS2Fix backups, named with the slot, date, time and Death's level. A copy identical to the newest backup is "
-         "skipped. FEATURES.md says how to restore one.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::savebackup::Reload});
-
-    // ---- Shops
-    add({"General/Shops", L"Shop", L"SkipFixedPopup", "Skip the popup for fixed items",
-         "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "
-         "other boxes). An item that is always the same (the Legacy Artifact, ...) just goes to the inventory.",
-         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
-    add({"General/Shops", L"Vision", L"StoneLetters", "Letters on stones",
-         "Puts a letter on Blackroot's three kinds of Stonebites, which otherwise differ only in colour: P (Power, red), "
-         "M (Mystics, blue) and R (Resistance, yellow). In his window: your stones, the traded ones and the list of "
-         "combinations. The stone you are on is named, and dimmed combinations are brighter. Also on while the "
-         "colour-blind filter (Accessibility > Vision) is on.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::stonetable::Reload});
-    // ---- Loot
-    add({"General/Loot", L"Loot", L"CutWeapons", "Cut weapons in chests",
-         "Five finished weapons the game never hands out can come out of chests: an axe and claws (from level 17) "
-         "and a Noss hammer, polearm and tonfa (from level 24). Each has the same chance as the other models of its "
-         "kind and level, with random stats like them. Enemy drops and shops stay as they are. Applies to chests "
-         "opened from now on.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::cutweapons::Reload});
     // ---- Enemy level scaling
     {
         using namespace fixes::levelscaling;
@@ -576,6 +557,18 @@ std::vector<Setting> Build() {
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
     }
 
+    // ---- Shops
+    add({"General/Shops and loot", L"Shop", L"SkipFixedPopup", "Skip the popup for fixed items",
+         "The \"Random Item\" popup only comes for purchases whose result is random (Vulgrim's Gilded, Jeweled and "
+         "other boxes). An item that is always the same (the Legacy Artifact, ...) just goes to the inventory.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::shop::Reload});
+    // ---- Loot
+    add({"General/Shops and loot", L"Loot", L"CutWeapons", "Cut weapons in chests",
+         "Five finished weapons the game never hands out can come out of chests: an axe and claws (from level 17) "
+         "and a Noss hammer, polearm and tonfa (from level 24). Each has the same chance as the other models of its "
+         "kind and level, with random stats like them. Enemy drops and shops stay as they are. Applies to chests "
+         "opened from now on.",
+         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::cutweapons::Reload});
     // ---- Armor appearance, the last section of the General tab (Interface fills its three columns with the HUD); per
     // slot: Default or one of appearancelist's looks that has a piece for the slot
     {
@@ -636,6 +629,20 @@ std::vector<Setting> Build() {
 
     // ---- Accessibility: subtitles and menu text (acc-ui block; the other Accessibility sections are added elsewhere)
     {
+        constexpr const char* kText = "Accessibility/Text";
+        add({kText, L"MenuText", L"Size", "Menu text size",
+             "Bigger text where DS2Fix can enlarge it without breaking the layout: the item description (More Info), "
+             "DS2Fix's ability text in the item panel, the Mod Settings tooltips and the pause menu (the whole list "
+             "dialog is shown larger). The game's other menus keep their size.",
+             K::Float, 100, 100, 150, "%.0f%%", nullptr, {}, false, fixes::menutext::Reload});
+        add({kText, L"ItemPanel", L"RarityName", "Show item rarity",
+             "Writes the rarity after the name of weapons, armor and talismans (Common, Uncommon, Rare, Epic, "
+             "Legendary, Possessed), so it doesn't depend on the name's colour.",
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
+        add({kText, L"ItemPanel", L"LevelMarker", "Mark too-high levels",
+             "Items whose required level is above Death's get \"level too high\" after their name, not only a red "
+             "level number.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
         constexpr const char* kSubs = "Accessibility/Subtitles";
         add({kSubs, L"Subtitles", L"Size", "Subtitle size",
              "Size of the subtitles (dialogue and cutscenes) in percent of the game's. Longer lines wrap into more "
@@ -651,20 +658,11 @@ std::vector<Setting> Build() {
              "Puts the name of who is talking in front of a subtitle (\"Death: ...\") when DS2Fix knows the speaker "
              "from the line's voice recording (main characters only; other lines stay as they are).",
              K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::subtitles::Reload});
-        constexpr const char* kText = "Accessibility/Text";
-        add({kText, L"MenuText", L"Size", "Menu text size",
-             "Bigger text where DS2Fix can enlarge it without breaking the layout: the item description (More Info), "
-             "DS2Fix's ability text in the item panel, the Mod Settings tooltips and the pause menu (the whole list "
-             "dialog is shown larger). The game's other menus keep their size.",
-             K::Float, 100, 100, 150, "%.0f%%", nullptr, {}, false, fixes::menutext::Reload});
-        add({kText, L"ItemPanel", L"RarityName", "Show item rarity",
-             "Writes the rarity after the name of weapons, armor and talismans (Common, Uncommon, Rare, Epic, "
-             "Legendary, Possessed), so it doesn't depend on the name's colour.",
-             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
-        add({kText, L"ItemPanel", L"LevelMarker", "Mark too-high levels",
-             "Items whose required level is above Death's get \"level too high\" after their name, not only a red "
-             "level number.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::menutext::Reload});
+        add({kSubs, L"Subtitles", L"HideShade", "Hide dialogue shade",
+             "Hides the dark gradient the game puts over the bottom of the screen while a subtitle is up (any spoken "
+             "line: conversations, Death's remarks, Dust, scenes). The subtitle text stays; Accessibility > Subtitles > "
+             "Subtitle background keeps it readable over bright scenes.",
+             K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::subtitles::Reload});
     }
 
     // ---- Cheats (none with [Cheats] ShowTab = 0: a tab without settings isn't shown)
@@ -745,37 +743,10 @@ std::vector<Setting> Build() {
     add({"Accessibility/Sound", L"Captions", L"Size", "Caption size", "Size of the caption text in percent.",
          K::Float, 100, 75, 250, "%.0f%%", nullptr, {}, false, fixes::captions::Reload, fixes::captions::Available,
          "Coming in a later update"});
-    // ---- Accessibility: menu narration
-    {
-        constexpr const char* kNar = "Accessibility/Narration";
-        add({kNar, L"Narration", L"Enabled", "Menu narration",
-             "Reads out menus with Windows text-to-speech: the focused row of Mod Settings, the pause menu, the game's "
-             "other lists and the title menu, and the item highlighted in the inventory. A new focus cuts off what is "
-             "being said.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
-             kDesigned});
-        // The voices installed in Windows (their short names), read once when the settings are built.
-        static const std::vector<std::wstring> voices = narrationlogic::InstalledVoices();
-        Setting v{kNar, L"Narration", L"Voice", "Narration voice",
-                  "Default = the voice set in Windows. Lists the voices installed in Windows (more can be added in "
-                  "Windows Settings > Time & language > Speech; restart the game to see them). Changing it speaks a "
-                  "sample.",
-                  K::Choice, 0, 0, 0, nullptr, L"Default", {L"Default"}, false, fixes::narration::Reload,
-                  fixes::narration::Available, kDesigned};
-        for (auto& n : voices) v.choices.push_back(n.c_str());
-        add(std::move(v));
-        add({kNar, L"Narration", L"Rate", "Speech rate", "-10 = slowest, 0 = normal, 10 = fastest. Changing it speaks a sample.",
-             K::Int, 0, -10, 10, "%.0f", nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
-             kDesigned});
-        add({kNar, L"Narration", L"Volume", "Speech volume", "Loudness of the narration voice. Changing it speaks a sample.",
-             K::Int, 100, 0, 100, "%.0f%%", nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
-             kDesigned});
-    }
-
     // ---- Accessibility: input (fixes/accessinput.cpp; [Controls], [Controller])
     {
         using fixes::accessinput::Reload;
-        constexpr const char* kAcc = "Controls/Accessibility";  // the Accessibility tab is full at 16:9
+        constexpr const char* kAcc = "Accessibility/Controls";
         {
             Setting x{kAcc, L"Controls", L"LockOnToggle", "Lock-on toggle (pad)",
                       "On a controller, a press of the lock-on button (LT) locks on and the next press lets go, "
@@ -832,6 +803,33 @@ std::vector<Setting> Build() {
         add({kAcc, L"Controls", L"CameraKeySpeed", "Camera key speed",
              "How fast the camera keys turn the camera. The game's mouse sensitivity applies too.", K::Float, 1, 0.2f,
              3.0f, "x%.1f", nullptr, {}, false, Reload, fixes::accessinput::CameraKeysAvailable, kDesigned});
+    }
+
+    // ---- Accessibility: menu narration
+    {
+        constexpr const char* kNar = "Accessibility/Narration";
+        add({kNar, L"Narration", L"Enabled", "Menu narration",
+             "Reads out menus with Windows text-to-speech: the focused row of Mod Settings, the pause menu, the game's "
+             "other lists and the title menu, and the item highlighted in the inventory. A new focus cuts off what is "
+             "being said.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
+             kDesigned});
+        // The voices installed in Windows (their short names), read once when the settings are built.
+        static const std::vector<std::wstring> voices = narrationlogic::InstalledVoices();
+        Setting v{kNar, L"Narration", L"Voice", "Narration voice",
+                  "Default = the voice set in Windows. Lists the voices installed in Windows (more can be added in "
+                  "Windows Settings > Time & language > Speech; restart the game to see them). Changing it speaks a "
+                  "sample.",
+                  K::Choice, 0, 0, 0, nullptr, L"Default", {L"Default"}, false, fixes::narration::Reload,
+                  fixes::narration::Available, kDesigned};
+        for (auto& n : voices) v.choices.push_back(n.c_str());
+        add(std::move(v));
+        add({kNar, L"Narration", L"Rate", "Speech rate", "-10 = slowest, 0 = normal, 10 = fastest. Changing it speaks a sample.",
+             K::Int, 0, -10, 10, "%.0f", nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
+             kDesigned});
+        add({kNar, L"Narration", L"Volume", "Speech volume", "Loudness of the narration voice. Changing it speaks a sample.",
+             K::Int, 100, 0, 100, "%.0f%%", nullptr, {}, false, fixes::narration::Reload, fixes::narration::Available,
+             kDesigned});
     }
 
     // ---- Controller tab: controller remapping (fixes/padbinds.cpp, fixes/accessinput.cpp; [Controller]). The master

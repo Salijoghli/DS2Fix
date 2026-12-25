@@ -241,7 +241,7 @@ const char* kReadme =
     "DS2Fix problem report\r\n"
     "=====================\r\n"
     "\r\n"
-    "This zip was made by DS2Fix (F2 menu or Mod Settings > General > Stability > Export problem report).\r\n"
+    "This zip was made by DS2Fix (F2 menu or Mod Settings > General > Saves and reports > Export problem report).\r\n"
     "Send the whole zip to the person who gave you DS2Fix, with a few words about what happened and when.\r\n"
     "\r\n"
     "What is inside:\r\n"

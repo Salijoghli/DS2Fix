@@ -1,4 +1,4 @@
-// Accessibility input options (Mod Settings > Controls > Accessibility; [Controls] and [Controller]). All off by default; the
+// Accessibility input options (Mod Settings > Accessibility > Controls; [Controls] and [Controller]). All off by default; the
 // decisions are in accessinputlogic.h (unit tested).
 //
 // What the game already has (so no option here):

@@ -369,6 +369,6 @@ void Install() {
     framelimiter::AddTickListener(OnTick);
     g_installed = true;
     logger::Info("CutWeapons: installed ({}): chests can give axe L01, claws L01 and the Noss hammer, polearm and tonfa",
-                 Enabled() ? "on" : "off; Mod Settings > General > Loot");
+                 Enabled() ? "on" : "off; Mod Settings > General > Shops and loot");
 }
 }  // namespace fixes::cutweapons
