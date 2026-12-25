@@ -18,6 +18,7 @@
 #include <cctype>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 namespace sacrificelogic {
 
@@ -131,7 +132,7 @@ inline bool WarnBeforeSacrifice(bool enabled, bool possessed, bool hasAbility) {
 inline std::string WarnText(bool transferable, bool alreadyHas, int rows, const std::string& ability,
                             int chancePct) {
     std::string s = "This is a legendary item: sacrificing it destroys it. ";
-    if (!transferable) s += ability + " can't carry over to your possessed weapon.";
+    if (!transferable) s += ability + " can't carry over.";
     else if (alreadyHas) s += "Your possessed weapon already has " + ability + ", so it won't carry over.";
     else if (rows >= kMaxRows)
         s += ability + " can't carry over: your possessed weapon already has " + std::to_string(kMaxRows) +
@@ -140,6 +141,13 @@ inline std::string WarnText(bool transferable, bool alreadyHas, int rows, const 
         s += "Its special ability, " + ability + ", has a " + std::to_string(ClampChance(chancePct)) +
              "% chance to carry over.";
     return s + " Sacrifice it?";
+}
+
+// The game's question before a possessed item is sacrificed, for armor ("" = no "Weapon" in it: another language, left alone).
+inline std::string ArmorQuestion(std::string text) {
+    constexpr std::string_view kGame = "Possessed Weapon";
+    size_t at = text.find(kGame);
+    return at == std::string::npos ? std::string{} : text.replace(at, kGame.size(), "Possessed Armor piece");
 }
 
 // For the popup's htmlText field: & < > as entities.

@@ -537,7 +537,7 @@ struct FeedWatch {
     struct Entry {
         void* item = nullptr;
         int level = 0, cap = 0;
-    } e[8];
+    } e[64];  // weapons and possessed armor
     int n = 0;
     double at = -1;
 } g_feedWatch;
@@ -976,7 +976,7 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
         g_feedWatch = {};
         WalkInventory([](const char*, int, void* item) {
             int level = 0, cap = 0;
-            if (g_feedWatch.n < 8 && PossessedWeapon(item, level, cap) && level < cap)
+            if (g_feedWatch.n < static_cast<int>(std::size(g_feedWatch.e)) && PossessedWeapon(item, level, cap) && level < cap)
                 g_feedWatch.e[g_feedWatch.n++] = {item, level, cap};
             return false;
         });
@@ -1023,7 +1023,10 @@ void OnDraw(void* root) {
     for (int i = 0; i < g_feedWatch.n; ++i) {
         const FeedWatch::Entry& w = g_feedWatch.e[i];
         int level = 0, cap = 0;
-        if (!PossessedWeapon(w.item, level, cap)) continue;
+        // Only while Death has it: the one sacrificed for this level-up is gone (its memory was read until the list ended).
+        bool held = false;
+        WalkInventory([&](const char*, int, void* item) { return held = held || item == w.item; });
+        if (!held || !PossessedWeapon(w.item, level, cap)) continue;
         char custom[96];
         ReadCustom(w.item, custom, sizeof custom);
         if (!rl::OpenEditor(true, w.level, w.cap, level, cap, custom[0] != 0)) continue;

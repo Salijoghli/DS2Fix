@@ -1957,6 +1957,24 @@ inline constexpr PatchSpec kPossessedLevelUp{
     "48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D 6C 24 E1 48 81 EC A8 00 00 00", 0,
     0x5A0964, 0};
 
+// The scripts' Game.possessItem (0x14059FB48): (item) -> bool. Gives an equippable item (no usable one, no legendary, not
+// possessed already, description canPossess) a PossessedItemComponent (level = its level, cap = level + 5), rarity 5, and
+// turns its attribute modifiers into PossessedAttributeModifiers. No game script calls it.
+inline constexpr PatchSpec kPossessItem{
+    "sacrifice.possessItem",
+    "48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 70 48 C7 45 E8 FE FF FF FF 48 89 58 08 48 8B D9 E8", 0,
+    0x59FB48, 0};
+inline constexpr int kPossessItemTestCall = 0x3A;  // its call of "can this item be possessed" (0x14059F978)
+
+// Item creation (0x14059A87C), the possession roll: `mov edx, [rbp+188h]` (the loot table's PossessionChance; ecx = the
+// roll 0..100, r15 -> the item). Mid hook.
+inline constexpr PatchSpec kPossessionRoll{"loot.possessionRoll", "8B 95 88 01 00 00 85 D2 7E 08 0F B6 DB 3B CA", 0, 0x59B57A, 0};
+inline constexpr int kPossessionRollChance = 0x188;
+
+// EquippableItem::getName (0x140673EE0): `test al, al` after its call of "is it possessed" (rdi = the item). Mid hook.
+inline constexpr PatchSpec kPossessedName{"loot.possessedName", "48 8B CF E8 ?? ?? ?? ?? 84 C0 0F 85 C0 00 00 00 48 8B 0D", 8, 0x673F76, 0};
+inline constexpr int kPossessedNameEnd = 0xDE;  // from there: `mov rax, rbx` (48 8B C3), where every way through ends (rbx = the Name)
+
 // EquippableItem::onPickup (0x14066E54C, vtable slot of every equippable item class; also called directly from
 // 0x140667377): runs Item::onPickup (0x1405C27E4: re-levels scaling items, raises the onPickup / onItemPickup script
 // events), then, for a possessed weapon (getPossessedItemComponent, call at +0x30), sets the component's level
@@ -2474,7 +2492,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameCtor, kNameAssign, kFindObjectByName, kScriptExternalA, kScriptCallArgs, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef, kLevelFindObject, kSubLevelGet, kContainerFind, kScriptGetProperty, kScriptMembersWalk, kContainerByClass, kLevelByClass, kComponentByClass, kLightPushA, kLightPushB, kLightPushC,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
-                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
+                                 kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessItem, kPossessionRoll, kPossessedName, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,
                                  kCineModuleInput,
                                  kCineUpdate, kCineStop, kCineSkippable, kVideoPrompt, kUiCancelPicture, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kCineManagerUpdate, kDelayInput, kTimerTick,

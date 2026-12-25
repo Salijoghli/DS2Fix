@@ -123,4 +123,9 @@ std::string DescribeParts(bool shoulderOnly);
 // The effects played on Death now (his visual, equipped weapons; -1: not available / no player) and how many of them
 // are kept from being drawn (by DS2Fix or the game). Game thread.
 int DeathEffects(int& hidden);
+// The piece Death wears in a slot (appearancelist::kSlots order: shoulders, chest, gloves, boots, primary, secondary), as of the
+// last scan. Game thread, dev commands only.
+void* WornItem(int slot);
+// The slot an equippable item goes in (same order; -1 = another one, or no such item).
+int SlotOf(void* item);
 }  // namespace fixes::appearance

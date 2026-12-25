@@ -150,7 +150,7 @@ TEST_CASE("sacrifice: question before a legendary") {
     CHECK(WarnText(true, false, 4, "Lich Lightning", 10) ==
           head + "Lich Lightning can't carry over: your possessed weapon already has 4 attributes. Sacrifice it?");
     CHECK(WarnText(false, false, 0, "Something", 10) ==
-          head + "Something can't carry over to your possessed weapon. Sacrifice it?");
+          head + "Something can't carry over. Sacrifice it?");
     // Already having it wins over being full, as in the panel note.
     CHECK(WarnText(true, true, 4, "Arcing", 10).find("already has Arcing") != std::string::npos);
 
@@ -284,4 +284,10 @@ TEST_CASE("sacrifice: possessed weapon level count survives drop and pickup") {
     // Never past the new cap, never below what the game set.
     CHECK(PickupLevel(20, 20, 18, 20) == 20);
     CHECK(PickupLevel(15, 20, 18, 23) == 18);
+}
+
+TEST_CASE("sacrifice: the question for possessed armor") {
+    CHECK(ArmorQuestion("You are about to sacrifice a Possessed Weapon. Are you sure?") ==
+          "You are about to sacrifice a Possessed Armor piece. Are you sure?");
+    CHECK(ArmorQuestion("Eine andere Sprache").empty());
 }

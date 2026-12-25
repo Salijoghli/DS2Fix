@@ -54,7 +54,9 @@
 
 #include "inlinehook.h"
 
+#include "fixes/appearance.h"
 #include "fixes/framelimiter.h"
+#include "possessedarmorlogic.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
 #include "gfx.h"
@@ -437,6 +439,9 @@ bool HasKey(const std::vector<Ability>& list, const std::string& key) {
 }
 
 // forceWin: the test probe's forced roll (SacrificeAbility); a sacrifice in play always rolls.
+// Special abilities are weapon abilities (hits with that weapon, a script on it): possessed armor doesn't take them.
+bool IsArmorPiece(void* item) { return ::possessedarmor::IsArmor(appearance::SlotOf(item)); }
+
 void* Decide(void* possessed, const Ability& ab, bool forceWin, bool ignoreLimit = false) {
     auto have = ReadAbilities(possessed);
     int rows = RowCountRaw(possessed);
@@ -444,7 +449,7 @@ void* Decide(void* possessed, const Ability& ab, bool forceWin, bool ignoreLimit
     if (ignoreLimit) rows = 0;          // test probe only (the fight check needs an ability on the weapon)
     int roll = forceWin ? 0 : std::uniform_int_distribution<int>(0, 99)(g_rng);
     // A forced roll still keeps the limit.
-    auto v = sl::Decide(ab.transferable, HasKey(have, ab.key), rows, forceWin ? 100 : sl::kChance, roll);
+    auto v = sl::Decide(ab.transferable && !IsArmorPiece(possessed), HasKey(have, ab.key), rows, forceWin ? 100 : sl::kChance, roll);
     std::string label = AbilityLabel(ab.key);
     logger::Info("Sacrifice: {} -> {}: {}{}{} (roll {} of chance {}%{}, weapon shows {} attribute row(s), {} special "
                  "abilit{})",
@@ -544,6 +549,7 @@ constexpr const char* kFeedConfirmKey = "$UI.FeedItem.Confirmation";  // the gam
 int g_detailIndex = -1;  // containerIndex of the getFeedItemDetails call running
 struct Warn {
     int index = -1;
+    bool armor = false;  // the candidate is possessed armor (the game's question says "Possessed Weapon")
     std::string text;  // "" = no warning (not a legendary, or a possessed weapon: the game asks itself)
     std::string what;  // class name, for the log
 } g_warn;
@@ -562,8 +568,13 @@ bool OnExternal(void* root, const char* method, gfx::Value* args, unsigned n) {
         !IsStr(args[1], "needsFeedConfirmation"))
         return false;
     menu::native::SetPopupText(kFeedConfirmKey, {});  // the game's own text unless this is a legendary
-    if (!g_warnOn.load(std::memory_order_relaxed) || g_warn.text.empty()) return false;
     double index = -1;
+    if (g_warn.armor && n >= 4 && args[3].Num(index) && static_cast<int>(index) == g_warn.index) {
+        if (const char* game = TranslateRaw(kFeedConfirmKey))
+            if (std::string text = sl::ArmorQuestion(game); !text.empty()) menu::native::SetPopupText(kFeedConfirmKey, sl::HtmlEscape(text));
+        return false;  // the game asks, as for a weapon
+    }
+    if (!g_warnOn.load(std::memory_order_relaxed) || g_warn.text.empty()) return false;
     if (n < 4 || !args[3].Num(index) || static_cast<int>(index) != g_warn.index) {
         if (g_warnLogs < 20) {
             ++g_warnLogs;
@@ -935,6 +946,7 @@ void OnItemDetails(const void* item) {
     if (possessed) {
         g_warn.index = g_detailIndex;
         g_warn.text = WarnFor(possessed, candidate);
+        g_warn.armor = IsPossessedRaw(candidate) && IsArmorPiece(candidate);
         if (!g_warn.text.empty()) g_warn.what = ClassName(candidate);
     }
 }
@@ -1010,7 +1022,7 @@ std::string NoteFor(void* possessed, void* candidate) {
     if (!pick) return {};
     auto have = ReadAbilities(possessed);
     int rows = RowCountRaw(possessed);
-    return sl::NoteText(true, pick->transferable, HasKey(have, pick->key), rows < 0 ? sl::kMaxRows : rows,
+    return sl::NoteText(true, pick->transferable && !IsArmorPiece(possessed), HasKey(have, pick->key), rows < 0 ? sl::kMaxRows : rows,
                         AbilityLabel(pick->key), sl::kChance);
 }
 
@@ -1021,7 +1033,7 @@ std::string WarnFor(void* possessed, void* candidate) {
     const Ability* pick = Shown(abilities);
     auto have = ReadAbilities(possessed);
     int rows = RowCountRaw(possessed);
-    return sl::WarnText(pick->transferable, HasKey(have, pick->key), rows < 0 ? sl::kMaxRows : rows,
+    return sl::WarnText(pick->transferable && !IsArmorPiece(possessed), HasKey(have, pick->key), rows < 0 ? sl::kMaxRows : rows,
                         AbilityLabel(pick->key), sl::kChance);
 }
 
@@ -1043,6 +1055,51 @@ bool PickupHooked() { return static_cast<bool>(g_pickupHook); }
 bool PossessedLevel(void* item, int& level, int& cap, int& xp) { return ReadLevelRaw(ComponentRaw(item), level, cap, xp); }
 
 bool SetPossessedLevel(void* item, int level, int cap) { return WriteLevelRaw(ComponentRaw(item), level, cap); }
+
+using PossessItem_t = bool(__fastcall*)(void*);
+static int PossessRaw(PossessItem_t fn, void* item) {
+    __try {
+        return fn(item) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+int PossessItem(void* item) {
+    static const auto fn = reinterpret_cast<PossessItem_t>(memory::Resolve(patches::kPossessItem));
+    return fn && item ? PossessRaw(fn, item) : -1;
+}
+
+namespace {
+void* ElemRaw(void* obj, int vec, int i) {  // element i of the pointer vector at obj+vec
+    __try {
+        return obj && i < At<int>(obj, vec + 8) ? At<void**>(obj, vec)[i] : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+const char* NameAtRaw(void* obj, int off) {
+    __try {
+        const char* s = obj ? g_cstr(static_cast<char*>(obj) + off) : nullptr;
+        return s ? s : "";
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return "?";
+    }
+}
+}  // namespace
+
+std::string Describe(void* item) {
+    int level = 0, cap = 0, xp = 0;
+    std::string out = ClassName(item) + ": rarity " + std::to_string(ReadIntRaw(item, kRarityOverride));
+    out += PossessedLevel(item, level, cap, xp)
+               ? ", possessed level " + std::to_string(level) + " / " + std::to_string(cap) + " xp " + std::to_string(xp)
+               : std::string(", not possessed");
+    for (int i = 0; void* mod = ElemRaw(item, kItemMods, i); ++i) {
+        out += std::string("; ") + NameAtRaw(mod, kModLabel) + " (offset " + std::to_string(ReadIntRaw(mod, kModLevelOffset)) + ")";
+        for (int k = 0; void* attr = ElemRaw(mod, 0x350, k); ++k)
+            out += std::string(" ") + (ClassNameRaw(attr) ? ClassNameRaw(attr) : "?") + ":" + NameAtRaw(attr, 0x18);
+    }
+    return out;
+}
 
 bool SimulatePickup(void* item, bool vanilla) {
     if (!g_pickupHook || !item) return false;

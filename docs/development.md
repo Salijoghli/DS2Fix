@@ -3963,6 +3963,21 @@ second), the same way as with `[HUD] Minimap = Hidden`: the widget for its marke
 Logged: `Maze: level <n>: <way> | <secret> | <reward>`, `Maze: levels (C complete, S secret found): ...`, `Maze: directions opened /
 closed`, `HUD: minimap hidden (the maze's levels have no map)` / `back (...)`.
 
+### How possessed armor works
+
+`src/fixes/possessedarmor.cpp`, rules in `src/possessedarmorlogic.h`. The end of the game's item creation (0x14059A87C) asks whether the new item can be
+possessed (0x14059F978: equippable, not a usable item, not legendary, container PrimaryWeapon or SecondaryWeapon). If so it becomes possessed when Death
+wears Demonheart (player data +0x35) and the item was rolled as Common, or when `int(rand * 101) <= PossessionChance` of its loot table (5 in the
+Weapons table, none for armor). `possessItem` (0x14059FB48) then adds the PossessedItemComponent (level, cap = level + 5), sets rarity 5 and makes its attribute
+modifiers PossessedAttributeModifiers. DS2Fix lets the question answer yes for armor and fills in the missing chance. Sacrifices, level-ups, the red frame
+and the save need nothing: they go by the component. The name does: `getName` gives possessed items the title for their rarity, which armor
+doesn't have, so armor keeps its generated name (always on, for pieces already in a save): a text key per combination
+(`$Item.Armor.Pre3Rank4.FeetType3.Suf0`), whose text gets "Possessed" in front, like the game's "Possessed Mace".
+
+Rolled in the game: 101 of 2000 pieces possessed (5.0 %); from two chest tables 93 / 84 Common pieces left with the setting off / on, 0 with Demonheart. A legendary
+piece forced through offers "INVALID ID" at the level-up (it has no attribute table), which is why legendary armor stays out. Special abilities of
+sacrificed legendaries don't carry over to armor: they belong to hits with a weapon (`sacrifice.cpp` IsArmorPiece).
+
 ### How the relic rewards work
 
 `src/relicrewardlogic.h` (table, texts; `test_itemhelp`), `AddRelicRows` in `src/fixes/itemhelp.cpp`. Ostegoth's
