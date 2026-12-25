@@ -1034,6 +1034,16 @@ void Execute(void* movie, const std::string& raw) {
                      : r == 0 ? Fail("equip " + arg + ": not an item class (or equipExclusive failed)")
                               : Note("equipped " + arg);
     }
+    if (cmd == "possess" || cmd == "itemdump") {  // test only: possess=<slot 0-5>: the worn piece made possessed (the game's own call)
+        void* item = appearance::WornItem(std::atoi(arg.c_str()));
+        if (!item) return Fail(cmd + " " + arg + ": nothing worn in that slot (0 shoulders, 1 chest, 2 gloves, 3 boots, 4, 5 weapons)");
+        if (cmd == "itemdump") return Note(sacrifice::Describe(item));
+        Guard("possess");
+        std::string before = sacrifice::Describe(item);
+        int r = sacrifice::PossessItem(item);
+        Note("possess " + arg + " before: " + before);
+        return r == 1 ? Note("possessed: " + sacrifice::Describe(item)) : Fail(std::string("possess: ") + (r ? "fault" : "the game refused"));
+    }
     if (cmd == "level") {
         int want = std::atoi(arg.c_str()), from = cheats::dev::Level();
         Guard("level");

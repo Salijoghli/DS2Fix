@@ -1488,6 +1488,8 @@ int SlotOfKey(const wchar_t* key) {
 }
 }  // namespace
 
+void* WornItem(int slot) { return slot >= 0 && slot < al::kSlotCount ? g_statusItem[slot] : nullptr; }
+
 void Reload() {
     bool changed = false;
     for (int s = 0; s < al::kSlotCount; ++s) {

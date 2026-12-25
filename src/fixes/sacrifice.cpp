@@ -1044,6 +1044,51 @@ bool PossessedLevel(void* item, int& level, int& cap, int& xp) { return ReadLeve
 
 bool SetPossessedLevel(void* item, int level, int cap) { return WriteLevelRaw(ComponentRaw(item), level, cap); }
 
+using PossessItem_t = bool(__fastcall*)(void*);
+static int PossessRaw(PossessItem_t fn, void* item) {
+    __try {
+        return fn(item) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+int PossessItem(void* item) {
+    static const auto fn = reinterpret_cast<PossessItem_t>(memory::Resolve(patches::kPossessItem));
+    return fn && item ? PossessRaw(fn, item) : -1;
+}
+
+namespace {
+void* ElemRaw(void* obj, int vec, int i) {  // element i of the pointer vector at obj+vec
+    __try {
+        return obj && i < At<int>(obj, vec + 8) ? At<void**>(obj, vec)[i] : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+const char* NameAtRaw(void* obj, int off) {
+    __try {
+        const char* s = obj ? g_cstr(static_cast<char*>(obj) + off) : nullptr;
+        return s ? s : "";
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return "?";
+    }
+}
+}  // namespace
+
+std::string Describe(void* item) {
+    int level = 0, cap = 0, xp = 0;
+    std::string out = ClassName(item) + ": rarity " + std::to_string(ReadIntRaw(item, kRarityOverride));
+    out += PossessedLevel(item, level, cap, xp)
+               ? ", possessed level " + std::to_string(level) + " / " + std::to_string(cap) + " xp " + std::to_string(xp)
+               : std::string(", not possessed");
+    for (int i = 0; void* mod = ElemRaw(item, kItemMods, i); ++i) {
+        out += std::string("; ") + NameAtRaw(mod, kModLabel) + " (offset " + std::to_string(ReadIntRaw(mod, kModLevelOffset)) + ")";
+        for (int k = 0; void* attr = ElemRaw(mod, 0x350, k); ++k)
+            out += std::string(" ") + (ClassNameRaw(attr) ? ClassNameRaw(attr) : "?") + ":" + NameAtRaw(attr, 0x18);
+    }
+    return out;
+}
+
 bool SimulatePickup(void* item, bool vanilla) {
     if (!g_pickupHook || !item) return false;
     Pickup_t fn = vanilla ? g_pickupHook.original<Pickup_t>() : reinterpret_cast<Pickup_t>(g_pickupFn);  // or the hook

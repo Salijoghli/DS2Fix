@@ -58,4 +58,7 @@ bool PossessedLevel(void* item, int& level, int& cap, int& xp);
 bool SetPossessedLevel(void* item, int level, int cap);  // test only
 // Runs the game's EquippableItem::onPickup on `item`: through DS2Fix's fix, or the unpatched original (`vanilla`).
 bool SimulatePickup(void* item, bool vanilla);
+// Test only (dev possess= / itemdump=): the game's own possessItem on `item`, and what the item is made of.
+int PossessItem(void* item);  // 1 done, 0 the game refused, -1 not found / fault
+std::string Describe(void* item);
 }  // namespace fixes::sacrifice
