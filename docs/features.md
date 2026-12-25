@@ -482,11 +482,11 @@ and `Secondary` (`Default` is the item's own look).
 
 ### Naming a possessed weapon
 
-When a possessed weapon has all its levels, press Accept on it in the inventory and choose **Change Name**. After the
-last level-up the name editor opens by itself.
+When a possessed weapon or armor piece has all its levels, press Accept on it in the inventory and choose **Change
+Name**. After the last level-up the name window opens by itself.
 
-- Type the name. **Enter** accepts, **Esc** cancels (A / B on a controller).
-- You can name a weapon only once. If you leave the name empty, it keeps its name and you can still name it later.
+- Type the name. **Enter** accepts, **Esc** cancels (A / B on a controller), or click **Accept** / **Cancel**.
+- You can name an item only once. If you leave the name empty, it keeps its name and you can still name it later.
 - A name has up to 32 characters, as many as fit on the item screens, and only letters that the game's font has.
 - With a controller, typing only works in Steam Big Picture or on a Steam Deck, with Steam's on-screen keyboard.
 

@@ -1046,6 +1046,14 @@ void Execute(void* movie, const std::string& raw) {
         Note("possess " + arg + " before: " + before);
         return r == 1 ? Note("possessed: " + sacrifice::Describe(item)) : Fail(std::string("possess: ") + (r ? "fault" : "the game refused"));
     }
+    if (cmd == "posslevel") {  // test only: posslevel=<slot>/<level>: the worn possessed piece's level (its cap stays)
+        auto p = Split(arg, '/');
+        void* item = appearance::WornItem(std::atoi(p[0].c_str()));
+        int level = 0, cap = 0, xp = 0;
+        if (p.size() < 2 || !sacrifice::PossessedLevel(item, level, cap, xp)) return Fail("posslevel " + arg + ": needs slot/level, a possessed piece");
+        sacrifice::SetPossessedLevel(item, std::atoi(p[1].c_str()), cap);
+        return Note(sacrifice::Describe(item));
+    }
     if (cmd == "posschance") {  // test only: posschance=<percent or -1>: the chance of possessed armor in play
         possessedarmor::SetTestChance(std::atoi(arg.c_str()));
         return Note("possessed armor chance " + arg);
