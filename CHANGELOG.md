@@ -10,7 +10,7 @@ How this file is kept:
 Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Camera, Controller, Interface,
 General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 
-## Unreleased
+## v1.1.0
 
 ### New
 - **Possessed armor** (General > Shops and loot, on by default): shoulders, chest pieces, gloves and boots can drop possessed, as rarely as weapons
@@ -38,7 +38,6 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   scroll (the game itself tells it only once, when you pick the scroll up).
 - **Ostegoth shows what a Lost Relic gives** before you sell it: gilt, health and wrath, or skill points, for the relics you
   have and for a single one. More Info has the extra for the last of its kind.
-
 - **Button mashing** (Accessibility > Controls, **Press** by default): when an enemy grabs Death and the game wants a button
   mashed, **Hold** lets you hold it instead and **Automatic** breaks free without any button.
 - **Mono audio** (Accessibility > Sound, off by default): both ears hear the whole sound, left and right mixed together.

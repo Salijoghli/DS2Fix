@@ -26,14 +26,14 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 | | |
 |---|---|
 | ![Aiming Redemption](images/aiming.jpg)<br>**Aiming**: the camera stays back, with a small fixed aim circle | ![Pause menu](images/pause-menu.jpg)<br>**Pause menu**: restart from checkpoint, photo mode, Mod Settings |
-| ![Accessibility settings](images/accessibility.jpg)<br>**Accessibility**: colour-blind filter, subtitles, text size (mono audio, sound captions and narration are not available yet) | ![Key combos on the Key Bindings screen](images/key-combos.jpg)<br>**Key combos**: Shift, Ctrl or Alt with a key or mouse button |
+| ![Accessibility settings](images/accessibility.jpg)<br>**Accessibility**: colour-blind filter, sound captions, narration, button mashing, text size | ![Key combos on the Key Bindings screen](images/key-combos.jpg)<br>**Key combos**: Shift, Ctrl or Alt with a key or mouse button |
 
 </details>
 
 ## Install
 
-1. Download `DS2Fix.zip` from the [Releases](https://github.com/Salijoghli/DS2Fix/releases) page or from
-   [Nexus Mods](https://www.nexusmods.com/darksiders2deathinitiveedition/mods/74).
+1. Download `DS2Fix.zip` from [Nexus Mods](https://www.nexusmods.com/darksiders2deathinitiveedition/mods/74) or from
+   the [Releases](https://github.com/Salijoghli/DS2Fix/releases) page here.
 2. Extract `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder next to `Darksiders2.exe` (Steam: right-click the
    game, Manage, Browse local files).
 3. Start the game.
@@ -92,20 +92,43 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 **Inventory and shops**
 - Gear categories hold 42 items instead of 21
-- Name a fully upgraded possessed weapon (Change Name, as on console)
+- **Possessed armor**: shoulders, chest pieces, gloves and boots can drop possessed and level up, like weapons
+- Name a fully upgraded possessed item (Change Name, as on console)
+- **Junk**: mark items as junk and sell them all at once, in the inventory or at a merchant's
+- Five finished weapons the game never hands out can come out of chests
 - Sacrificed weapons can pass a special ability to a possessed weapon; legendaries can be sacrificed too
 - Shops: the "Random Item" popup only for boxes that roll their item; merchant lists scroll after a Buy / Sell question
+- Blackroot shows what your stones give, and Ostegoth what a Lost Relic brings, before you trade
 - Shops: the key boxes beside the Buy / Sell tabs and the item categories show their keys (Q / E, A / D)
 
 **Accessibility**
-- Colour-blind filter and a centre dot
+- Colour-blind filter, letters on Blackroot's stones, a centre dot, flash reduction
 - Larger subtitles with a background box and speaker names; larger menu text
+- Sound captions, mono audio, menu narration
+- Hold or skip button mashing, lock-on toggle, auto-run
 
 **World map, saves and extras**
 - Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more) that stay put when zooming
 - Automatic backups before the game overwrites a save, with a way to restore one
 - New Game Plus again after finishing a New Game Plus run
-- Cheats (off by default)
+- The Soul Arbiter's Maze: its book shows the way to every scroll you found
+- [Cheats](#cheats), off by default
+
+**Reasons to play again**
+- **Boss rematch**: fight a boss again from the menu, against your own best time
+- **Random enemies**, now and then a boss among them; up to three times as many enemies; enemies that keep up with your
+  level (all off by default)
+
+## Cheats
+
+All of them are off until you switch on **Mod Settings** → **Cheats** → **Enable cheats**:
+- God mode, infinite wrath and potions, unlimited ammo, no gun overheat, unlimited horse stamina
+- One-hit kills, with a switch of its own for bosses
+- XP and gilt multipliers; buttons for gilt, skill points, levels and Boatman Coins
+- Buttons for missing collectibles: Book of the Dead pages, Lost Relics, Stonebites, gnomes, maze scrolls
+
+Gilt, levels, items and collectibles you get this way **stay in your save** when you switch cheats off. DS2Fix backs up a
+save before the game overwrites it. All details: [docs/features.md](docs/features.md#cheats).
 
 ## Performance
 

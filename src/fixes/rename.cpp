@@ -578,7 +578,9 @@ void ShowBar() {
     // The bar's glyphs are the game's pictures: they follow its prompt mode, not the device used last.
     int n = rl::BarPrompts(input::GamePromptsPad(), g_edit.steam, p);
     std::vector<navbar::Prompt> prompts;
-    for (int i = 0; i < n; ++i) prompts.push_back({p[i].slot, text[static_cast<int>(p[i].label)], p[i].glyph, p[i].vk});
+    for (int i = 0; i < n; ++i)
+        if (!g_edit.box || p[i].label != rl::BarLabel::Note)  // the window says what it is about itself
+            prompts.push_back({p[i].slot, text[static_cast<int>(p[i].label)], p[i].glyph, p[i].vk});
     navbar::SetPrompts(prompts);
 }
 
@@ -602,6 +604,22 @@ bool BoxText(void* root, int depth, const char* var) {
     gfx::ReleaseValue(child);
     std::string t;
     return ok && gfx::GetString(root, (B(var) + ".text").c_str(), t);
+}
+
+// The level-up box's own shade is a 1280 x 720 rectangle, which ends at the menu's edges on a wide screen, and any change of it
+// makes it opaque (its tint is the timeline's). The copy hides it and shades the whole screen as the game's Yes / No box does (black, 60 %).
+void Shade(void* root) {
+    Value d = Value::Number(1 - 16384), own;
+    if (gfx::InvokeResult(root, B("getInstanceAtDepth").c_str(), &d, 1, own) && (own.type & 0x8F) == 10 &&
+        gfx::SetValue(root, B("ds2OwnShade").c_str(), own))
+        gfx::SetBool(root, B("ds2OwnShade._visible").c_str(), false);
+    gfx::ReleaseValue(own);
+    gfx::Call(root, B("createEmptyMovieClip"), {Value::String("ds2Shade"), Value::Number(-16384)});  // under everything of the box
+    gfx::Call(root, B("ds2Shade.beginFill"), {Value::Number(0x000000), Value::Number(60)});
+    const double w = 2600, h = 1000;  // from the box's middle: 32:9 and 16:10 too
+    for (auto [x, y] : {std::pair{-w, -h}, {w, -h}, {w, h}, {-w, h}, {-w, -h}})
+        gfx::Call(root, B(x == -w && y == -h ? "ds2Shade.moveTo" : "ds2Shade.lineTo"), {Value::Number(x), Value::Number(y)});
+    gfx::Call(root, B("ds2Shade.endFill"));
 }
 
 void CloseBox(void* root) {
@@ -641,6 +659,7 @@ bool OpenBox(void* root, const std::string& line) {
         CloseBox(root);
         return false;
     }
+    Shade(root);
     gfx::SetNumber(root, B("_x").c_str(), kBoxX);
     gfx::SetNumber(root, B("_y").c_str(), kBoxY);
     for (int i = 0; i < 5; ++i)
