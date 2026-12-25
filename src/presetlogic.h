@@ -34,7 +34,6 @@ struct Member {
 inline constexpr Member kMembers[] = {
     //                                              Original  Low      Medium   High     Ultra    Ultra+
     {L"Graphics", L"DrawDistance", /*        */ {L"1.0", L"0.75", L"1.0", L"1.5", L"2.0", L"3.0"}},
-    {L"Lighting", L"StableLights", /*        */ {L"0", L"1", L"1", L"1", L"1", L"1"}},
     {L"Shadows", L"Resolution", /*           */ {L"Game", L"2048", L"4096", L"4096", L"4096", L"8192"}},
     {L"Graphics", L"GameSSAO", /*            */ {L"Game", L"Off", L"Game", L"On", L"On", L"Off"}},
     {L"PostFX", L"AmbientOcclusion", /*      */ {L"0", L"0", L"0", L"0", L"0", L"40"}},

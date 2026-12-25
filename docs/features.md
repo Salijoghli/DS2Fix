@@ -148,7 +148,7 @@ These are always on and have no settings.
 | Video options apply right away | Video Resolution, Fullscreen and VSync apply without a restart and are kept for the next start. Clicks land in the right place in a window. | Always on |
 | Graphics presets | Sets the detail and effect settings at once. See [Graphics presets](#graphics-presets). | Graphics > **Graphics preset** (Original, Low, Medium, High, Ultra or Ultra+; default Original) `[Graphics] Preset` |
 | Draw distance | Scenery and detailed characters stay visible further away. Higher values cost performance. | Graphics > Detail > **Draw distance** (0.5 to 3, default 1) `[Graphics] DrawDistance` |
-| Stable lighting | The game dims lights depending on where the camera points, so cliffs and walls switch between lit and dark. This keeps every light at full brightness. | Graphics > Detail > **Stop light popping** (off by default) `[Lighting] StableLights` |
+| Stable lighting | The game dims lights depending on where the camera points, so cliffs and walls switch between lit and dark. This keeps every light at full brightness. | Graphics > Detail > **Stop light popping** (on by default) `[Lighting] StableLights` |
 | Shadow resolution | The size of the real-time shadow maps. **Game** leaves it to the game's Shadow quality option. 8192 is the sharpest, for cards with 8 GB of video memory or more. Shadows baked into the levels don't change. | Graphics > Detail > **Shadow resolution** (Game, 2048, 4096 or 8192; default Game; needs a restart) `[Shadows] Resolution` |
 | Ambient occlusion | DS2Fix's own soft shading in corners and where objects meet the ground. More detailed than the game's SSAO, so use only one of the two. 30 to 60 % looks natural. | Graphics > Effects > **Ambient occlusion** (0 to 100 %, default 0 %) `[PostFX] AmbientOcclusion` |
 | Game's SSAO | Overrides the SSAO switch on the game's Options screen. **Game** leaves it to that switch. | Graphics > Detail > **Game's SSAO** (Game, On or Off; default Game) `[Graphics] GameSSAO` |
@@ -605,7 +605,6 @@ cheat stays off.
 | Setting | Original | Low | Medium | High | Ultra | Ultra+ |
 |---|---|---|---|---|---|---|
 | Draw distance | 1.0 | 0.75 | 1.0 | 1.5 | 2.0 | 3.0 |
-| Stable lighting (Stop light popping) | Off | On | On | On | On | On |
 | Shadow resolution | Game | 2048 | 4096 | 4096 | 4096 | 8192 |
 | Game's SSAO | Game | Off | Game | On | On | Off |
 | Ambient occlusion (DS2Fix) | Off | Off | Off | Off | Off | 40 % |

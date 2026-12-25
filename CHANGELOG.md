@@ -48,6 +48,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   only a little at a time.
 
 ### Changes
+- **Stop light popping** (Graphics) is on by default and no longer part of the graphics presets: lights stay steady while the camera
+  turns, at no measurable cost. A `DS2Fix.ini` from before keeps its own value: switch it on once if you had it off.
 - **Render scale**: moving the slider no longer stops the game at every step; the value it is left on applies once.
 - **Mod Settings, sorted by topic**: everything for accessibility is on the **Accessibility** tab now, the control options too
   (lock-on toggle, aim assist, auto-run and camera turn keys); that tab scrolls. The **Controls** tab is called **Camera**, for what is left on it. The skip options for scenes are with the

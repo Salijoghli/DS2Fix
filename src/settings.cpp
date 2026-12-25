@@ -152,7 +152,7 @@ std::vector<Setting> Build() {
     {
         std::vector<const wchar_t*> names(std::begin(presets::kNames), std::end(presets::kNames));
         add({"Graphics", L"Graphics", L"Preset", "Graphics preset",
-             "Sets draw distance, stable lights, shadow resolution, the game's SSAO, DS2Fix's ambient occlusion, sharpening, "
+             "Sets draw distance, shadow resolution, the game's SSAO, DS2Fix's ambient occlusion, sharpening, "
              "god rays and heat haze at once. Original = the game's own rendering. Low / Medium / High / Ultra trade speed "
              "for quality; Ultra+ adds DS2Fix's ambient occlusion and 8192 shadow maps (8 GB of video memory or more). "
              "Changing any of those settings yourself shows Custom. Film grain, colour grading, depth of field, bloom and "
@@ -369,7 +369,7 @@ std::vector<Setting> Build() {
     add({"Graphics/Detail", L"Lighting", L"StableLights", "Stop lights popping with the camera",
          "The game dims lights by where the camera points (their depth along the view, and their size on screen), so "
          "whole areas switch between lit and dark when you turn the camera. This keeps every light at full brightness.",
-         K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::lightfade::Reload});
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::lightfade::Reload});
     add({"Graphics/Detail", L"Shadows", L"Resolution", "Shadow resolution",
          "Size of the real-time shadow maps (point lights get half). Game = the game's own "
          "choice (4096 at the highest Shadow quality on most PCs). 8192 is sharper but uses about 3 GB more video "
