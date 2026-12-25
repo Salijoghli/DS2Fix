@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "itemhelplogic.h"
+#include "relicrewardlogic.h"
 
 using namespace itemhelplogic;
 
@@ -433,4 +434,36 @@ TEST_CASE("itemhelp: a name that starts with its rarity word loses it in front")
     CHECK(DropRarityPrefix("Elite Guard Helm", 3) == "Elite Guard Helm"); // tier 3 is shown as "Epic"
     CHECK(DropRarityPrefix("Murderous Hammer", 3) == "Murderous Hammer");
     CHECK(DropRarityPrefix("Hache possédée", 5) == "Hache possédée");     // other languages: nothing dropped
+}
+
+TEST_CASE("relics: what Ostegoth gives, for the stack, for one relic and for the last of its kind") {
+    using namespace relicreward;
+    const Relic* scarce = Find("items/item_z2_sq3_ostegoth_relic_scarce");
+    const Relic* rare = Find("items/Item_Z2_SQ3_Ostegoth_Relic_Rare");
+    const Relic* veryRare = Find("items/item_z2_sq3_ostegoth_relic_extremely_rare");
+    REQUIRE(scarce);
+    REQUIRE(rare);
+    REQUIRE(veryRare);
+    CHECK(Find("items/item_z1_sq11_enchantment_stone_red") == nullptr);
+    CHECK(Find(nullptr) == nullptr);
+    CHECK(scarce->total + rare->total + veryRare->total == 30);
+    auto rows = Rows(*rare, 5);  // sold in the game: 175 and 50
+    REQUIRE(rows.size() == 4);
+    CHECK(Label(rows[0], "Health") == "Health");
+    CHECK(rows[0].value == "+175");
+    CHECK(rows[1].value == "+50");
+    CHECK(Label(rows[2], "Health") == "One relic: Health");
+    CHECK(rows[2].value == "+35");
+    CHECK(Label(rows[3], "Wrath") == "One relic: Wrath");
+    CHECK(rows[3].value == "+10");
+    rows = Rows(*scarce, 5);
+    REQUIRE(rows.size() == 2);
+    CHECK(Label(rows[0], "Gilt Rewarded: ") == "Gilt Rewarded");
+    CHECK(rows[0].value == "+15000");
+    CHECK(Label(rows[1], "Gilt Rewarded:") == "One relic");
+    CHECK(rows[1].value == "+3000");
+    CHECK(Rows(*veryRare, 1).size() == 1);  // a single one: nothing to tell apart
+    CHECK(Rows(*veryRare, 0)[0].value == "+1");
+    CHECK(Sentence(*rare) == "Selling one relic gives 35 Health and 10 Wrath. The last of all 10 gives 70 Health and 20 Wrath on top.");
+    CHECK(Sentence(*veryRare) == "Selling one relic gives 1 skill point. The last of all 5 gives 1 skill point on top.");
 }

@@ -18,6 +18,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   out are dimmed. The list follows **Menu text size**.
 - **Letters on stones** (Accessibility > Vision, off by default): P, M or R on Blackroot's three kinds of stones, which
   otherwise differ only in colour, and the name of the stone you are on. Also on while the colour-blind filter is on.
+- **Ostegoth shows what a Lost Relic gives** before you sell it: gilt, health and wrath, or skill points, for the relics you
+  have and for a single one. More Info has the extra for the last of its kind.
 
 ### Changes
 - **Mod Settings, sorted by topic**: everything for accessibility is on the **Accessibility** tab now, the control options too

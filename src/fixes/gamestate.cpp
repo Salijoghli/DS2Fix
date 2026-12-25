@@ -35,6 +35,7 @@
 #include "fixes/framelimiter.h"
 #include "fixes/hud.h"
 #include "log.h"
+#include "testinput.h"
 
 namespace fixes::gamestate {
 bool IsHudWindow(const char* name) { return name && _strnicmp(name, "ui_hud/hud", 10) == 0; }
@@ -74,8 +75,11 @@ const char* NameOf(void* window) {
 
 
 void LogWindow(const char* what, void* window) {
-    if (g_windowLogs >= 60) return;
-    if (++g_windowLogs == 60) {
+    if (!testinput::Active()) {  // the test tools follow these lines through a whole run
+        if (g_windowLogs >= 60) return;
+        ++g_windowLogs;
+    }
+    if (!testinput::Active() && g_windowLogs == 60) {
         logger::Write("GameState: window changes no longer logged");
         return;
     }
