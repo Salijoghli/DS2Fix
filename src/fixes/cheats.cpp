@@ -1588,6 +1588,11 @@ int Level() {
     return p ? ReadLevel(p) : -1;
 }
 
+bool PayGilt(int gilt) {
+    void* p = Player();  // asked now: with a menu open the last player seen may be gone
+    return gilt > 0 && p && g_addGiltHook && CallAddGilt(p, gilt);
+}
+
 int Holds(const char* classPath) {
     void* p = FindPlayer(false);
     if (!p || !g_findItem || !g_nameCtor || !g_nameDtor) return -1;

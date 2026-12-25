@@ -4839,6 +4839,15 @@ the new maximum) and every boss put back to its own level. It needs a save where
 re-enter an area). The flag file also installs the scaling while it is still disabled (`kAvailable = false`). See an
 in-game check.
 
+### How the junk sale works
+
+`src/fixes/junk.cpp`, `src/junklogic.h`. A merchant's price is the item's value (item vtable +0x470, float) times the merchant
+script's `getSellItemPriceScalar` (0.2) (0x14024CAE0). Junk pays JunkPercent of that: checked against Vulgrim's Sell page (8640, 5020,
+12320 -> 3456, 2008, 4928 at 40 %). Selling pays first (Player::addCurrency, past the gilt multiplier), then takes the item out with
+Container::removeItem, one by one, so an item never goes without its gilt. Equipped = EquippableItem +0x330; whether the game
+lets the player drop it = the tile entry's own `canDrop`. Items have no lasting id: a mark is class, name, level and value (class
+and name for one that grows with Death's level), one per line in `DS2Fix_junk.txt` next to the game.
+
 ### How the enemy randomizer works
 
 Every enemy comes from a spawn point (`spawnpoint` objects in `worlds.bin`, with a `ClassToSpawn` such as

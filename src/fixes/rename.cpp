@@ -1100,6 +1100,42 @@ void* FindItem(const char* container, int index) {
     return found;
 }
 
+bool IsEquippable(void* item) { return Equippable(item); }
+
+namespace {
+int CollectHeld(Held* out, int cap) {
+    int n = 0;
+    if (!g_getPlayer || !g_getInventory) return 0;
+    __try {
+        void* player = g_getPlayer(nullptr);
+        void* inv = nullptr;
+        if (player) g_getInventory(player, &inv);
+        if (!inv) return 0;
+        auto* b = static_cast<char*>(inv);
+        int nc = *reinterpret_cast<int*>(b + kInvContainers + 8);
+        void** cs = *reinterpret_cast<void***>(b + kInvContainers);
+        for (int c = 0; c < nc && c < 64 && cs; ++c) {
+            auto* cont = static_cast<char*>(cs[c]);
+            if (!cont) continue;
+            int ni = *reinterpret_cast<int*>(cont + kContItems + 8);
+            void** items = *reinterpret_cast<void***>(cont + kContItems);
+            for (int i = 0; i < ni && i < 1024 && items && n < cap; ++i)
+                if (items[i]) out[n++] = {cont, items[i]};
+        }
+        ReleaseHandle(inv);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return n;
+}
+}  // namespace
+
+std::vector<Held> HeldItems() {
+    std::vector<Held> v(1024);
+    v.resize(static_cast<size_t>(CollectHeld(v.data(), static_cast<int>(v.size()))));
+    return v;
+}
+
 bool ItemPlace(void* item, std::string& container, int& index) {
     if (!item) return false;
     char name[64] = {};

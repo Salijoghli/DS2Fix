@@ -13,6 +13,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Junk** in the inventory: **J** (left stick click) marks an item, **K** (right stick click) twice sells everything marked on the spot,
+  without a merchant, for 40 % of what one pays. You decide what is junk; equipped items and those the game doesn't let you drop
+  can't be marked. Interface > Inventory > **Junk price** changes the percentage, 0 turns it off.
 - **Random enemies** (General, off by default): regular enemies spawn as other ones of the same size. **All areas** draws from the
   whole game, so a legion soldier can wait in the Forge Lands and an ice skeleton in a tomb. They have the level of the enemy
   they replace. Needs about 1 GB more memory. Bosses stay as they are.
