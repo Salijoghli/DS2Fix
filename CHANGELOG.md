@@ -13,6 +13,10 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 ## Unreleased
 
 ### New
+- **Random enemies** (General, off by default): regular enemies spawn as other ones of the same size. **All areas** draws from the
+  whole game, so a legion soldier can wait in the Forge Lands and an ice skeleton in a tomb. They have the level of the enemy
+  they replace. Needs about 1 GB more memory. Bosses stay as they are.
+- **Enemy level scaling** (General, off by default): enemies below your level are raised to it, so earlier areas stay a fight.
 - **Blackroot shows what the stones give**: with three stones in, his window names the bonus above **Trade Stones**, before
   you trade them. **Combinations** (Y, Tab or a click) lists all ten combinations beside it; those the placed stones rule
   out are dimmed. The list follows **Menu text size**.

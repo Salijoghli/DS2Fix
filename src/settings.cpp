@@ -516,12 +516,15 @@ std::vector<Setting> Build() {
         using fixes::randomizer::Reload;
         constexpr const char* kRnd = "General/Enemy randomizer";
         constexpr const char* kOff =
-            fixes::randomizer::kAvailable ? "Turn on Enemy randomizer to use these" : "Coming in a later update";
-        add({kRnd, L"Randomizer", L"Enabled", "Enemy randomizer",
-             "Regular enemies spawn as another regular type of the same size that the area already uses (skeleton as "
-             "skeleton soldier, prowler as scarab, ...). Never bosses or enemies the story's scripts need. XP and loot "
-             "are the new enemy's. Applies to enemies that spawn from now on.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
+            fixes::randomizer::kAvailable ? "Turn on Random enemies to use these" : "Coming in a later update";
+        add({kRnd, L"Randomizer", L"Enemies", "Random enemies",
+             "Regular enemies spawn as another regular enemy of the same size, at the level of the one they replace. "
+             "All areas: any of them can turn up anywhere, for example a legion soldier in the Forge Lands; needs about "
+             "1 GB more memory until the game closes. Same area: only types the area already uses; many areas have just "
+             "one. Bosses never change. XP and loot are the new enemy's. Applies to enemies that spawn from now on "
+             "(re-enter an area to see it).",
+             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Same area", L"All areas"}, false, Reload, Available,
+             "Coming in a later update"});
         add({kRnd, L"Randomizer", L"Stable", "Same swaps every time",
              "On: each spawn point always gets the same type (from the seed), also after a reload. Off: every spawn "
              "draws anew.",
@@ -1016,7 +1019,7 @@ std::vector<Setting> Build() {
         {L"CutsceneSkip", L"Enabled", "Space or a click skips the short scenes the game gives no skip for; Esc pauses."},
         {L"CutsceneSkip", L"ShowPrompt", "The Skip prompt in in-game scenes. Off: none, Space/Enter/click still skip."},
         {L"IntroVideos", L"SkipTitle", "Starts straight in your last save, as Continue would."},
-        {L"Randomizer", L"Enabled", "Regular enemies spawn as another type of the same size from the area."},
+        {L"Randomizer", L"Enemies", "Regular enemies spawn as another of the same size. All areas: any of them anywhere."},
         {L"SaveBackup", L"Enabled", "Keeps a copy of a save slot before the game overwrites it (DS2Fix backups folder)."},
         {L"Shop", L"SkipFixedPopup", "The \"Random Item\" popup only for purchases whose result is random."},
         {L"Loot", L"CutWeapons", "Five unused weapons (axe, claws, three Noss models) can come out of chests."},

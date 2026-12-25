@@ -1,5 +1,5 @@
 #pragma once
-// Enemy randomizer. Off by default ([Randomizer] Enabled). Swaps the type of regular enemies as their spawn points
+// Enemy randomizer. Off by default ([Randomizer] Enemies). Swaps the type of regular enemies as their spawn points
 // create them, for another regular type of the same size group that the loaded area already uses (with the same
 // emerge state) and that the game's class registry already has loaded. Bosses, NPCs and enemies the level's scripts
 // know by name are never touched. Every swap is logged ("Randomizer: ..."). See randomizer.cpp.
@@ -10,15 +10,15 @@
 #include "randomizerlogic.h"
 
 namespace fixes::randomizer {
-// Not tested in game yet: while false the fix is not installed, [Randomizer] in DS2Fix.ini is ignored and the Mod
-// Settings rows are greyed out. Set to true once it has been tested. The test probe's flag file
+// While false the fix is not installed, [Randomizer] in DS2Fix.ini is ignored and the Mod
+// Settings rows are greyed out. The test probe's flag file
 // (DS2Fix_randomizertest) installs it anyway for that session, so it can be tested before (the ini is still ignored).
-constexpr bool kAvailable = false;
+constexpr bool kAvailable = true;
 inline bool Available() { return kAvailable; }
 
 void Install(const std::wstring& gameDir);  // after fixes::arena (shares its encounter spawn step hook)
 void Reload();   // settings changed
-bool Enabled();  // [Randomizer] Enabled as last read
+bool Enabled();  // [Randomizer] Enemies is not Off, as last read
 
 // For the test probe. Called on the game thread right after a spawn point created an enemy
 // of a listed type (and for every swap), with the enemy alive.
@@ -34,4 +34,9 @@ struct Spawn {
 };
 void SetTestListener(void (*fn)(const Spawn&));
 int Swaps();  // swaps since the game started
+// Test only (dev rndwhole / rndforce / classload): draw from every listed type of the game (2: also for enemies with an
+// NPCName; force: these types in turn, comma-separated), load one type as the spawn would and time it, and the list of types.
+std::string SetTestWhole(int mode, const std::string& force);
+std::string TestLoadClass(const std::string& cls);
+std::string TestTypes();
 }  // namespace fixes::randomizer

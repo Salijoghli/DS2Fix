@@ -4888,6 +4888,28 @@ as they are.
 Not randomized: enemies placed as objects of their own (above) and the horde spawners' enemies (`0x140740838` creates
 them directly, not through `AISpawnPoint::spawn`).
 
+**All areas** (`[Randomizer] Enemies = All areas`): every listed type of the same size and tier takes part, except the three
+`*_common` templates, also for spawn points with an `NPCName` (the enemy keeps the name; checked in the scripted arena
+`Z1_OS_06_01`: same waves, same "fight over", same gates as without). What a type from elsewhere needs:
+
+1. *Its resource package.* The script class of any type can be created anywhere (1 to 5 ms), but its model, animations and
+   sounds are in a resource package (`media/manifest.bin`, one per class package: "legion", "skeleton", ...) that a level loads
+   only for the types it lists. Without it the enemy is there, in combat, invisible and unable to move. `respackage.cpp` asks the
+   game's package manager for all 42 at once from the title screen on (`kPackageId`, `kPackageLoadUse`, as a picked-up weapon
+   does): in the background, with what they depend on. Byte +0x30 of the request turns 1 when they are in (3.4 s); spawns
+   before that keep their type. 1.0 GB of memory and 0.5 GB of video memory, until the game closes.
+2. *An entrance it knows.* A spawn point's `SpawnEmergeState` (`spawnceiling`, `spawnvertical`, `spawnhollow`) is a move of the original;
+   another type waits in it for good (script state SpawnEmerge). For the call the state is cleared, so the type uses its own
+   default: from a ceiling point it drops to the floor, from a wall niche it walks out.
+3. *The level of the type it stands in for*, in time: health and damage are computed inside the spawn. The spawn asks the region
+   level table (0x140502EC4) after creating the enemy; for a swap DS2Fix answers with the original type's level there, gives
+   the enemy the original's `ScaleLevelInNewGamePlus` flag (Actor +0xB8 bit 17; many DLC types lack it) and turns its script
+   member `ShouldMatchPlayerLevel` off (DLC types: Death's level + 1). Checked in New Game Plus: all types level 22 in the
+   Forge Lands, soldiers from four areas 6757 health each.
+
+All 55 types were placed in the Forge Lands with dev `rndwhole=2/<class>,<class>...` (in turn): each one is visible, moves and
+attacks. `pkgload=<package>` loads single packages.
+
 ### How the skeleton bones fix works
 
 A killed skeleton falls apart into loose ragdoll bones. Until the game removes the dead skeleton some seconds later, each

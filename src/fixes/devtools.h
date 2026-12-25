@@ -88,6 +88,10 @@
 //   skills[=<class|name>]        test only: log what ability hotkeys 0-7 hold (class, Level, equipped), their keys, the
 //                                skill held or not, wrath now / max, the active gear's radial slot and the gear
 //   transearly=<0|1>            test only: the menu transition call comes before the movie defined its function (#17)
+//   rndwhole=<0|1|2>[/<class>]  test only (needs the probe file DS2Fix_randomizertest): the enemy randomizer draws from every
+//                               listed type of the game (2: also for enemies with an NPCName; with a class: always that one)
+//   classload[=<class>]         test only: loads an enemy type as a spawn would and times it; without one: the list
+//   pkgload=<name>[,<name>...]  test only: the game's package manager loads these resource packages (models, animations)
 //   lightwatch[=1]              test only: lights whose brightness jumped (0.25 or more) between two frames since the last
 //                               lightwatch=1, which starts a new count (#67)
 //   safecap=<fps>                test only: loading / paused frames capped at fps instead of 60 / 30 / the fast start

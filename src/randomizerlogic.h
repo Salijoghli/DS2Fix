@@ -146,6 +146,12 @@ inline Group GroupOf(std::string_view cls) {
     return e ? e->group : Group::None;
 }
 
+// Templates other types are built from: a spawn point or two of the game name them, but on their own they are unfinished
+// (level 1 whatever the area). Never drawn for another area.
+inline bool IsTemplate(std::string_view cls) {
+    return cls.size() > 7 && SameText(cls.substr(cls.size() - 7), "_common");
+}
+
 inline Tier TierOf(std::string_view cls) {
     const ClassEntry* e = Find(cls);
     return e ? e->tier : Tier::Normal;

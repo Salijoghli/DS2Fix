@@ -1759,6 +1759,26 @@ inline constexpr int kSpawnPointCreateCall = 0x6D;
 inline constexpr int kCreateRegistryLoad = 0x1F;
 inline constexpr int kCreateFindCall = 0x6C;
 inline constexpr int kSpawnPointNameAssignCall = 0x105;
+// How it levels the new enemy (0x140503EAE on): LevelOverride (spawn point +0x148) if >= 0, then the region table's value
+// if > 0: `call 0x14095ECEC` (region of the spawn point, or null; its Name at +0x18), `call 0x14051E4D4` (creature ->
+// its class desc; the table's column Name at +0x1F0), `call 0x140502EC4` (const Name* region, const Name* column) -> level
+// or -1. Called for the type a replacement stands in for.
+inline constexpr int kSpawnPointRegionCall = 0xB4;
+inline constexpr int kSpawnPointDescCall = 0xC1;
+inline constexpr int kSpawnPointLevelCall = 0xDC;
+// Resource packages (src/fixes/respackage.cpp; media/manifest.bin). Package number of a Name (manager, const Name*) -> int,
+// -1 = none (0x1409F27B8). Called, not hooked.
+inline constexpr PatchSpec kPackageId{
+    "respackage.id",
+    "4C 8B D2 33 D2 41 83 CB FF 41 8B 02 4C 8B C9 F7 71 28 48 8B 41 30 44 39 1C 90 74", 0, 0x9F27B8, 0};
+// Where a picked-up item asks for its package (in 0x140670B08): `mov rcx, [rip+X]` (X = the package manager, 0x141EEC2D0)
+// and `call 0x1409F2474` (manager, Handle* request, const Array<int>* numbers): loads them in the background with what they
+// depend on; the packages stay while the request object lives. Both called / read, not hooked.
+inline constexpr PatchSpec kPackageLoadUse{
+    "respackage.use",
+    "89 55 17 48 8B 0D ?? ?? ?? ?? 48 85 C9 75 ?? 88 0D ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 48 89 4D F7", 0, 0x670C97, 0};
+inline constexpr int kPackageManagerLoad = 3;
+inline constexpr int kPackageLoadCall = 0x4B;
 // AISpawnPoint update(spawnPoint, float dt) (0x14050378C, vtable slot 0xD0): runs for every spawn point in the loaded
 // world (auto-spawn range, respawn timer). Inline hook, to see which enemy types the loaded area uses.
 inline constexpr PatchSpec kSpawnPointTick{
@@ -2461,7 +2481,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,
                                  kPlayerInputBuilt, kPadStateBuild, kButtonTextIcon, kButtonPicture, kMashUpdate, kPoleInputBuilt, kPoleStick, kAnimWindowSample, kAnimWindowFire,
-                                 kSpawnPointSpawn, kSpawnPointTick,
+                                 kSpawnPointSpawn, kSpawnPointTick, kPackageId, kPackageLoadUse,
                                  kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kItemTableGenerate, kItemEntryClass, kLootDropRoll, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
                                  kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,

@@ -171,6 +171,7 @@ add_library(DS2Fix SHARED
     src/fixes/dollrotate.cpp
     src/fixes/cutsceneskip.cpp
     src/fixes/randomizer.cpp
+    src/fixes/respackage.cpp
     src/fixes/levelscaling.cpp
     src/fixes/enemyinfo.cpp
     src/fixes/keycombos.cpp

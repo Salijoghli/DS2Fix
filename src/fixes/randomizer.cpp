@@ -51,9 +51,12 @@
 #include "config.h"
 #include "fixes/arena.h"
 #include "fixes/framelimiter.h"
+#include "fixes/levelscaling.h"
+#include "fixes/respackage.h"
 #include "log.h"
 #include "memory.h"
 #include "patches.h"
+#include "scriptvm.h"
 #include "timing.h"
 
 namespace fixes::randomizer {
@@ -209,6 +212,15 @@ bool Resident(const Name* cls) {  // in the class registry, without loading anyt
     }
 }
 
+void* LoadClass(const Name* cls) {  // the game's own lookup, loading the class's package when it isn't there yet
+    __try {
+        void* registry = *g_registry;
+        return registry ? g_findClass(registry, cls, true, nullptr, nullptr) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
 void* HandleTarget(void** out) {
     __try {
         return out ? *out : nullptr;
@@ -311,6 +323,179 @@ void LogSkip(const std::string& point, const std::string& cls, rl::Outcome o) {
     logger::Info("Randomizer: {}: {} {}", point, cls, rl::OutcomeText(o));
 }
 
+// ---- the whole game's types (test only so far: dev rndwhole / rndforce / classload)
+
+using NameCtor_t = void*(__fastcall*)(Name*, const char*, bool);
+NameCtor_t g_nameCtor = nullptr;
+std::atomic<int> g_whole{0};  // test: 1: every listed type may stand in, 2: also for enemies the scripts know by name
+std::atomic<bool> g_poolGame{true};  // [Randomizer] Enemies = All areas
+void* g_packages = nullptr;  // the request for every listed type's package (game thread)
+bool g_packagesAsked = false, g_packagesReady = false;
+double g_packagesAt = 0;
+std::vector<std::string> g_force;  // game thread: these types in turn, whatever the size
+size_t g_forceNext = 0;
+std::unordered_map<std::string, Seen> g_all;  // every listed type, its Name made from the text
+
+bool MakeName(Name* out, const char* text) {
+    __try {
+        g_nameCtor(out, text, false);
+        return *out != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+using CreateByName_t = void*(__fastcall*)(void** out, const Name* cls);
+using Region_t = char*(__fastcall*)(void* sp);
+using ClassDesc_t = char*(__fastcall*)(void* creature);
+using RegionLevel_t = int(__fastcall*)(const Name* region, const Name* column);
+CreateByName_t g_create = nullptr;
+Region_t g_region = nullptr;
+ClassDesc_t g_classDesc = nullptr;
+RegionLevel_t g_regionLevel = nullptr;
+constexpr int kLevelOverride = 0x148;
+constexpr int kRegionName = 0x18, kDescColumn = 0x1F0;
+
+struct Column {  // of a type: its column in the region level table, and whether New Game Plus raises its level
+    Name name = 0;
+    int ngp = -1;  // ScaleLevelInNewGamePlus: 1 / 0, -1 = unknown
+};
+constexpr int kFlags = 0xB8, kNgpBit = 17;  // Actor flags; the object's init scales the level when the bit is set and NG+ is on
+std::unordered_map<std::string, Column> g_columns;
+
+bool ReadColumn(void* creature, Name* out) {  // takes its own reference
+    __try {
+        char* desc = g_classDesc(creature);
+        if (!desc) return false;
+        g_nameAssign(out, reinterpret_cast<const Name*>(desc + kDescColumn));
+        return *out != 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+int ReadNgp(void* creature) {
+    __try {
+        return *reinterpret_cast<const uint32_t*>(static_cast<char*>(creature) + kFlags) >> kNgpBit & 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+void WriteNgp(void* creature, bool on) {
+    __try {
+        auto& f = *reinterpret_cast<uint32_t*>(static_cast<char*>(creature) + kFlags);
+        f = on ? f | 1u << kNgpBit : f & ~(1u << kNgpBit);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+bool CreateOne(const Name* cls, void** out) {  // an instance that never enters the world
+    __try {
+        g_create(out, cls);
+        return *out != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The swap that is spawning (game thread): what the table is to answer for its new type.
+struct Pending {
+    void** out = nullptr;  // the spawn's handle: the new enemy, once it is created
+    int level = -1, ngp = -1;
+} g_pending;
+SafetyHookInline g_levelHook;
+
+// The level table's lookup, asked by the spawn between creating the enemy and initialising it (health, damage and the New
+// Game Plus step follow from the level there; set later, only the number would change).
+int __fastcall RegionLevelDetour(const Name* region, const Name* column) {
+    if (g_pending.level > 0 && OnGameThread()) {
+        if (void* m = HandleTarget(g_pending.out)) {
+            if (g_pending.ngp >= 0) WriteNgp(m, g_pending.ngp == 1);
+            // The DLC types' scripts raise them to Death's level + 1 on their own (ShouldMatchPlayerLevel): not here. The
+            // "false" is another script member's (InsidePortal, always false on a new object).
+            if (scriptvm::Ready() && scriptvm::MemberText(m, "ShouldMatchPlayerLevel") == "true")
+                if (void* no = scriptvm::MemberValue(m, "InsidePortal")) scriptvm::SetMemberValue(m, "ShouldMatchPlayerLevel", no);
+        }
+        return g_pending.level;
+    }
+    return g_levelHook.call<int>(region, column);
+}
+
+int AreaLevel(void* sp, const Name* column) {
+    __try {
+        char* region = g_region(sp);
+        return region ? g_levelHook.call<int>(reinterpret_cast<const Name*>(region + kRegionName), column) : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+// The level this spawn point gives its own type: what the game would do, for the type before the swap. -1 = unknown.
+int OwnLevel(void* sp, const std::string& cls, const Name* name) {
+    if (!g_create || !g_region || !g_classDesc || !g_levelHook) return -1;
+    auto [it, fresh] = g_columns.try_emplace(cls);
+    if (fresh) {
+        void* one = nullptr;
+        if (CreateOne(name, &one)) {
+            ReadColumn(one, &it->second.name);
+            it->second.ngp = ReadNgp(one);
+            levelscaling::test::Release(one);
+        }
+    }
+    int level = it->second.name ? AreaLevel(sp, &it->second.name) : -1;
+    if (level > 0) return level;
+    Name raw = 0;
+    int over = ReadName(sp, kLevelOverride, &raw) ? static_cast<int>(static_cast<uint32_t>(raw)) : -1;
+    return over > 0 ? over : -1;
+}
+
+Seen* AnyType(std::string_view cls) {
+    const rl::ClassEntry* e = rl::Find(cls);
+    if (!e) return nullptr;
+    if (!g_nameCtor) g_nameCtor = reinterpret_cast<NameCtor_t>(memory::Resolve(patches::kNameCtor));
+    if (!g_nameCtor) return nullptr;
+    Seen& s = g_all[rl::Lower(e->cls)];
+    if (!s.name) {
+        Name& slot = g_ownedNames.emplace_back(0);
+        if (!MakeName(&slot, std::string(e->cls).c_str())) return nullptr;
+        s.cls = rl::Lower(e->cls);
+        s.name = &slot;
+    }
+    return &s;
+}
+
+// The models and animations of every listed type, asked for once, as early as the title screen; about 1 GB of memory. They
+// stay until the game closes. Until they are in, spawns keep their type.
+void StepPackages(double now) {
+    if (g_packagesReady || !g_enabled || !g_poolGame) return;
+    if (!g_packagesAsked) {
+        if (!respackage::Available()) {
+            g_packagesAsked = true;
+            return;
+        }
+        std::vector<int> ids;
+        std::string missing;
+        for (const rl::ClassEntry& e : rl::kClasses) {
+            if (rl::IsTemplate(e.cls)) continue;
+            std::string pack(e.cls);
+            pack.resize(std::min(pack.find('/'), pack.size()));
+            int id = respackage::Id(pack);
+            if (id < 0) missing += " " + pack;
+            else if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+        }
+        if (ids.empty()) return;  // the game's package list isn't there yet
+        g_packagesAsked = true;
+        g_packagesAt = now;
+        if (respackage::Load(ids)) g_packages = respackage::LastRequest();
+        logger::Info("Randomizer: enemies from the whole game: loading {} packages{}{}", ids.size(),
+                     missing.empty() ? "" : "; not found:" + missing, g_packages ? "" : " FAILED");
+    } else if (respackage::Done(g_packages)) {
+        g_packagesReady = true;
+        logger::Info("Randomizer: enemies from the whole game: ready after {:.1f} s", now - g_packagesAt);
+    }
+}
+
 // ---- hooks (game thread)
 
 void* __fastcall SpawnDetour(void* sp, void** out) {
@@ -327,7 +512,9 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
     rl::Group group = rl::GroupOf(req.cls);
     if (group == rl::Group::None) return g_spawnHook.call<void*>(sp, out);  // NPCs, bosses, ...: not even logged
     req.emerge = rl::Lower(Text(&emerge));
-    req.named = npc != 0;
+    const int whole = g_whole.load(std::memory_order_relaxed) ? g_whole.load() : g_poolGame && g_packagesReady ? 2 : 0;
+    if (g_poolGame && !whole) return g_spawnHook.call<void*>(sp, out);  // not loaded yet: the original
+    req.named = npc != 0 && whole < 2;
     char pn[160];
     Vec3 at{};
     Pos(sp, &at);
@@ -338,7 +525,13 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
 
     std::vector<rl::Candidate> cands;
     std::vector<Seen*> from;
-    if (!req.named) {
+    if (!req.named && whole) {
+        for (const rl::ClassEntry& e : rl::kClasses)
+            if (Seen* s = rl::Compatible(e.cls, req.cls) && !rl::IsTemplate(e.cls) ? AnyType(e.cls) : nullptr) {
+                cands.push_back({s->cls, req.emerge, true, false});
+                from.push_back(s);
+            }
+    } else if (!req.named) {
         for (auto& [k, s] : g_pool) {
             if (now - s.lastSeen > kFresh || rl::GroupOf(s.cls) != group) continue;
             bool inEncounter =
@@ -348,6 +541,11 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
         }
     }
     rl::Decision d = rl::Pick(req, cands);
+    if (whole && !g_force.empty() && !req.named)
+        if (Seen* s = AnyType(g_force[g_forceNext++ % g_force.size()])) {
+            from.push_back(s);
+            d = {rl::Outcome::Swap, static_cast<int>(from.size()) - 1, 1};
+        }
 
     Spawn info;
     info.spawnPoint = sp;
@@ -363,9 +561,17 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
     if (d.outcome == rl::Outcome::Swap) {
         Seen* to = from[d.index];
         Name replacement = *to->name;
+        // From another area: the special entrance (out of the ceiling, a wall, the ground) belongs to the original; a type
+        // that isn't known to use it would wait in it for good, so it spawns with its own default instead.
+        const bool foreign = whole && !g_pool.contains(to->cls + "|" + req.emerge);
+        int level = foreign ? OwnLevel(sp, req.cls, &cls) : -1;
         WriteName(sp, kClassToSpawn, replacement);  // for this call only; the spawn point keeps its own reference
+        if (foreign && emerge) WriteName(sp, kEmergeState, 0);
+        if (level > 0) g_pending = {out, level, g_columns[req.cls].ngp};  // many DLC types aren't raised in New Game Plus
         result = g_spawnHook.call<void*>(sp, out);
+        g_pending = {};
         WriteName(sp, kClassToSpawn, cls);
+        if (foreign && emerge) WriteName(sp, kEmergeState, emerge);
         info.ms = (timing::Seconds() - t0) * 1000.0;
         void* monster = HandleTarget(out);
         if (!monster) {
@@ -420,6 +626,7 @@ void OnTick() {
     }
     g_wasLoading = loading;
     double now = timing::Seconds();
+    StepPackages(now);
     if (now - g_lastPrune < 5.0) return;
     g_lastPrune = now;
     for (auto it = g_points.begin(); it != g_points.end();)
@@ -432,27 +639,63 @@ uintptr_t CallTarget(uintptr_t insn) {
 }  // namespace
 
 void Reload() {
-    bool enabled = (kAvailable || g_forTest) && config::GetBool(kSection, L"Enabled", false);
+    const std::wstring from = config::GetString(kSection, L"Enemies");
+    bool game = _wcsicmp(from.c_str(), L"All areas") == 0;
+    bool enabled = (kAvailable || g_forTest) && (game || _wcsicmp(from.c_str(), L"Same area") == 0);
     bool stable = config::GetBool(kSection, L"Stable", true);
     int seed = config::GetInt(kSection, L"Seed", 1);
     if (seed < 0 || seed > 9999) seed = 1;
     bool was = g_enabled.exchange(enabled);
     bool wasStable = g_stable.exchange(stable);
+    bool wasGame = g_poolGame.exchange(game);
     uint32_t wasSeed = g_seed.exchange(static_cast<uint32_t>(seed));
-    if (was != enabled || wasStable != stable || wasSeed != static_cast<uint32_t>(seed))
-        logger::Info("Randomizer: {}{}", enabled ? "on" : "off",
+    if (was != enabled || wasStable != stable || wasGame != game || wasSeed != static_cast<uint32_t>(seed))
+        logger::Info("Randomizer: {}{}{}", enabled ? "on" : "off",
+                     !enabled ? "" : game ? ", enemies from the whole game" : ", enemies from the same area",
                      enabled ? (stable ? std::format(", same swaps every time (seed {})", seed) : std::string(", new draw every spawn"))
                              : std::string());
 }
 
 void SetTestListener(void (*fn)(const Spawn&)) { g_testListener = fn; }
 int Swaps() { return g_swaps; }
+
+std::string SetTestWhole(int mode, const std::string& force) {
+    if (!g_spawnHook) return "randomizer not installed (flag file DS2Fix_randomizertest at launch)";
+    std::vector<std::string> types;
+    for (size_t at = 0; at < force.size();) {
+        size_t comma = std::min(force.find(',', at), force.size());
+        types.push_back(force.substr(at, comma - at));
+        if (!rl::Find(types.back())) return "not a listed type: " + types.back();
+        at = comma + 1;
+    }
+    g_whole = mode;
+    g_force = types;
+    g_forceNext = 0;
+    return std::format("whole game {}{}", mode, force.empty() ? "" : ", in turn " + force);
+}
+
+std::string TestLoadClass(const std::string& cls) {
+    if (!g_registry || !g_findClass) return "randomizer not installed (flag file DS2Fix_randomizertest at launch)";
+    Seen* s = AnyType(cls);
+    if (!s) return "not a listed type: " + cls;
+    bool there = Resident(s->name);
+    double t0 = timing::Seconds();
+    void* p = LoadClass(s->name);
+    return std::format("{} {} in {:.1f} ms -> {}", s->cls, there ? "was there" : "loaded",
+                       (timing::Seconds() - t0) * 1000.0, p ? "ok" : "NOTHING");
+}
+
+std::string TestTypes() {
+    std::string out;
+    for (const rl::ClassEntry& e : rl::kClasses) out += (out.empty() ? "" : " ") + std::string(e.cls);
+    return out;
+}
 bool Enabled() { return g_enabled; }
 
 void Install(const std::wstring& gameDir) {
     if (!kAvailable) {
         if (GetFileAttributesW((gameDir + L"DS2Fix_randomizertest").c_str()) == INVALID_FILE_ATTRIBUTES) {
-            logger::Info("Randomizer: not installed: untested, disabled for now ([Randomizer] in DS2Fix.ini is ignored)");
+            logger::Info("Randomizer: not installed: disabled ([Randomizer] in DS2Fix.ini is ignored)");
             return;
         }
         logger::Info("Randomizer: untested, installed only for the test probe (DS2Fix_randomizertest)");
@@ -474,6 +717,14 @@ void Install(const std::wstring& gameDir) {
             g_registry = reinterpret_cast<void**>(memory::RelTarget(create + patches::kCreateRegistryLoad, 3, 7));
         g_findClass = reinterpret_cast<FindClass_t>(CallTarget(create + patches::kCreateFindCall));
     }
+    if (spawn) {
+        g_create = reinterpret_cast<CreateByName_t>(create);
+        g_region = reinterpret_cast<Region_t>(CallTarget(spawn + patches::kSpawnPointRegionCall));
+        g_classDesc = reinterpret_cast<ClassDesc_t>(CallTarget(spawn + patches::kSpawnPointDescCall));
+        g_regionLevel = reinterpret_cast<RegionLevel_t>(CallTarget(spawn + patches::kSpawnPointLevelCall));
+        if (!g_create || !g_region || !g_classDesc || !g_regionLevel)
+            logger::Write("Randomizer: level lookup not found: types from other areas keep their own level");
+    }
     Reload();
     if (!g_nameStr || !spawn || !tick || !g_nameAssign || !g_registry || !g_findClass) {
         logger::Info("Randomizer: NOT installed (name {}, spawn {}, update {}, name assign {}, registry {}, lookup {})",
@@ -490,6 +741,8 @@ void Install(const std::wstring& gameDir) {
         g_tickHook = {};
         return;
     }
+    if (g_regionLevel)
+        hooks::Inline(g_levelHook, reinterpret_cast<void*>(g_regionLevel), reinterpret_cast<void*>(&RegionLevelDetour));
     arena::SetSpawnStepListener(&OnStep);
     framelimiter::AddTickListener(&OnTick);
     logger::Write("Randomizer: installed");

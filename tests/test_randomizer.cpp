@@ -23,6 +23,11 @@ Request R(const char* cls, uint64_t key, const char* emerge = "", bool named = f
 
 TEST_CASE("Randomizer: class table") {
     std::set<std::string> seen;
+    CHECK(IsTemplate("stalker_common/stalker_common"));
+    CHECK_FALSE(IsTemplate("stalker/stalker"));
+    int templates = 0;
+    for (const ClassEntry& e : kClasses) templates += IsTemplate(e.cls);
+    CHECK(templates == 3);
     for (const ClassEntry& e : kClasses) {
         std::string c = e.cls;
         CHECK(c == Lower(c));
