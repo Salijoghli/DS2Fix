@@ -106,4 +106,22 @@ inline int PatchScreenDims(float* c, unsigned count, Size scene, Size full) {
     }
     return n;
 }
+
+// gViewport (pixel shader c50 of every shader that has it: x, y, width, height of the viewport as a share of the target;
+// the lamp lights read depth and normals with it, the tone mapping reads the bloom with it). The engine divides its own
+// full-size numbers by a scaled target's real size, or the other way round, so the whole target comes out as full / scene
+// (2 at 50 %) or scene / full (0.5) instead of 1: lamp light in the wrong place, bloom from a corner of the picture. Puts
+// those two back to the share they have at full size; anything else stays. True = changed.
+constexpr unsigned kViewportRegister = 50;
+inline bool FixViewportShare(float* v, Size scene, Size full) {
+    if (!v || !scene.w || !scene.h || !full.w || !full.h || (scene.w == full.w && scene.h == full.h)) return false;
+    const float up[2] = {static_cast<float>(full.w) / static_cast<float>(scene.w),
+                         static_cast<float>(full.h) / static_cast<float>(scene.h)};
+    auto isAt = [](float a, float b) { return std::fabs(a - b) <= b * 2e-3f; };
+    const bool larger = isAt(v[2], up[0]) && isAt(v[3], up[1]);
+    const bool smaller = isAt(v[2], 1.0f / up[0]) && isAt(v[3], 1.0f / up[1]);
+    if ((!larger && !smaller) || v[0] != 0.0f || v[1] != 0.0f) return false;
+    v[2] = v[3] = 1.0f;
+    return true;
+}
 }  // namespace renderscale

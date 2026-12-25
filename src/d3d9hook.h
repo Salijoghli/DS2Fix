@@ -180,4 +180,5 @@ RenderScaleState GetRenderScaleState();
 // Logs the device calls of the next scaled view render (and the targets bound after it until Present), once. The first
 // scaled view render of a session is traced anyway.
 void RequestRenderScaleTrace();
+void SetTestViewportFix(bool on);  // test only (dev sw=rsview): gViewport of the scaled targets left as the engine sets it
 }  // namespace d3d9hook

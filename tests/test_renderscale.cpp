@@ -120,3 +120,23 @@ TEST_CASE("render scale: ScreenDimensions of a scaled target go back to full siz
     float e[4] = {1970, 1109, 1.0f / 1970, 1.0f / 1109};
     CHECK_FALSE(IsScreenDims(e, scene));
 }
+
+TEST_CASE("render scale: gViewport of the whole target is 1 at every scale") {
+    const Size full{2560, 1440};
+    for (int pct : {50, 67, 75, 77, 99}) {
+        Size scene = Scaled(full.w, full.h, pct);
+        float up[4] = {0, 0, static_cast<float>(full.w) / scene.w, static_cast<float>(full.h) / scene.h};
+        float down[4] = {0, 0, static_cast<float>(scene.w) / full.w, static_cast<float>(scene.h) / full.h};
+        CHECK(FixViewportShare(up, scene, full));
+        CHECK(up[2] == 1.0f);
+        CHECK(up[3] == 1.0f);
+        CHECK(FixViewportShare(down, scene, full));
+        CHECK(down[2] == 1.0f);
+    }
+    Size half = Scaled(full.w, full.h, 50);
+    float whole[4] = {0, 0, 1, 1}, part[4] = {0, 0, 0.25f, 0.25f}, moved[4] = {0.5f, 0, 0.5f, 0.5f}, off[4] = {0, 0, 2, 2};
+    CHECK_FALSE(FixViewportShare(whole, half, full));  // already right
+    CHECK_FALSE(FixViewportShare(part, half, full));   // some other share
+    CHECK_FALSE(FixViewportShare(moved, half, full));  // a part of the picture
+    CHECK_FALSE(FixViewportShare(off, full, full));    // no scale in effect
+}
