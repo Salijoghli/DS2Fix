@@ -39,6 +39,7 @@
 #include "fixes/inventorygrid.h"
 #include "fixes/dollrotate.h"
 #include "fixes/shop.h"
+#include "fixes/stonetable.h"
 #include "fixes/possessedframe.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/damagenumbers.h"
@@ -202,6 +203,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::dollrotate::Install();      // turn Death in the inventory (drag / right stick)
     fixes::menustuck::Install();  // after gamestate and hud: an invisible menu holding the input (#18)
     fixes::shop::Install();  // after itemhelp (window lookups feed gamestate) and gamestate
+    fixes::stonetable::Install();
     fixes::possessedframe::Install();  // after itemhelp and shop: the movies whose item tiles it tints
     fixes::devtools::Install(g_dir);   // dev toolkit (F2 Dev tab, DS2Fix_devtest); after cheats, hud and worldmap
     testchannel::Install(g_dir);  // test sessions only, local tools; after devtools

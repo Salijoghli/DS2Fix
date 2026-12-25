@@ -1,304 +1,73 @@
 # DS2Fix features and settings
 
-Everything DS2Fix does, with its settings. The [README](../README.md) is the short version, and
-[development.md](development.md) explains how the code works. The release zip carries this file as `FEATURES.md`.
-
-## Contents
-
-- [Settings in detail](#settings-in-detail)
-- [Fixes and features](#fixes-and-features)
-  - [Fixes for game bugs and crashes](#fixes-for-game-bugs-and-crashes)
-  - [Performance and loading](#performance-and-loading)
-  - [Display and graphics](#display-and-graphics)
-  - [Camera and controls](#camera-and-controls)
-  - [Interface and menus](#interface-and-menus)
-  - [Inventory and shops](#inventory-and-shops)
-  - [Accessibility](#accessibility)
-  - [World map, saves and extras](#world-map-saves-and-extras)
-  - [Logs and problem reports](#logs-and-problem-reports)
-- [Not available yet](#not-available-yet)
-- More about single features
-  - [The camera editor](#the-camera-editor), [camera and aiming](#camera-and-aiming), [photo mode](#photo-mode)
-  - [Gear switching and Soul Splitter](#gear-switching-and-soul-splitter), [controller
-    remapping](#controller-remapping), [key combos](#key-combos), [one-handed play](#one-handed-play)
-  - [HUD parts](#hud-parts), [HUD layout](#hud-layout), [skipping scenes](#skipping-scenes)
-  - [Armor and weapon appearance](#armor-and-weapon-appearance), [naming a possessed
-    weapon](#naming-a-possessed-weapon), [sacrificing weapons with special
-    abilities](#sacrificing-weapons-with-special-abilities), [items that scale with Death's
-    level](#items-that-scale-with-deaths-level)
-  - [Cheats](#cheats)
-- [Graphics presets](#graphics-presets) and [renderers](#renderers)
-- [Restoring a save backup](#restoring-a-save-backup) and [undoing a level change](#undoing-a-level-change-in-a-save)
-- [Reporting a problem](#reporting-a-problem)
-- [Known game bugs and workarounds](#known-game-bugs-and-workarounds)
+The full list of what DS2Fix does, with the settings keys, followed by the renderers it supports and
+known game bugs with their workarounds. The short version is in the [README](../README.md); how the code works is in
+[development.md](development.md). The release zip carries this file as `FEATURES.md`.
 
 ## Settings in detail
 
-Choose **Mod Settings** in the pause menu (Esc) or in the title menu. The settings are in seven tabs: Graphics,
-Controls, Controller, Interface, General, Accessibility and Cheats. Click a tab icon to change the tab, or use L2 / R2
-on a controller.
+Choose **Mod Settings** in the pause menu (Esc) or in the title menu: the game's own Options screen opens with
+DS2Fix's settings instead of the game's, in seven tabs (Graphics, Controls, Controller, Interface, General,
+Accessibility, Cheats; click a tab icon, or L2 / R2 on a controller; each tab has its own icon, and resting the mouse on one shows
+the tab's name). Checkboxes, sliders (Left / Right, or drag them) and buttons work like the game's own options; a key
+setting asks for the next key you press (Esc cancels). The settings are laid out in a grid of up to three columns that
+fit your screen: checkbox and slider rows of a column line up at the same left and right edge (a slider's pointed ends
+reach a little past them, as in the game's own Options), every row on the same lines in every column, each section
+under its heading: every column's rows start on the same line, a column that goes on with a section leaves its
+title line empty, and no section leaves a single row alone in a column. Rest the mouse on a row for half
+a second to see a short explanation right below it, or above it near the bottom of the screen, so it never covers the row (a * after a name: it applies after restarting the game). The
+waypoint colour row shows the colour itself. Armor and weapon looks are picked in the inventory's catalog
+(**General > Appearance...**). The HUD part rows (Auto / Always shown / Hidden) are there with every HUD layout
+preset; the parts' place and size rows show with the preset at Custom. Long tabs scroll with the mouse wheel, by
+dragging the thin bar on the right (it shows where you are) or as you move down. Back (Esc, B) returns to the menu you
+came from (the pause menu or the title menu). Changes are saved to `DS2Fix.ini` at once and most apply right away. You
+can also edit `DS2Fix.ini` with a text editor while the game is closed; each setting is explained there. The DS2Fix version
+you run shows in small grey letters next to the page's title (and in the F2 window's title).
 
-- Checkboxes, sliders and buttons work like the game's own options. A key setting asks for the next key you press (Esc
-  cancels).
-- Rest the mouse on a row to see a short explanation.
-- A * after a name means that the change applies after you restart the game. Most other changes apply right away.
-- Back (Esc, or B on a controller) returns to the menu you came from.
-- Your DS2Fix version is in the top right corner of the page.
-
-Changes are saved to `DS2Fix.ini` at once. You can also edit that file with a text editor while the game is closed;
-each setting is explained there. A few settings are only in that file. The lists below say so.
-
-**F2** opens a developer menu with test tools. It has no settings, and you don't need it to play. Esc, F2 or B on a
-controller closes it. Its key can only be changed in `DS2Fix.ini`: `[Menu] Key`, default F2.
-
-## Fixes and features
-
-In the lists below, the place of a setting is written like this: Tab > Section > **Setting**, then its values, then its
-line in `DS2Fix.ini`. A feature without a setting is always on.
-
-### Fixes for game bugs and crashes
-
-These are always on and have no settings.
-
-**Crashes and freezes**
-
-| Fix | What it does |
-|---|---|
-| Freeze in loading screens and menus | On high-refresh monitors the game can hang there. DS2Fix runs loading screens and menus at 60 FPS and the pause menu at 30. Gameplay has no limit unless you set an [FPS cap](#performance-and-loading). |
-| Damage numbers crash | Fixes the crash with very high damage while the game shows damage numbers, and gives the HUD more memory for long fights. |
-| Sound device changes | The game no longer freezes for good when Windows' playback device goes away or changes, for example when you turn on a controller. |
-| Startup freeze | The game could stop before the title screen because two of DS2Fix's changes went in at the same moment. They now go in one at a time. |
-| Hang when closing | Closing the game right after skipping the opening story video could hang it. It now closes after 2 seconds at the latest. |
-| Rare crash when closing the game or leaving an area | Some glowing objects released their light twice, which crashed the game now and then. |
-| Green screen in cutscenes | A cutscene video whose sound never starts showed only a green screen with subtitles. After 2.5 seconds it now plays without its sound. |
-| Invisible menu | Opening two menus at once could leave one invisible while it held the controls. Such a menu is closed after a second, and you are back in the game. |
-
-**Quests and progress**
-
-| Fix | What it does |
-|---|---|
-| The Foundry: heartstones | Karn sometimes never picks up the second or third heartstone. When the stone has been on the ground for 30 seconds, DS2Fix asks him again, and he follows you as usual. The first heartstone is not covered. |
-| The Bloodless | Some players had the quest stay at 2 of 3. DS2Fix now also counts a Bloodless that something other than Death killed. One that already died uncounted in a save can't be brought back. |
-| Stuck enemies in arena fights | The gates of an arena stay shut until every enemy is dead. An enemy stuck where Death can't reach it is moved back into the arena after 20 to 30 seconds and fights on. Only fights whose enemies are spawned are covered. |
-| Level-ups wait for the end of a scene | A level-up during a scene could get the game stuck, for example when you meet the Archon in Lostlight. The level-up now comes as soon as you play again. You lose nothing. |
-| Scenes that never end | A scene that is over but still running after 5 seconds, such as the Guardian scene after the Heart of the Mountain boss, now ends properly and the game goes on. |
-| Uriel's barriers on Earth | A barrier that is still up 10 seconds after her scene is taken down while Death is in the room. |
-| GnoMAD | If all four gnome statues were found but the Serpent Tome letter came empty, you get the Gnomad scythe and the quest is completed. This also works on saves where it already happened. |
-| Phasewalker after Lilith | The Phasewalker works at the next portal at once. Before, you had to quit and continue. |
-| Possessed weapon levels | Dropping a fully levelled possessed weapon and picking it up again no longer gives it 5 more levels. Weapons levelled this way before keep their stats. |
-| Chests from level 21 on | From level 21 the game's chests rolled early-game rarities again: a medium chest gave mostly Common gear. They now keep the odds of levels 17 to 20. Item level, stats, gilt and enemy drops stay as they are. |
-| BFA achievement | It unlocks once every other achievement is unlocked on Steam. The game's own count could stay one short. |
-
-**Movement and combat**
-
-| Fix | What it does |
-|---|---|
-| Climbing at high frame rates | Players reported that Death gets stuck on climbable walls, such as the vines in the Land of the Dead, at very high frame rates. DS2Fix measures his movement by time instead of by frame there. |
-| Death Grip swings at low frame rates | A single slow frame could make Death miss the moment to swing, so he hung on the hook and fell. He now swings a frame later instead. |
-| Quick presses at low frame rates | A key or button pressed and let go between two frames was lost. It now counts. |
-| Easier jump off poles | Jump alone now jumps backwards off a pole or climbable pillar. Holding the stick away from the pole and pressing Jump works anywhere on it. |
-
-**Picture and sound**
-
-| Fix | What it does |
-|---|---|
-| Missing sounds | Sound effects such as a roll or a hit no longer go missing in busy moments. The sound engine has more memory and can play at least 256 sounds at once. |
-| Stereo on headphones | Headphones or two speakers on a device that Windows treats as 5.1 / 7.1 lost most dialogue and the surround sounds. They now get a proper stereo mix. |
-| Shadows at a wide field of view | Distant shadows no longer flicker, and no black patches cross the ground when the camera turns. |
-| Sudden darkening | In some places, such as the road through the Weeping Crag, the whole picture went dark for a moment at some camera positions. It stays even now. |
-| Dark strip at the right edge | At some camera angles everything right of a straight line went nearly black. The light now reaches the whole picture. |
-| Lights after a resolution change | Changing the resolution or Fullscreen while playing no longer puts out some of the lights. |
-| Dust frozen in the air | Dust no longer hangs motionless in the air when there is no perch for him nearby. |
-
-**Wide screens (21:9, 32:9)**
-
-| Fix | What it does |
-|---|---|
-| Pause menu and pop-ups | The pause menu, the game's other lists and the pop-ups for new abilities and items are in the middle, and the whole screen behind them is dark. |
-| Menus fill the screen | The backgrounds of the character menu, Mod Settings, the world map, the title screens, the credits and the death screen cover the whole screen. The black bars behind titles and buttons go on to the edges. |
-| Minimap | Quest markers, Dust, the waypoint and the other icons are on the minimap instead of beside it. The minimap sits in the corner of the screen (see [HUD layout](#hud-layout)). |
-| Ammo and gear icon | The ammo, the overheat meter and the Soul Splitter prompt stay beside the gear icon. |
-| Potion icons | With a HUD layout preset, the potion icons keep their place under the health bars. |
-| Character Stats panel | The medallion with the XP, health and wrath bars sits on its panel at any screen shape. |
-
-### Performance and loading
-
-| Feature | What it does | Setting |
-|---|---|---|
-| Vulkan renderer | Draws the game through Vulkan instead of DirectX 9, with a higher and steadier frame rate in my tests. See [Renderers](#renderers). | Graphics > Display > **Renderer** (DirectX9 or Vulkan; default Vulkan; needs a restart) `[Graphics] Renderer` |
-| FPS cap | Limits the frame rate during gameplay. 0 means no cap. Waiting for the next frame doesn't keep the CPU busy. | Graphics > Display > **FPS cap (gameplay)** (0 to 360, default 0) `[FrameLimiter] MaxFps` |
-| Render scale (FSR 1) | Draws the 3D picture smaller and scales it up, for more frame rate on weaker graphics cards. The HUD, menus and text stay sharp. FSR also sharpens, at the strength of **Sharpen**. The screen goes black for a moment when you change it. | Graphics > Display > **Render scale** (50 to 100 %, default 100 %) `[Graphics] RenderScale`<br>only in `DS2Fix.ini`: **Upscaler** (FSR or Bilinear; default FSR) `[Graphics] Upscaler` |
-| Faster loading | The same fast travel went from 5.3 to 2.3 seconds in my tests. Area changes and Restart from checkpoint load faster too. An FPS cap under 60 switches off a part of this. | Always on |
-| Less stutter on high-refresh monitors | Above about 100 FPS the game lets background loading stretch a frame to 20 ms. DS2Fix keeps that work within a normal frame. | Always on |
-| Many-core CPUs | On CPUs with 16 or more threads, the game's worker threads got in each other's way. The game now uses at most 8 of them for its job system. | Always on |
-| Empty controller slots | Looking for a controller that isn't there could cost milliseconds. DS2Fix checks less often. A controller you plug in is found within about 2 seconds. | Always on |
-| Cooler pause menu | The pause menu runs at 30 FPS in front of a still picture, for less heat. | Always on |
-
-### Display and graphics
-
-| Feature | What it does | Setting |
-|---|---|---|
-| Borderless fullscreen | A borderless window instead of exclusive fullscreen: instant Alt-Tab, and overlays work. Any Video Resolution fills the screen with its shape kept (black bars if it differs). With the game's **Fullscreen** option off, you get a normal window. | Graphics > Display > **Borderless fullscreen** (on by default; needs a restart) `[Borderless] Enabled` |
-| Video options apply right away | Video Resolution, Fullscreen and VSync apply without a restart and are kept for the next start. Clicks land in the right place in a window. | Always on |
-| Graphics presets | Sets the detail and effect settings at once. See [Graphics presets](#graphics-presets). | Graphics > **Graphics preset** (Original, Low, Medium, High, Ultra or Ultra+; default Original) `[Graphics] Preset` |
-| Draw distance | Scenery and detailed characters stay visible further away. Higher values cost performance. | Graphics > Detail > **Draw distance** (0.5 to 3, default 1) `[Graphics] DrawDistance` |
-| Stable lighting | The game dims lights depending on where the camera points, so cliffs and walls switch between lit and dark. This keeps every light at full brightness. | Graphics > Detail > **Stop light popping** (off by default) `[Lighting] StableLights` |
-| Shadow resolution | The size of the real-time shadow maps. **Game** leaves it to the game's Shadow quality option. 8192 is the sharpest, for cards with 8 GB of video memory or more. Shadows baked into the levels don't change. | Graphics > Detail > **Shadow resolution** (Game, 2048, 4096 or 8192; default Game; needs a restart) `[Shadows] Resolution` |
-| Ambient occlusion | DS2Fix's own soft shading in corners and where objects meet the ground. More detailed than the game's SSAO, so use only one of the two. 30 to 60 % looks natural. | Graphics > Effects > **Ambient occlusion** (0 to 100 %, default 0 %) `[PostFX] AmbientOcclusion` |
-| Game's SSAO | Overrides the SSAO switch on the game's Options screen. **Game** leaves it to that switch. | Graphics > Detail > **Game's SSAO** (Game, On or Off; default Game) `[Graphics] GameSSAO` |
-| Anisotropic filtering | Keeps floors, roads and walls sharp at a shallow angle. | Graphics > Detail > **Anisotropic filter** (Game, 2, 4, 8 or 16; default Game) `[Graphics] Anisotropy` |
-| SMAA | Smooths jagged edges of the 3D picture. Text and icons stay crisp. It works together with the game's own anti-aliasing, which you can then turn down. | Graphics > Detail > **SMAA** (Off or SMAA; default Off) `[PostFX] Antialiasing` |
-| Brightness, contrast, saturation | For the 3D picture, not for the HUD or menus. 1 is the game's picture. | Graphics > Picture > **Brightness** (0.5 to 1.5, default 1) `[PostFX] Brightness`<br>**Contrast** (0.5 to 1.5, default 1) `[PostFX] Contrast`<br>**Saturation** (0.5 to 1.5, default 1) `[PostFX] Saturation` |
-| Film grain and sharpening | Two effects the game doesn't have. | Graphics > Effects > **Film grain** (0 to 100 %, default 0 %) `[PostFX] FilmGrain`<br>**Sharpen** (0 to 100 %, default 0 %) `[PostFX] Sharpen` |
-| The game's own effects | Makes them weaker or stronger, or turns them off. Bright areas such as lava keep their colour with bloom above 1. The god rays also fade out smoothly as the sun leaves the view. | Graphics > Effects > **Depth of field** (0 to 2, default 1) `[PostFX] DepthOfField`<br>**Bloom strength** (0 to 3, default 1) `[PostFX] Bloom`<br>**Colour grading** (on by default) `[PostFX] ColorGrading`<br>**God rays** (on by default) `[PostFX] GodRays`<br>**Heat haze / distortion** (on by default) `[PostFX] HeatHaze` |
-
-### Camera and controls
-
-| Feature | What it does | Setting |
-|---|---|---|
-| Field of view | Widens the cramped gameplay camera. 1 is the game's view. Cutscenes keep their framing. | Controls > Camera > **Field of view** (0.5 to 2.5, default 1.7) `[FOV] Scale` |
-| Camera editor | Tune the camera while you watch the game. See [The camera editor](#the-camera-editor). | Controls > Camera > **Camera editor** (button) |
-| Camera position | How far behind Death the camera is, how high, and how far to the side. See [Camera and aiming](#camera-and-aiming). | Controls > Camera > **Camera distance** (0.6 to 2, default 1) `[Camera] Distance`<br>**Camera height** (-40 to 80, default 0) `[Camera] Height`<br>**Camera side offset** (-60 to 60, default 0) `[Camera] Side` |
-| Camera shake | How strong the camera shakes from hits, landings and explosions, and the blur that comes with it. At 0 % there is no blur in cutscenes either. | Controls > Camera > **Camera shake** (0 to 100 %, default 100 %) `[Camera] Shake` |
-| No black bars | Removes the bars at the top and bottom while you are locked on, and in cutscenes and finishers. You see the whole picture, and nothing is stretched. Pre-rendered videos keep the bars that are part of the video. | Controls > Camera > **No lock-on black bars** (on by default) `[Camera] NoLockOnBars`<br>**No cutscene black bars** (on by default) `[Camera] NoCutsceneBars` |
-| Better aiming | You can aim up to 80 degrees upwards. The camera no longer zooms in, and the aim circle is small and has a fixed size. See [Camera and aiming](#camera-and-aiming). | Always on |
-| Pickup guns | The big guns you carry, such as Salvation on Earth, have no recoil and a steady aim. Every attack also works on a Soul Splitter body. The game still doesn't let Death jump with them. | Always on |
-| Photo mode | Free camera, filters and PNG screenshots, from the pause menu. See [Photo mode](#photo-mode). | Always on |
-| Gear switching | The mouse wheel or the controller steps through your gear while you play. See [Gear switching and Soul Splitter](#gear-switching-and-soul-splitter). | Mouse wheel: always on<br>Controller > **Gear buttons** (Off, LB + D-pad or D-pad; default LB + D-pad) |
-| Radial menu | The skills and items wheel follows the mouse freely. The mouse wheel steps to the next or previous item, and Tab closes it again. | Always on |
-| Smooth keyboard movement | With W A S D Death turns smoothly instead of in steps of 45 degrees. Stopping and turning right around still happen at once. | Always on |
-| Key combos | Bind Shift, Ctrl or Alt plus a key or mouse button in the game's Key Bindings. Choosing a key that is already taken offers to swap the two. See [Key combos](#key-combos). | Always on |
-| Controller remapping | Your own button for every action. See [Controller remapping](#controller-remapping). | Controller > **Controller remapping** (off by default) `[Controller] Remap`<br>Controller > D-pad and sticks > **Swap sticks** (off by default) `[Controller] SwapSticks` |
-| Skip scenes | Skips the short in-game scenes the game gives no skip for. See [Skipping scenes](#skipping-scenes). | Controls > Scenes > **Skip in-game scenes** (on by default) `[CutsceneSkip] Enabled`<br>**Show skip prompt** (on by default) `[CutsceneSkip] ShowPrompt` |
-| Alt-Tab | The game keeps running when you switch to another window, also right after launch. Minimized, it still nearly pauses. No key, click or controller input reaches it meanwhile. Alt-Tab and the Windows key never trigger a DS2Fix key. | Always on |
-
-### Interface and menus
-
-| Feature | What it does | Setting |
-|---|---|---|
-| Hide the HUD | One key hides the whole HUD and shows it again. Menus and key pop-ups stay. | Interface > HUD > **HUD key** (default H) `[HUD] ToggleKey`<br>**Hide the whole HUD** (off by default) `[HUD] HideAll` |
-| HUD parts | Keep single parts on screen, or hide them. See [HUD parts](#hud-parts). | Interface > HUD, one row for each part |
-| HUD layout | Presets for the place and size of the HUD, or your own layout. See [HUD layout](#hud-layout). | Interface > HUD layout > **HUD preset** (Original, Compact, Centered or Large; default Compact) `[HUDLayout] Preset`<br>**HUD corner** (Top left, Top right, Bottom left or Bottom right; default Top left) `[HUDLayout] HealthSide` |
-| Boss name | Shows the name of the boss you are fighting at the top of the screen, which the game never does. **Game** means no name. | Interface > HUD pop-ups > **Boss name** (Game or Top; default Top) `[HUD] BossName` |
-| Special ability explanations | Item panels explain what a special ability does, with its chance and duration. They also say when an item [scales with Death's level](#items-that-scale-with-deaths-level). | Always on |
-| Easier item comparison | The red "0" rows for properties an item doesn't have are gone, equipped items have a small "E", and the mouse wheel scrolls the More Info text. | Always on |
-| Possessed weapons in red | Their names and tile frames are red, so you can tell them from golden legendaries. | Always on |
-| Menu scrolling | The mouse wheel, W / S and the right stick scroll the game's lists. Long descriptions scroll with the wheel, their scroll bar or Page Up / Page Down. The inventory grid has its own scrolling with the wheel. | Always on |
-| Clickable button prompts | Click the prompts at the bottom of a menu (Accept, Back, More Info, ...) with the mouse. | Always on |
-| Conversations | Right click leaves a conversation. Space skips dialogue lines again after a talk that ended at its topic choice. | Always on |
-| Mouse pointer | It no longer goes missing in the game's menus after the F2 menu was open, and it stays visible over the game while you are in another window. | Always on |
-| Restart from checkpoint | A row in the pause menu that loads your last checkpoint without going through the main menu, for example when Death is stuck. It asks first, and nothing is saved. | Always on |
-| Skip intro videos | Skips the studio logos at the start, and the "story so far" recap when a save loads. | General > Startup > **Skip intro videos** (on by default; needs a restart) `[IntroVideos] Skip`<br>**Skip story recap** (on by default) `[IntroVideos] SkipRecap` |
-| Start in your last save | Goes straight into your last save, without the title screens. Hold Shift or Esc while the game starts to get the title screen instead. | General > Startup > **Skip title screen** (off by default; needs a restart) `[IntroVideos] SkipTitle` |
-
-### Inventory and shops
-
-| Feature | What it does | Setting |
-|---|---|---|
-| Bigger inventory | Each gear category holds 42 items instead of 21. The save also loads without DS2Fix, but then a category with more than 21 items takes nothing new until you sell some. | Always on |
-| Turn Death | Drag Death with the left mouse button, or use the right stick, to turn him in the inventory. The picture also has room for tall shoulder armor. | Always on |
-| Death after a resolution change | Changing to a small resolution while playing no longer leaves the inventory without Death. | Always on |
-| Appearance | Death can wear the look of another armor set or weapon, and your equipped item keeps its stats. See [Armor and weapon appearance](#armor-and-weapon-appearance). | General > Appearance > **Appearance...** (button)<br>**Offer every look** (off by default) `[Appearance] AnyLook` |
-| Hide head piece | Hides the horns that the Abyssal shoulders put on Death's head. The rest of the shoulder piece stays. No other shoulder armor has such a part. | General > Appearance > **Hide head piece** (off by default) `[Appearance] HideHeadPiece` |
-| Name a possessed weapon | Name a fully levelled possessed weapon, as on console. See [Naming a possessed weapon](#naming-a-possessed-weapon). | Always on |
-| Special abilities carry over | A sacrificed weapon can pass its special ability to a possessed weapon, and legendaries can be sacrificed too. See [Sacrificing weapons with special abilities](#sacrificing-weapons-with-special-abilities). | Always on |
-| Cut weapons in chests | Chests can give five finished weapons the game never hands out: an axe and claws at levels 17 to 23, and a Noss hammer, polearm and tonfa at levels 24 to 30. Weapons you got stay when you turn it off. | General > Loot > **Cut weapons** (off by default) `[Loot] CutWeapons` |
-| No popup for fixed items | The "Random Item" popup only comes when the result is random, as with Vulgrim's boxes. Items that are always the same, like the Legacy Artifact, go straight to the inventory. | General > Shops > **No popup, fixed items** (on by default) `[Shop] SkipFixedPopup` |
-| Shops on the keyboard | Q / E switch between Buy and Sell, and A / D change the item category. The boxes beside the tabs show these keys. Lists also scroll again after a Buy or Sell question. | Always on |
-
-### Accessibility
-
-| Feature | What it does | Setting |
-|---|---|---|
-| Colour-blind filter | Shifts colours that are hard to tell apart so they differ again. Protanopia is red-blind, Deuteranopia green-blind, Tritanopia blue-blind. It can cover the HUD and menus too. | Accessibility > Vision > **Colourblind** (Off, Protanopia, Deuteranopia or Tritanopia; default Off) `[Vision] ColorBlind`<br>**Filter strength** (10 to 100 %, default 100 %) `[Vision] ColorBlindStrength`<br>**Colour filter on HUD** (off by default) `[Vision] ColorBlindHud` |
-| Centre dot | A small dot in the middle of the screen while you play. A fixed point helps many players against motion sickness. The size is its radius in pixels at 1080p. | Accessibility > Vision > **Centre dot** (off by default) `[Vision] CenterDot`<br>**Centre dot size** (1 to 10 px, default 3 px) `[Vision] CenterDotSize`<br>**Centre dot opacity** (10 to 100 %, default 100 %) `[Vision] CenterDotOpacity` |
-| Subtitle size and background | Larger subtitles, with a dark box behind them. The text always stays on screen, and button prompts move out of its way. | Accessibility > Subtitles > **Subtitle size** (100 to 200 %, default 100 %) `[Subtitles] Size`<br>**Subtitle background** (on by default) `[Subtitles] Background`<br>**Background opacity** (10 to 100 %, default 60 %) `[Subtitles] BackgroundOpacity` |
-| Speaker names | Puts the name of the speaker in front of a subtitle, for every character with dialogue and the bosses who talk. Taunts of ordinary enemies and the video cutscenes have no names. | Accessibility > Subtitles > **Speaker names** (on by default) `[Subtitles] SpeakerNames` |
-| No dialogue shade | Removes the dark gradient the game puts over the bottom of the screen with every spoken line. | Accessibility > Vision > **Hide dialogue shade** (on by default) `[Subtitles] HideShade` |
-| Menu text size | Enlarges item descriptions, ability explanations, the Mod Settings tooltips and the pause menu. The game's other menus keep their size. | Accessibility > Text > **Menu text size** (100 to 150 %, default 100 %) `[MenuText] Size` |
-| Rarity and level in item names | Writes the rarity after an item's name, as in "Double Scythes (Possessed)", and "level too high" when Death can't use the item yet. The words are in English in every language. | Accessibility > Text > **Show item rarity** (on by default) `[ItemPanel] RarityName`<br>**Mark too-high levels** (off by default) `[ItemPanel] LevelMarker` |
-| Lock-on toggle | On a controller, one press of LT locks on and the next lets go, so you don't have to hold it. Not while riding Despair. The keyboard has the game's own Focus Toggle key for this. | Controls > Accessibility > **Lock-on toggle (pad)** (off by default) `[Controls] LockOnToggle` |
-| Aim assist | Pulls the view toward the enemy the reticle is on or next to, while you aim gear or a gun you picked up. Your own aiming still counts. | Controls > Accessibility > **Aim assist** (0 to 100 %, default 0 %) `[Controls] AimAssist` |
-| Auto-run and camera keys | A key that keeps Death running, and keys that turn the camera. See [One-handed play](#one-handed-play). | Controls > Accessibility > **Auto-run** (no key by default) `[Controls] AutoRunKey`<br>**Cam left** (no key by default) `[Controls] CameraLeftKey`<br>**Cam right** (no key by default) `[Controls] CameraRightKey`<br>**Camera key speed** (0.2 to 3, default 1) `[Controls] CameraKeySpeed` |
-
-### World map, saves and extras
-
-| Feature | What it does | Setting |
-|---|---|---|
-| Map zoom and movement | The mouse wheel zooms, and W A S D or the arrow keys move the map. Double-click a fast travel point to travel there. Icons keep their size at high resolutions. | Always on |
-| Waypoint | Right-click the map to place a waypoint, and right-click the marker to remove it. It also shows on the minimap. It lasts until you go to another area or quit. | Interface > World map > **Waypoint colour** (Red, Orange, Yellow, Green, Cyan, Blue, Purple, Pink or White; default Red) `[Waypoint] Color` |
-| Collectibles on the map | Shows Book of the Dead pages, Lost Relics, Stonebites, gnome statues, chests and Boatman coins. Point at a dungeon to see how many you found there. Ones you already have can be hidden, dimmed or shown. | Interface > World map > **Collectibles on map** (on by default) `[Collectibles] Show`<br>**Found collectibles** (Hide, Dim or Show; default Hide) `[Collectibles] Collected` |
-| Save backups | Copies a save before the game overwrites it and keeps the newest 20 of each slot. See [Restoring a save backup](#restoring-a-save-backup). | General > Saves > **Back up saves** (on by default) `[SaveBackup] Enabled` |
-| New Game Plus again | After finishing a New Game Plus run, the game asks again whether to start New Game Plus. You keep level, gear, skills and gilt. The new run is as hard as your first New Game Plus. | Always on |
-| Cheats | God mode, multipliers, gilt, levels, missing collectibles and more. See [Cheats](#cheats). | Cheats > **Enable cheats** (off by default) `[Cheats] Enabled` |
-
-### Logs and problem reports
-
-| Feature | What it does | Setting |
-|---|---|---|
-| Problem report | Packs the logs and everything needed to look into a problem into one zip. See [Reporting a problem](#reporting-a-problem). | General > Stability > **Export problem report** (button) |
-| Log | `DS2Fix.log`, next to the game. The logs of the last 5 sessions are kept. It notes your system and settings, load times, long frames and what caused them, and what the fixes did. | Always on |
-| Crash and freeze files | After a crash or a long freeze, a dump file (`DS2Fix_crash_...dmp` or `DS2Fix_hang_...dmp`) is saved next to the game. The newest 5 crash dumps are kept. | Always on |
-| Game version notice | DS2Fix is made for the default Steam version. On another version some features stay off. A **Game version** row in the General tab then lists them and says how to get the right version back. | Shows only when needed |
-
-## Not available yet
-
-These are in the settings but don't work yet. Their rows are greyed out ("Coming in a later update"), and their lines
-in `DS2Fix.ini` are ignored.
-
-- **Accessibility > Sound**: Mono audio (`[Audio] Mono`) and Sound captions (`[Captions]`)
-- **Accessibility > Narration**: Menu narration (`[Narration]`)
-- **Accessibility > Vision**: Flash reduction (`[Vision] FlashReduction`)
-- **Controls > Accessibility**: Hold to mash (`[Controls] HoldToMash`)
-- **General > Enemy randomizer** (`[Randomizer]`): regular enemies spawn as another type of the same size from the area
-- **General > Enemy level scaling** (`[LevelScaling]`): enemies below your level are raised to it
-
-## More about single features
+**F2** opens the developer menu (an overlay) with the Dev tab: test switches, the dev toolkit, diagnostics (crash log,
+verbose log, export problem report). It has no settings: they are all on the Mod Settings page and in `DS2Fix.ini`
+(the F2 key itself and the per-slot armor and weapon look lists only in `DS2Fix.ini`). **Esc**, F2 or B on a
+controller close it again. While it is open the game doesn't receive input.
 
 ### The camera editor
 
-Choose **Camera editor** at the top of **Controls > Camera** in Mod Settings. It needs a loaded game. The menus close,
-the HUD is hidden, and a small panel shows the field of view, camera distance, height, side offset and camera shake.
-Every change shows at once:
+Camera settings are hard to judge from a list of sliders, so they can be tuned while you watch the game. Choose
+**Camera editor** at the top of **Controls > Camera** (Mod Settings page; it has no key of its own). The
+menus close (straight from the page, without the pause menu on the way), the game is back on screen with Death in view and the HUD
+hidden, and a small panel in a corner lists the field of view, camera distance, height, side offset and camera
+shake. Every change shows at once:
 
-| Key | Controller | |
+| Key | Pad | |
 |---|---|---|
 | Up / Down (W / S) | D-pad up / down | pick a value |
 | Left / Right (A / D), mouse wheel | D-pad left / right | change it; with **Shift** (RB) in steps of 5 |
 | R / Shift + R | X | reset the value / every value to the default |
 | right mouse drag, C | right stick, LB | look at Death from other sides (a preview, not saved) / centre again |
-| H | Y | show or hide the HUD, to see what it covers |
-| F | Back | freeze or run the world |
+| H | Y | show or hide the HUD (to see what it covers) |
+| F | Back | freeze or run the world, for a still shot |
 | Tab | | move the panel to the next corner |
-| **Enter** | A | save |
-| **Esc** | B | cancel and put the old values back |
+| **Enter** | A | save: writes the values to `DS2Fix.ini` |
+| **Esc** | B | cancel: puts back the values the editor opened with; `DS2Fix.ini` is not touched |
 
-Death stands still while the panel is open, but enemies keep moving unless you freeze the world. Camera shake only
-shows on a hit or a landing, so check it in play. A loading screen, a cutscene or a dialogue closes the editor and puts
-the old values back.
-
-### Camera and aiming
-
-- **Distance, height and side offset** work on foot, in combat and while climbing. The camera still pulls in at walls.
-  Cutscenes and dialogue cameras never change. On lift rides with a camera of their own, height and side offset are
-  left out.
-- **Auto-centering** is the game's own Camera Autocenter option (Options > Game). With DS2Fix it also covers climbing.
-- **Aiming** Redemption, Deathgrip or a pickup gun doesn't zoom in. The camera moves a little to the right, so the aim
-  circle is beside Death and not on his head. The aim circle is 45 % of the game's size.
-- **Aiming up** goes to 80 degrees instead of 35, and shots go where the aim circle points. Aiming down is unchanged.
-- **On Despair** aiming keeps the riding view.
-- The camera stands still behind the pause menu, and it rides along with Death on lifts and moving platforms.
+While the panel is up the game gets no input (Death stands still; enemies keep moving unless the world is frozen).
+Shake shows only on a hit or landing, so it is best set roughly here and checked in play. If freezing the world also stops the camera's own distance update, the panel says so next to
+the distance. A loading screen, a cutscene or dialogue closes the editor and puts the values back.
 
 ### Photo mode
 
-Choose **Photo mode** in the pause menu, right after Restart from checkpoint. It isn't there in cutscenes, dialogue and
-loading screens. The world freezes, the HUD is hidden and the camera comes loose from Death. Characters don't fade out
-when the camera comes close.
+Choose **Photo mode** in the pause menu (right after Restart from checkpoint; it is left out in cutscenes, dialogue
+and loading screens). The pause menu closes, the world freezes where it is (rain on walls, water and other animated
+surfaces stop too), the HUD is hidden and the camera comes loose from Death. Death and other characters stay as they
+are when the camera comes close (the game would fade them out), and the camera can get much closer before it cuts
+into them.
 
-The controls show around the edges of the screen for the device you used last: keyboard, Xbox or PlayStation buttons.
-Screenshots never include them.
+The controls show as button prompts around the screen edges, like the game's own: camera along the bottom left,
+framing on the left, the look on the right, photo and back at the bottom right, each with its current value. They show
+the keys of the device you used last and switch as soon as you touch the other one: keyboard keys, Xbox buttons, or
+PlayStation buttons (Cross, Circle, Square, Triangle, L1, R1...) when a PlayStation controller is plugged in. H / pad
+Back hides all of them for a clean screen (and shows them again). Screenshots never include them.
 
-| Key | Controller | |
+| Key | Pad | |
 |---|---|---|
 | mouse | right stick | look around |
 | W / A / S / D | left stick | move along the view (Shift / left stick click faster, Ctrl slower) |
@@ -308,337 +77,243 @@ Screenshots never include them.
 | R | right stick click | back to the view photo mode started with |
 | F | X (Square) | filter: none, black and white, sepia, warm, cold, noir, vivid, faded film, teal and orange, cel, clarity |
 | V | D-pad left | vignette: off, light, strong |
-| T | D-pad right | film grain: as in your settings, off, light, medium, strong |
+| T | D-pad right | film grain: as set in PostFX, off, light, medium, strong |
 | B / N / M + wheel | | brightness / contrast / saturation (hold the key and turn the wheel) |
 | X | | brightness, contrast and saturation back to normal |
-| G | Y (Triangle) | hide or show Death, with everything he carries and the effects on him |
+| G | Y (Triangle) | hide or show Death (with his weapons, gear such as Redemption's pistols, a pickup gun in his hands and the effects on him: Deathgrip's and Voidwalker's hand glow, weapon trails and glows; split by Soul Splitter, both souls and his stone body) |
 | H | Back (View / Share) | hide or show the controls |
 | **Enter** | A (Cross) | screenshot |
 | **Esc** | B (Circle) | back to the pause menu |
 
-Screenshots are PNG files in **Pictures\DS2Fix photos**, at the game's resolution and with the filters. Each one is
-also added to the game's Steam screenshot library. F12 is still Steam's own screenshot key. The camera stays near
-Death, because the world further away isn't loaded. Photo mode waits when you Alt-Tab, and leaving it puts everything
-back.
-
-### Gear switching and Soul Splitter
-
-**Mouse wheel**: scroll while you play to step through your gear (Redemption, Deathgrip, Voidwalker, ...). The gear
-icon follows. While you are locked on, the wheel switches the target; with only one target in reach it switches gear.
-If you bound another action to the wheel in Key Bindings, the wheel does that instead.
-
-**Controller**: Controller > **Gear buttons** (Off, LB + D-pad or D-pad; default LB + D-pad). It works with Controller
-remapping on or off.
-
-- **LB + D-pad**: hold LB and press D-pad left / right for the previous / next gear. D-pad left / right alone are still
-  the potions. If you move Wrath or a potion to another button, the pair moves along. It does nothing on Despair, where
-  you can't switch gear.
-- **D-pad**: D-pad left / right switch gear. The potions are then only in the radial menu. The rows **DS2Fix: next
-  gear** and **DS2Fix: prev gear** move them to other buttons, but not to a trigger.
-- **Off**: the potions only, as in the game.
-
-In `DS2Fix.ini` this choice is saved as `[Gear] ControllerHold`, `ControllerNext` and `ControllerPrev`.
-
-**Soul Splitter** is one of the steps. While it is selected, the Use Gear key splits, and pressing it again rejoins.
-That is middle click by default, or RT on a controller. The aim key does nothing meanwhile. When Death carries
-something, or something is in reach of Deathgrip, the key throws, uses or grabs it instead. Picking another gear in the
-radial menu ends the selection. It comes back after riding Despair.
-
-### Controller remapping
-
-Turn on Controller > **Controller remapping** (off by default) `[Controller] Remap`. Then choose an action, and press
-the button you want.
-
-- Every button belongs to some action. If the button is taken, a message says by which action. Press it again to swap
-  the two. Back or Esc cancels.
-- The actions are Jump, Attack, Power attack, Interact, Evade, Lock on, Wrath, Use gear, Gear up, Health potion, Wrath
-  potion, Secondary weapon, Aim and Dust. Each is saved as a line under `[Controller]`, for example `Jump = A`
-  (`GearLeft` is the health potion, `GearRight` the wrath potion).
-- Start and Back stay the menu buttons, and the menus always use the standard buttons.
-- **Swap sticks** moves Death with the right stick and turns the camera with the left.
-- **Reset buttons** puts every action back on the game's button, and gear on LB + D-pad.
-- The Move List shows your buttons.
-
-### Key combos
-
-On the game's Key Bindings screen, hold Shift, Ctrl or Alt while you press the new key, for example Shift + 1. It also
-works with the middle mouse button and Mouse 4 / 5.
-
-- A modifier pressed and released alone still binds the modifier itself.
-- If the modifier also has an action of its own (Alt = roll, for example), a short tap or a hold of 50 ms does that
-  action. It never fires together with a combo.
-- If a key is already used, press it again to swap the two actions.
-- **Reset Keys** asks first. It clears the combos too.
-- DS2Fix keeps the combos under `[KeyCombos]` in `DS2Fix.ini`. You don't need to edit them.
+Screenshots are PNG files in **Pictures\DS2Fix photos**, at the game's resolution, with the filters and without the
+button prompts or anything else of DS2Fix's. Each one is also added to the game's Steam screenshot library (always; nothing happens without
+Steam). F12 stays Steam's own screenshot key. The camera stays within a few dozen metres of Death (the world further
+away isn't loaded). Leaving puts everything back: camera, zoom, HUD, filters, Death, the game's character fade and the
+running world, and the pause menu opens again (with Photo mode in it). Alt-tab or the Windows key don't end photo mode: it waits, frozen as it was, and takes keys again when
+you come back.
 
 ### One-handed play
 
-DS2Fix doesn't move the game's controls by itself. With the settings in **Controls > Accessibility**, the game's own
-Key Bindings screen and Controller remapping, you can put the main actions on one side:
+DS2Fix doesn't move the game's controls by itself. These settings (Mod Settings > Controls > **Accessibility**) and the game's
+own Key Bindings screen (with DS2Fix's key combos, see Key bindings below) let the main actions be reached from one
+side; on a controller, Controller remapping:
 
-- **Keyboard, left hand**: set **Cam left** and **Cam right** to two free keys near the movement keys. They turn the
-  camera like the mouse does, at the speed of **Camera key speed**. Bind attacks, gear, evade and jump to keys around W
-  A S D. [Key combos](#key-combos) give you more actions under the same fingers.
-- **Mouse and right hand**: move the movement keys to the arrow keys or the numpad, and the other actions next to them.
-  The camera and attacks stay on the mouse.
-- **Auto-run**: its key keeps Death running forward. Left / right steer, and Back stops him. Menus and cutscenes end
-  it.
-- **Controller**: with [Controller remapping](#controller-remapping) you can put the actions you need on one side.
-  **Swap sticks** puts movement on the right stick. The game still needs one stick to move and one for the camera.
+- **Keyboard, left hand**: set **Cam left** / **Cam right** (`[Controls] CameraLeftKey` / `CameraRightKey`) to two
+  free keys next to the movement keys; they turn the camera like the mouse (speed: **Camera key speed**). Bind the
+  attacks, gear, evade and jump to keys around W A S D in Key Bindings; Shift / Ctrl / Alt combos (Shift + 1, ...)
+  give more actions under the same fingers. **Auto-run** (`[Controls] AutoRunKey`) keeps Death running forward while
+  the hand does the rest: left / right steer, Back stops it, menus and cutscenes end it.
+- **Mouse and right hand**: in Key Bindings move the movement keys to the arrow keys or the numpad and the actions
+  you need next to them; the camera and attacks stay on the mouse. **Auto-run** on a numpad key.
+- **Controller, one hand**: with **Controller remapping** on, the Controller tab's action rows put the actions you need on the buttons of one side (for example jump and attack on LB / LT), and **Swap
+  sticks** puts movement on the right stick. The game still needs one stick for moving and one for the camera.
 
-Aiming is already a toggle in the game: press to aim, press again to stop.
+## Fixes and features
 
-### HUD parts
-
-Each part has its own row in Interface > HUD or Interface > HUD pop-ups. They work with every HUD layout.
-
-| Part | Choices | Line under `[HUD]` |
-|---|---|---|
-| Health bars | **Auto** (default), Always shown, Hidden | `HealthBars` |
-| Potions | **Auto** (default), Always shown, Hidden | `Potions` |
-| Gilt, coins (gilt and Boatman coins, with their pop-ups) | **Auto** (default), Always shown, Hidden | `Gilt` |
-| Gear icon (with the ammo, overheat meter and Soul Splitter prompt) | **Auto** (default), Hidden | `GearIcon` |
-| Minimap (with its markers) | **Auto** (default), Hidden | `Minimap` |
-| Button prompts | **Auto** (default), Hidden | `ButtonPrompts` |
-| Boss health (with the boss name) | **Auto** (default), Hidden | `BossHealth` |
-| Combo counter | **Auto** (default), Hidden | `ComboCounter` |
-| Target reticle | **Auto** (default), Hidden | `Reticle` |
-| Splitter prompt ("Switch Forms" while split) | **Auto** (default), Hidden | `SplitterPrompt` |
-| Wrath quick menu (the controller's quick-select cross) | Auto, **Hidden** (default) | `WrathMenu` |
-
-- **Auto** is the game's own behaviour. It fades some parts out when nothing happens.
-- **Always shown** (`Always` in `DS2Fix.ini`) keeps a part up while you play. Cutscenes, dialogue and menus still hide
-  it.
-- **Hidden** never shows it. The HUD key (H) hides every part, also the ones set to Always shown.
-
-### HUD layout
-
-**HUD preset** sets the place and size of every part for your resolution and screen shape:
-
-- **Original**: the game's layout
-- **Compact** (default): smaller and closer to the screen edges
-- **Centered**: on ultrawide screens the parts move to the middle 16:9 area
-- **Large**: bigger, for a TV
-- **Custom**: your own layout
-
-With **Custom**, rows to move and resize each part appear: health bars, potion slots, gear, boss health, prompts,
-gilt/XP and minimap. The place is -1280 to 1280 across and -720 to 720 down (default 0), the size 10 to 400 % (default
-100 %). Moving a part yourself also switches to Custom. In `DS2Fix.ini` each part has three lines under `[HUDLayout]`,
-for example `HealthX`, `HealthY` and `HealthScale`. The other names are `Potions`, `ActiveGear`, `BossHealth`,
-`ButtonPrompts`, `Souls` and `Minimap`.
-
-**HUD corner** chooses where the health bars go, with every preset:
-
-- **Top left**: as in the game
-- **Top right**: a mirror image, with the gear icon at the top left
-- **Bottom left** and **Bottom right**: the health bars are at the bottom with the potions above them. The button
-  prompts and the boss health move to the top, and the gear icon to the top left.
-
-On wide screens the minimap sits in the bottom right corner of the screen. With **Centered** it stays in the middle
-area. HUD corner doesn't move it.
-
-### Skipping scenes
-
-The game gives no skip for many short scenes, such as a camera pan to a door or a boss intro. With
-Controls > Scenes > **Skip in-game scenes** (on by default) `[CutsceneSkip] Enabled` you can skip them from 1 second
-into the scene:
-
-- **Space** or a **left click** skips at once. Any other key or button shows the Skip prompt, and **Enter** or the
-  controller's confirm button then skips.
-- **Esc** always pauses, in every scene, cutscene and video.
-- Everything the scene would have done still happens: doors open, enemies appear and you get control back.
-- Story cutscenes and videos that the game can already skip keep the game's own skip.
-- When it is off, nothing can be skipped, the story cutscenes and videos included. That helps if you skip by accident.
-- With **Show skip prompt** off, no prompt appears, but Space, Enter or a left click still skips.
-
-In the opening story video of a new game, Space or a left click also works with a controller connected.
-
-### Armor and weapon appearance
-
-Death can show another look for his shoulders, chest, gloves, boots, primary weapon and secondary weapon. Only the look
-changes: stats, name and level are still those of the equipped item, and the save keeps your real items.
-
-- **Appearance...** (General > Appearance) opens the inventory with every look as an icon. Accept or double-click a
-  look, and Death wears it at once.
-- **Default look** (first tile) goes back to the item's own look. **Show my items** (last tile) goes back to your
-  items.
-- In the normal inventory, press Accept on an armor piece or weapon. The popup has **All looks**, and **Use this look**
-  on items you aren't wearing.
-- You can pick the looks of items you have. **Offer every look** adds every armor set and weapon in the game.
-- Weapons only take looks of their own kind, for example a hammer that of another hammer.
-
-The chosen looks are saved under `[Appearance]` in `DS2Fix.ini`, as `Shoulders`, `Chest`, `Gloves`, `Boots`, `Primary`
-and `Secondary` (`Default` is the item's own look).
-
-### Naming a possessed weapon
-
-When a possessed weapon has all its levels, press Accept on it in the inventory and choose **Change Name**. After the
-last level-up the name editor opens by itself.
-
-- Type the name. **Enter** accepts, **Esc** cancels (A / B on a controller).
-- You can name a weapon only once. If you leave the name empty, it keeps its name and you can still name it later.
-- A name has up to 32 characters, as many as fit on the item screens, and only letters that the game's font has.
-- With a controller, typing only works in Steam Big Picture or on a Steam Deck, with Steam's on-screen keyboard.
-
-The name is kept in your save and also shows without DS2Fix.
-
-### Sacrificing weapons with special abilities
-
-When you sacrifice a weapon with a special ability to a possessed weapon, there is a 10 % chance that the possessed
-weapon gains that ability. The chance is low so that possessed weapons don't get too strong.
-
-- The possessed weapon must have fewer than 4 attributes, special abilities included.
-- Every special ability can carry over, also Midas Touch, Execution and others that belong to one weapon.
-- The sacrifice panel shows the chance, or why the ability can't carry over.
-- The game never offers legendary weapons for sacrifice. DS2Fix offers the ones with a special ability, unless they are
-  equipped, and asks first.
-- You aren't told whether it worked. Look at the weapon to find out. The ability is kept in your save.
-
-### Items that scale with Death's level
-
-A few items keep up with Death's level, and their panel says "Scales with Death's level":
-
-- **Each time a save loads**: Chaos Fang, Demon Storm, Skeletal Axe, Abyssal Axe, Abyssal Hammer, Hell Maul, Belial,
-  Mortis, Dark Talons, Ice Reaver and Ice Dragon
-- **Also at every level-up**: the Abyssal armor (body, boots, gloves, shoulders)
-
-Other items keep the level they dropped at, and legendaries have their own fixed level. Possessed weapons level up when
-you feed them. No talisman scales.
-
-### Cheats
-
-Nothing works until **Enable cheats** is on. While it is off, the other rows are greyed out and keep their values.
-
-| Cheat | What it does | Setting |
-|---|---|---|
-| God mode | Death takes no damage. | Cheats > **God mode** (off by default) `[Cheats] GodMode` |
-| Infinite wrath | Wrath stays full. | Cheats > **Infinite wrath** (off by default) `[Cheats] InfiniteWrath` |
-| Infinite potions | Potions and other consumables aren't used up. | Cheats > **Infinite potions** (off by default) `[Cheats] InfinitePotions` |
-| One-hit kills | Your hits kill regular enemies at once. For bosses there is a switch of its own: each hit ends the boss's current phase. | Cheats > **One-hit kills: enemies** (off by default) `[Cheats] OneHitKills`<br>**One-hit kills: bosses** (off by default) `[Cheats] OneHitKillsBosses` |
-| Unlimited horse stamina | Despair's dash meter never runs out. | Cheats > **Unlimited horse stamina** (off by default) `[Cheats] UnlimitedHorseStamina` |
-| Unlimited ammo | Redemption and the guns you pick up never run out of ammo. | Cheats > **Unlimited ammo** (off by default) `[Cheats] UnlimitedAmmo` |
-| No gun overheat | The guns you pick up never overheat. | Cheats > **No gun overheat** (off by default) `[Cheats] NoOverheat` |
-| Multipliers | More or less XP and gilt. Gilt from selling is not changed. | Cheats > Multipliers > **XP multiplier** (0.1 to 10, default 1) `[Cheats] XpMultiplier`<br>**Gilt multiplier** (0.1 to 10, default 1) `[Cheats] GiltMultiplier` |
-
-**Buttons that give you something**: **Add 100,000 gilt**, **Add 1 skill point**, **Level up (+1)**, **Max level**,
-**Add 20 Boatman Coins**. The max level is the game's own: 22, higher in New Game Plus.
-
-**Buttons for missing collectibles**: **Book of the Dead (all)**, **Collect all Lost Relics**, **Collect all
-Stonebites**, **Collect all gnomes**, **Collect maze scrolls**. You turn them in as usual. Pieces of the Book of the
-Dead, Lost Relics and Stonebites that you already turned in are not given again. For gnome statues and maze scrolls
-DS2Fix can't see that, so they are given again.
-
-**Cheats change your save.** Gilt, XP, levels, skill points, coins and collectibles stay when you turn cheats off.
-Steam achievements still unlock, also those the cheats make easy.
-
-Too tempting? Set `[Cheats] ShowTab = 0` in `DS2Fix.ini` and restart the game. The Cheats tab is then gone, and every
-cheat stays off.
+| Fix | What it does |
+|---|---|
+| High-FPS menu/loading freeze | Loading screens and menus are always held at 60 FPS (the pause menu itself at 30, where the game keeps drawing the frozen world behind it: less heat), so the game no longer hangs there on high-refresh monitors. Gameplay stays uncapped, or set your own cap with `[FrameLimiter] MaxFps`. The cap waits on a high-resolution Windows timer, not a busy loop. |
+| High-FPS streaming stutter | Above about 100 FPS the game lets background loading stretch any frame to ~20 ms (50 FPS) while it streams in the world, which shows as stutter on high-refresh monitors. DS2Fix limits that work to the time of a normal frame instead (at 60 FPS and below nothing changes) and sets the Windows timer to 1 ms precision. Unusually long frames are noted in `DS2Fix.log` (`GameTiming: long frame ...`), which helps track down hitches. |
+| Empty controller slots | On a controller slot with no controller, XInput (the game's controller API) looks for a device on every call, which can take milliseconds; the game keeps checking slots whose controller was unplugged. DS2Fix answers calls for an empty slot itself and really re-checks it only every 2 seconds (at most one empty-slot check every 250 ms, and right away when Windows reports a device change), so a controller plugged in is noticed within about 2 seconds. Connected controllers are read directly, as before. `DS2Fix.log` notes which slots have a controller at start (`Input: controller slots at start: ...`) and when a slot connects or disconnects (`Input: controller slot N connected / disconnected`, at most once per slot every 10 s). Always on. |
+| Death Grip swings at low frame rates | Many moves change into the next one only within a few frames of their animation: after Death grabs a ceiling hook, the game lets go into the swing between about 0.43 and 0.5 s into the grab. The game checks that once per frame, so one frame that starts before that moment and ends after it (a frame spike of 100 ms or more, or a steady 12 FPS) skips it: Death hung on the hook for the rest of the two-second grab, then turned round and fell backwards. DS2Fix notices when one frame stepped over such a moment and lets the game take the move in that frame, a frame later than at a smooth frame rate. Frames that land inside the moment are left to the game, so at normal frame rates nothing changes. Always on. |
+| Quick presses at low frame rates | The game reads the keyboard, the mouse and the controller once per frame and acts on what is held at that moment, so a press let go before the next frame never happened for the game: at 20 FPS (50 ms frames) about half of the quick taps were lost, and in a frame spike (100-150 ms) even an ordinary press, which in a Death Grip swing means no grab and a fall. DS2Fix keeps such a press for one frame: a key or mouse button released in the same frame it was pressed gets its release one frame later, and a controller button or trigger pressed and released between two of the game's reads (DS2Fix looks at the controller every 4 ms) shows as pressed in the next one. Held buttons, presses the game already saw and all other releases keep their timing, so at 60 FPS nothing changes for normal presses. Always on. |
+| Faster loading screens | The game loads in the background while a loading screen shows, and its loader threads hand much of the work to the main thread, which takes it once per frame; with loading screens held at 60 FPS (the freeze fix above) each hand-over could wait up to a frame. While a load is under way DS2Fix lets the main thread take that work during the frame limiter's wait as well (every 0.25 ms; the loading screen itself stays at 60 FPS; also with the timer wait, which had brought it back to once per frame: travels 3.1-3.4 s -> 2.1-2.6 s, Restart from checkpoint 2.4 s -> 1.8 s), keeps the game's own streaming step at full length (the stutter fix above no longer shortens it there), makes the game's "wait until loaded" loop check every 1 ms instead of every 10 ms, and opens the game's archives with Windows file caching (the game asks for uncached reads, so every reload, after a death or Restart from checkpoint, read everything from the disk again; Windows keeps what was read in memory it hands back to programs that need it). Always on. |
+| Faster unpacking and a fast start | Two speed-ups for every loading screen (fast travel, area changes, Restart from checkpoint, checkpoint reloads). Always on. The game unpacks its archives with an old zlib built into the exe, on one loader thread; DS2Fix hands that work to [zlib-ng](https://github.com/zlib-ng/zlib-ng), which gives the same data back about 1.5x as fast. And after a travel or restart the game waits about 110 frames before its loader starts: at the 60 FPS loading cap that was 1.7-1.9 s of a loading screen with nothing happening; DS2Fix runs those frames at 240 FPS (about 0.5 s), then the loading screen goes back to 60 FPS. Together a travel went from 5.3-5.6 s to 3.3-3.4 s, a travel to another world from 4.5 s to 2.7 s and Restart from checkpoint from 4.8-4.9 s to 2.9 s (measured at 60 FPS). The `LoadTimes:` lines show the unpacking time and when the loader started. With `[FrameLimiter] MaxFps` under 60 the fast start stays off. |
+| Load times in the log | Every load is written to `DS2Fix.log` as a `LoadTimes:` line: startup (from the game's start to the title screen), the save loaded behind the title, Continue, Restart from checkpoint, checkpoint reloads after a death, fast travel and other level loads. Each line has the time and frames, where the main thread's time went (streaming, blocking loads, the game's own Sleep calls, the frame limiter's wait), the disk (reads, megabytes, busy time), the loader threads (their CPU time, their Sleeps, and how long the game's other threads waited), when the streaming queue emptied, and whether the load was CPU-bound, I/O-bound or paced by the frame rate; a second line names the most read files and the game's Sleep and wait call sites. Always on. |
+| World map zoom, pan and waypoint | The full map has no zoom and shows too little at high resolutions. On the map, scroll the mouse wheel to zoom and use **W A S D** (or the arrow keys) to move around, click a spot to move the selection there (its name shows), and double-click a fast-travel point to travel there (same as Enter). **Right-click** a spot to place a waypoint: a red marker in the style of the quest markers, shown on the map and on the minimap (at the minimap's edge when it's farther away, pointing the way). Right-click elsewhere to move it, right-click the marker to remove it. The waypoint lasts until you remove it, go to another area, or quit the game. The map's icons keep the size they have at 1080p relative to the screen at any resolution (the game drew them the same number of pixels everywhere: half size at 4K). Always on. |
+| Collectibles on the world map | Book of the Dead pages (40), Lost Relics (30), Stonebites (69), gnome statues (4), chests (343) and Boatman coins (100) are shown on the world map with their own icons, at their place on the map of the area they are in. A dungeon's are grouped on the overworld map: point at the dungeon (or move the selection onto it) and a panel under its name lists found / total per type; inside the dungeon its map shows them one by one. The ones you already picked up or opened (read from your save) are hidden (`Collected`: Hide / Dim / Show). A legend bottom left lists the types. **Collectibles on map** under **Interface > World map** turns them all off. `[Collectibles] Show` |
+| Missing sounds | Sound effects that sometimes don't play (a roll, a hit) in busy moments. The game gives its sound engine (Wwise) half of Wwise's default memory; DS2Fix gives it more and lets at least 256 sounds play at once (both always on). Sounds the engine refused or stopped, and its memory use, are noted in `DS2Fix.log` (`Audio:` lines). |
+| Stereo on headphones | Headphones, a headset or two speakers behind a playback device Windows mixes for 5.1 / 7.1 lost the centre channel (most dialogue) and the surround sounds: the game's sound engine mixed for the device's channels. It now mixes stereo there (from Windows' speaker setup and device kind); a device not at 48 kHz gets a little more output buffering against crackling. The device, its format and what was chosen are in `DS2Fix.log`. Always on. |
+| Mono audio | **Being designed, disabled for now** (the row is greyed out, `[Audio] Mono` is ignored). **Mono audio** under **Accessibility > Sound**: both ears (or every speaker) hear the whole game sound, left and right mixed together, for hearing on one side or a single earbud. A sound from the left is heard on both sides at half level, one in the middle at full level; on a 5.1 / 7.1 set every speaker plays the same mix and the subwoofer stays as it is. Applies at once, off by default. Not checked in game yet. `[Audio] Mono` |
+| Sound captions | **Being redesigned, disabled for now** (the row is greyed out, `[Captions]` is ignored; the redesign below is built and waits for its check in game). **Sound captions** under **Accessibility > Sound**: short captions at the bottom centre of the screen. Enemies (from the game's own AI, every enemy and boss, only actors the game counts as hostile to Death: never allies, NPCs, summons or Despair): "Enemy attack" and "Heavy attack coming" as an attack on Death starts, "Roar", "Summoning", "Enemies appearing" (also encounter waves), "Enemy alerted" when one notices Death; a boss's name in front ("Absalom: attack"). The world and the UI (by sound name): puzzle right / wrong, switches, barriers up / down, relics and Book of the Dead pages, the low-health heartbeat, level up, wrath full, quest updates. One fixed place, above the subtitles and the boss health bar, in the game's menu font on a dark box; the side the source is on as an arrow in the line (`◄` / `►`, or `<` / `>` if the font lacks them) or "(behind)", nothing when ahead. At most three lines, newest at the bottom, attacks before alerts / roars before the world; a repeat refreshes its line; each fades after 2 s. **Caption size** 75 to 250 %. Off by default. Not checked in game yet. `[Captions] Enabled`, `Size` |
+| Menu narration | **Being designed, disabled for now** (the rows are greyed out, `[Narration]` is ignored). **Menu narration** under **Accessibility > Narration** reads out menus with Windows text-to-speech: on the Mod Settings page the focused row with its value ("Mono audio, Off"; the tab's name when the tab changes) and every changed value; the focused row of the pause menu, the game's other list dialogs (with their title when they open) and the title menu; the name of the item highlighted in the inventory. A new focus cuts off what is being said; the game never waits for the speech. **Narration voice** lists the voices installed in Windows (Default = the one set in Windows; more voices come from Windows Settings > Time & language > Speech, then restart the game), **Speech rate** -10 to 10, **Speech volume** 0 to 100 %; changing one of these three speaks a sample, also while narration is off. Off by default; not checked in game yet. Not read: the game's own Options screen, button prompts, item details beyond the name. `[Narration] Enabled`, `Voice`, `Rate`, `Volume` |
+| Save backups | Before the game overwrites a save slot, DS2Fix copies the current file to `Documents\My Games\Darksiders2\DS2Fix backups`, named like `dssave0 YYYY-MM-DD HH-MM-SS lvl24.dsav` (slot, date, time, Death's level). The newest 20 per slot are kept; a copy identical to the newest is skipped. Not synced by Steam Cloud. See [Restoring a save backup](#restoring-a-save-backup). `[SaveBackup] Enabled` |
+| Damage numbers crash | Fixes the crash with very high damage while the game's damage display is on (reproduced and fixed in game), guards other unchecked steps in the damage numbers, and gives the HUD more memory for long fights. Always on. |
+| Borderless fullscreen | A borderless window covering the screen instead of exclusive fullscreen: instant Alt-Tab, overlays work. The game renders at the Video Resolution set in its options, and a change there applies right away (no restart); a resolution other than the monitor's is scaled to fill the screen with its aspect ratio kept (black bars when it differs), and the mouse follows the scaled picture. The game's **Fullscreen** option picks the window: on, the borderless window covering the screen; off, a normal framed window at the Video Resolution, centred. Fullscreen and **VSync** apply right away too (with Borderless off: the game's own exclusive fullscreen / window switch, live), and the saved Fullscreen / VSync options now take effect at startup (the game used to start with V-sync off whatever the option said). Whether Borderless is on or off, the game now starts at your saved Video Resolution (it always started at the desktop size), and in a window the menus read the mouse at the right place (after switching Fullscreen off, clicks used to land a bit off, by the window's frame and title bar). `[Borderless]` |
+| Vulkan renderer | **Renderer** under **Graphics > Display**: Vulkan (default) or DirectX9 (the game's own). Vulkan draws the same game through [DXVK](https://github.com/doitsujin/dxvk) 3.2 (Direct3D 9 translated to Vulkan; Linux and the Steam Deck run the game this way). DXVK's `d3d9.dll` ships with DS2Fix in the `DS2Fix\dxvk` folder and is loaded from there only when Vulkan is chosen; the game's own `d3d9.dll` import and the game folder are left alone. Vulkan is offered only while that folder is installed. DS2Fix's menus, post effects, borderless scaling, FPS cap and fixes sit on top of whichever renderer runs. If Vulkan can't start (the dll is missing, no Vulkan driver, the GPU too old), the game runs on DirectX 9 and `DS2Fix.log` says why (`Renderer:` and `D3D9: device from` lines). If the graphics card or its driver can't run Vulkan, DirectX9 is also saved as the Renderer setting once the menu is up, with a message. If the game crashes or stops before it got going on Vulkan, the next start uses DirectX 9 by itself: a message in the menu says so, and **Mod Settings > General > Try Vulkan again** (shown only then) goes back to Vulkan at the next start; the Renderer setting is not changed then. DXVK's own options (its fps overlay, frame latency, forced anisotropic filtering) go in `DS2Fix\dxvk\dxvk.conf`; its log is `DS2Fix\dxvk\d3d9.log`. Needs a game restart. `[Graphics] Renderer` |
+| Stable lighting | The game dims lights depending on where the camera points, with sudden jumps, so whole areas (cliffs, walls) switch between lit and dark when you turn the camera. This keeps every light at full brightness so the lighting stays put. Off by default (part of the graphics presets). `[Lighting]` |
+| Shadow resolution | Sets the size of the game's real-time shadow maps instead of leaving it to the Shadow quality option: Game by default (the game's own choice, 4096 at its highest Shadow quality), 2048 / 4096 always, 8192 for sharper shadow edges on cards with 8 GB or more video memory. Shadows baked into the levels don't change. Needs a game restart. `[Shadows]` |
+| Field of view | Widens the cramped gameplay camera. Cutscenes keep their framing. Sun shadows reach the whole wider view (the game fits them for its own narrower one). 1.7 by default (1.0 = the game's view). `[FOV]` |
+| Camera options | On the Mod Settings page under **Controls > Camera**, next to the field of view. **Distance**: how far behind Death the camera follows (on foot, combat, climbing, wall-running; 0.6 to 2.0, it still pulls in at walls). **Height** and **side offset** (over the shoulder). **Camera shake** strength (0-100%) for hits, landings, explosions and bosses; the radial screen blur that comes with many shakes is scaled with it, and at 0% no shake blur plays at all, cutscenes included (the game has no other motion blur). **Auto-centering**: the game's own Camera Autocenter option (Options > Game) now also covers the wall-climbing camera, which ignored it. **Camera editor**: tune these while you watch the game (see [The camera editor](#the-camera-editor)). Defaults are the game's own behaviour (the field of view and the black bars have their own defaults); cutscenes and dialogue cameras are never changed. Always on: **aim view**: aiming Redemption, Deathgrip or a pickup gun no longer zooms in; the camera eases a little to the right instead (20 on top of the side offset), so the aim circle sits beside Death, not on his head. **Aim higher**: aiming looks up to 80 degrees instead of the game's 35; past the game's own limit the camera stays where it is and only the view turns (coming in toward Death as the view turns up, so he stays in view), so it never dips into the ground or into Death, and shots go where the aim circle points (looking down keeps the game's 35 degrees). Aiming from Despair keeps the riding view (no zoom, no FOV change), with the game's over-the-shoulder offset so shots clear Death and the horse. Pausing doesn't move the camera: DS2Fix's camera changes stand still behind the pause menu and go on where they were. On lifts and moving platforms the camera rides along with Death instead of drifting far above or below him, and height and side offset are left out on rail cameras (elevator rides). Jumps use the game's own camera. `[Camera]` |
+| No black bars | Two settings under **Controls > Camera**, both on by default. **No black bars when locked on**: the thin bars the game slides in at the top and bottom while you're locked on to an enemy are not drawn. **No black bars in cutscenes**: the same for the bigger bars of the in-engine cutscenes and of finishers and other scripted moves that use the scene camera. The game has no option for either. The bars are drawn over a picture that is always rendered in full (the game doesn't narrow the view for them), so without them you simply see the whole frame: in cutscenes a little more at the top and bottom than the shot was framed for, nothing stretched, the field of view unchanged. The lock-on camera's check that keeps your target out from under the bars then uses the whole screen. Pre-rendered videos have any bars in the video itself and keep them. 21:9 and wider screens get no bars from the game anyway; 16:10 and 4:3 get smaller ones (the game crops to 16:9 there). `[Camera] NoLockOnBars`, `NoCutsceneBars` |
+| HUD | Hide the whole HUD with the toggle key **H** (menus and key pop-ups stay; nothing comes back while it is hidden: not the ammo pips on a gear change, not the boss bar when a fight starts). One row per HUD part in **Interface > HUD**, always shown and applied with every HUD layout preset: **Health bars**, **Potions**, **Gilt, coins** (the gilt and Boatman coin counters, with the gilt and XP pop-ups) offer **Auto** (the game's fade-out a few seconds after nothing changes), **Always shown** (they stay up; the potion slots come with the health bars, as in the game) and **Hidden**; **Gear icon** (with the gun's ammo pips, overheat meter and Soul Splitter prompt next to it), **Minimap** (the whole minimap, its markers too), **Button prompts**, **Boss health** (the boss name goes with it), **Combo counter**, **Target reticle**, **Soul Splitter prompt** and **Wrath quick menu** (the controller's quick-select cross for wrath abilities: it pops up for a moment in fights and after you cast an ability that sits in one of its slots, also on mouse and keyboard, where it is no use) offer **Auto** and **Hidden**. Every part is Auto by default except the Wrath quick menu (Hidden). Always shown acts only while you play: cutscenes, dialogue and menus hide or fade the HUD as usual; Hidden wins over Always shown and H over both. Older `HideMinimap = 1` / `AlwaysShowHealth = 1` ... lines still count until the row is changed. `[HUD] HealthBars`, `Potions`, `Gilt`, `GearIcon`, `Minimap`, `ButtonPrompts`, `BossHealth`, `ComboCounter`, `Reticle`, `SplitterPrompt`, `WrathMenu` (`Auto` / `Always` / `Hidden`) |
+| HUD layout | **Preset** (first row of **Interface > HUD layout**): **Original** (the game's layout), **Compact** (smaller and closer to the screen edges), **Centered** (on ultrawide screens the parts move in to the middle 16:9 area; on 16:9 the same as Original), **Large** (bigger, for a TV). Presets are worked out for your resolution and screen shape, applied right away and again when the resolution changes. With **Custom** the rows to move and resize each part show: the health bars, potions, gear icon, boss health, button prompts, the gilt and Boatman coin counters (one row: they move and resize together) and the minimap (its markers, Dust and the waypoint stay on it at any place, size and screen shape; it grows from its bottom-right corner and stays on screen). On screens wider than 16:9 the minimap sits in the screen's bottom right corner with Original, Compact and Large, as far from the edges as at 16:9 (the game leaves it at the edge of the middle 16:9 area); Centered keeps it there. **HUD corner** (below) moves the health bars to another corner; with every preset. The Soul Splitter prompt sits right under the gear icon and follows it; so do the gun ammo pips and overheat meter next to it, at the game's distance in every HUD corner. Using gear (a shot, a split or rejoin, a gear change) no longer nudges the moved icon, and while the icon shows Soul Splitter, Redemption's ammo pips and the overheat meter are hidden. Parts move as a whole and are no longer cut off at the edge of their box. Moving or resizing a part yourself switches the preset to **Custom**. **Compact** by default: it is worked out for your screen the first time the HUD shows. `[HUDLayout]` (`MinimapX` / `MinimapY` / `MinimapScale` for the minimap) |
+| HUD corner | **HUD corner** (Interface > HUD layout): **Top left** is the game's layout. **Top right** is its mirror image: the health bars at the top right growing toward the middle, the potion slots under them, the gear icon at the top left. **Bottom left** / **Bottom right** put the health bars at the bottom with the potion slots above them, the combo counter above those and the gilt counter beside the bars; the button prompts and the boss health bar go to the top edge, the gear icon (with its ammo pips and Soul Splitter prompt) to the top left. The corners don't move the minimap: with Bottom right the health bars sit at the bottom edge left of it (where it is, moved with Custom or not), the medallion next to it. Works with every preset and with Custom (X of mirrored parts counts toward the middle). `[HUDLayout] HealthSide` (older values Left / Right still work) |
+| Boss name | The game shows a boss's name nowhere: its health bar (bottom centre) and its lock-on reticle have no text. **Boss name** Top puts the name of the boss you're fighting at the top centre of the screen while its health bar is up, in the same style as the names on the lock-on reticle (red, the menu font, a bit larger). It never covers the health bars, potions, gear icon, minimap or the boss bar (when that is at the top, the name goes under it). Hiding the boss health hides the name too. Top by default; Game = no name. Other enemies keep the game's own display: name, level and health on the lock-on reticle while locked on. `[HUD] BossName` |
+| Graphics presets | One setting at the top of the **Graphics** tab, **Graphics preset**: Original / Low / Medium / High / Ultra / Ultra+, which sets draw distance, stable lighting, shadow resolution, the game's SSAO switch, DS2Fix's ambient occlusion, sharpening, god rays and heat haze together (table below). **Original** is the game's own rendering with nothing changed and the default; **Ultra+** adds DS2Fix's ambient occlusion (in place of the game's SSAO) and 8192 shadow maps (8 GB of video memory or more). Change any of those settings yourself and the preset shows **Custom**. Film grain, colour grading, depth of field, bloom and FOV are taste, not quality, and stay as you set them. Everything applies right away except the shadow resolution (restart). The game's anti-aliasing, V-sync and resolution stay on its own Options screen. `[Graphics] Preset` |
+| Draw distance | The game has no draw distance option. Pushes pop-in further away: scenery that fades out or disappears in the distance, and characters switching to low-detail models. 1.0 = game default, up to 3.0. Applies right away; higher values cost performance. `[Graphics] DrawDistance` |
+| Radial menu (Tab) | The skills and items wheel follows the mouse freely, like Witcher 3's wheel, instead of jumping between items. The scroll wheel steps to the next/previous item. Pressing **Tab** again closes it. Gamepad unchanged. |
+| Menu scrolling | In the game's menus (settings, key bindings, quests, ...), the mouse wheel, **W / S** and the right stick on a controller move up and down the lists, which otherwise need the arrow keys or dragging the scroll bar. Off in the inventory item grid. Long descriptions on the Character and Skills pages scroll with the wheel over them, by dragging their scroll bar and with **Page Up / Page Down**; on the Skills page the right stick scrolls the skill description. |
+| Clickable button prompts | The prompts along the bottom of the menus (**Space** Accept, **Esc** Back, **Enter** Toggle Stats, **Tab** More Info, ...) can be clicked with the mouse: a click presses that prompt's key, in every menu that shows them (inventory, skills, options, key bindings, merchants, pause and title menus, world map). On the world map a click on a prompt never moves, selects or fast travels on the map. The prompt under the pointer turns gold. Prompts without a keyboard key are left alone, and nothing is clicked while a popup asks a question. Always on. |
+| Special ability explanations | Item info panels show "Special Ability: Execution" but never say what it does. DS2Fix adds a short explanation of the item's named special ability (Bheithir's Fire, Midas Touch, Might of Saron, ...: what it does, its chance and duration) under the item's property rows in the inventory, and at the end of its description (More Info) on every item screen (inventory, shops, Vulgrim, Blackroot, trainer, tome). Items that keep scaling with Death's level (Chaos Fang, Mortis, Demon Storm, the Abyssal armor and weapons, ...: their own scripts set them to Death's level) get the line "Scales with Death's level" the same way. The text is coloured like the game's UI: ability names in the legendary gold (also the game's own "Special Ability" value), element damage in its colour, numbers and chances highlighted. Other items are unchanged. In the inventory the mouse wheel scrolls the More Info text, and equipped items show a small "E" in the grid. When comparing with the equipped item, the red "0" rows for properties the highlighted item doesn't have are removed. Always on. |
+| Subtitle size and background | **Accessibility > Subtitles**. **Subtitle size** (100-200 %) makes the subtitles of dialogue, in-game scenes and the video cutscenes larger; long lines wrap into more lines, and the text always stays on screen (a very long line gets smaller again until it fits). **Subtitle background** puts a dark box behind every subtitle (the game's own setting draws none), **Background opacity** sets how dark it is (10-100 %). Size 100 % and the background on by default. While a subtitle is up, the button prompts (the cutscene "Skip" prompt too) move up or down out of its way, with every HUD layout, so they never cover the text (always on). `[Subtitles]` |
+| Dialogue shade | **Accessibility > Vision > Hide dialogue shade** (on by default) removes the dark gradient the game fades in over the bottom quarter of the screen with every spoken line that has a subtitle (conversations, Death's remarks such as calling Despair where he can't come, Dust, in-game scenes). The subtitle text, DS2Fix's subtitle background box and the rest of the HUD stay. Off = the game's look. Checked in game (bottom rows during a line: off 4.7, on 31.3, no line 30.3 average brightness). `[Subtitles] HideShade` |
+| Speaker names | **Accessibility > Subtitles > Speaker names** (on by default) puts the name of who is talking in front of a subtitle ("Death: ...", in gold) when DS2Fix knows the speaker from the line's voice recording: every character with dialogue (Death, Eideard, Alya, Valus, Muria, Karn, Thane, the Warden, Ostegoth, Vulgrim, the Chancellor, the Judicator, Draven the Blademaster, Uriel, Nathaniel, the Archon, the Crowfather, Lilith, Absalom, ...) and the bosses who talk in their fights (Absalom, Wicked K, Ghorn, the Guardian, the Wailing Host, Belial, the Ice Dragon, Samael, ...), with the game's own name where the game has one (in the game's language). Lines two characters share (Absalom's fight lines are also the DLC Hunter's, Thane's shop lines the Mad Smith's) get the name of the one in the area you are in. Taunts of ordinary enemies and the video cutscenes stay as they are. `[Subtitles] SpeakerNames` |
+| Larger menu text | **Accessibility > Text > Menu text size** (100-150 %, 100 by default) enlarges text where the layout has room: the item description (More Info, it scrolls), DS2Fix's ability text in the item panel, the Mod Settings tooltips, and the pause menu (the whole dialog is shown larger, as far as it fits the screen). The game's other menus (item property rows, Options, character stats) are fixed-size fields and keep their size; the HUD's parts have their own sizes (Interface > HUD layout, Custom). `[MenuText] Size` |
+| Rarity and level in item names | **Accessibility > Text**. **Show item rarity** (on by default) writes the rarity after the name of weapons, armor and talismans (not gear) (Common, Uncommon, Rare, Epic, Legendary, Possessed), so it doesn't depend on the name's colour. A name that already starts with that word loses it in front: "Possessed Double Scythes" shows as "Double Scythes (Possessed)"; a possessed weapon you renamed keeps your name as typed, with "(Possessed)" after it (the name you gave it is not changed). **Mark too-high levels** (off by default) **Mark too-high levels** adds "level too high" after the name of an item whose required level is above Death's, besides the game's red level number. In every item screen that lists them (inventory, shops, the possessed weapon sacrifice screen). The rarity words are English (the game has no words of its own for them); in other languages the game's names don't start with them, so nothing is dropped in front. In the inventory, the sacrifice screen, the shops (merchants and Vulgrim: list rows and the highlighted item's name) and the Serpent Tome's item picker a name that gets too long for its field is shown a little smaller (down to 60 %) instead of being cut. `[ItemPanel]` |
+| Possessed weapons in red | Always on. The game shows possessed weapons in nearly the same gold as legendaries. DS2Fix draws a possessed weapon's name in the red of its outline on the ground, and its tile frame in the item lists in that same red (the equipped item's border too): the inventory grid and the overview of equipped items, the possessed weapon's sacrifice list, and the merchant lists (merchants, Vulgrim, trainers). Legendaries keep their gold. The frames follow the tiles when the list scrolls, changes category, re-sorts or refreshes after equipping or upgrading. The HUD's gear icons keep the game's frames. |
+| Gear switching (mouse wheel, controller) | Scroll during gameplay, or use the controller (Mod Settings > **Controller** > **Gear buttons**, works with Controller remapping off too): **LB + D-pad** (the default) = hold LB and press D-pad left / right for the previous / next gear, while D-pad left / right alone stay the potions (`[Gear] ControllerHold`); **D-pad** = D-pad left / right switch gear instead of using potions, and the rows **DS2Fix: next gear** / **DS2Fix: prev gear** then move them (`[Gear] ControllerNext / ControllerPrev`); **Off** = potions only; to step through your gear in a loop (the item middle click uses: Redemption, Deathgrip, Voidwalker, ...); the top-right HUD icon follows. During lock-on the wheel switches the target (the game's); with only one target in reach it switches gear. If you bound another game action to the wheel in Key Bindings (for example the game's own gear scroll, Num+ / Num- by default), the wheel does that action instead. **Soul Splitter** is included: when it is selected, the **Use Gear** key splits (middle click by default, or the key or mouse button you bound to Use Gear in Key Bindings; on a controller **RT**), and pressing it again rejoins (it stays selected). While it is selected the aim key does nothing, but an aim already up can always be ended; carrying a ball, bomb, stone, lantern or gun, middle click (RT) throws or uses it instead of splitting, and a Deathgrip target in reach gets the click (RT) too. Picking a gear in the Tab radial (or with its hotkey) ends the Soul Splitter selection and selects that gear; a selection put aside while riding Despair comes back after getting off. `[Gear]` |
+| Teleport Slash on the lock-on target | The Harbinger skill Teleport Slash first tries your current target, but it gives up on it quite easily (most often when the enemy stands a little higher or lower than Death) and then searches the area and takes the first enemy of the search's list that it rates best, which with several enemies around is often not the one you are locked on to. Locked on, DS2Fix puts the locked enemy first in that list, so the skill takes it whenever it accepts it at all (alive, a spot next to it Death can reach, not an enemy that can't be teleported to). The skill's own rule stays: an enemy it hit in the last 3 seconds counts lower than one it didn't, so a second Teleport Slash right after the first can still go to another enemy. Without lock-on nothing changes. Off by default until it is checked in game (F2 Dev > Testing "Teleport Slash: lock-on target first"). |
+| Smooth keyboard movement | Always on. With **W A S D** the game turns Death in 45 and 90 degree steps; DS2Fix turns the direction smoothly toward the keys instead, like a controller stick sweeping round, at a fixed 480 degrees per second (a 90 degree turn takes about 0.19 s). Releasing the keys still stops Death at once, the next press starts straight in its direction, and turning right around (W to S, or to the opposite diagonal) still happens at once. Diagonals keep the game's speed. The controller, menus and the world map are not affected. |
+| Pickup guns | The two-handed guns Death picks up and carries, like **Salvation** on Earth (the angel gun). Always on: no recoil (shots no longer kick the aim upwards) and a steady aim (the aim circle and the spread no longer grow while Death walks or keeps shooting). **Aim circle**: the aim circle of every aimed gear (Redemption, Deathgrip, Voidwalker) and of the guns you pick up has a fixed size, 45% of the game's. A gun taken on a Soul Splitter body has its fire, secondary fire and aim on the usual keys (the game left only one attack working there). The interact key works as in the game (a tap drops the gun). The game doesn't let Death jump while he carries one of these guns; that is unchanged. Overheating: see the **No gun overheat** cheat. |
+| Key bindings | On the Key Bindings screen, choosing a key another action already uses shows the game's "already mapped" message with "press it again to swap"; pressing the same key again swaps the two keys (if the other action can't be remapped, the game's message stays). The skill, potion and gear rows show their icon next to the name. **Key combos**: hold Shift, Ctrl or Alt while pressing the key in the prompt to bind a combo such as Shift + 1, or with the middle mouse button or Mouse 4 / 5 (Shift + Mouse 4; not the left / right buttons, which click the menus); the prompt says so while it waits for a key. A modifier pressed and released on its own still binds the modifier itself, and a click with a modifier held works as usual when no combo uses that button. Behind the scenes the game gets one of the unused keys F13-F24 for it, and DS2Fix remembers which combo that is in `[KeyCombos]` in DS2Fix.ini. A modifier that also has an action of its own (e.g. Alt = roll plus Alt + E) fires that action when you release a short tap of it or once it has been held for 50 ms, and never together with a combo. Reset Keys asks first (Space or clicking Reset Keys again resets, Esc cancels), and clears the combos. Always on. |
+| Accessibility: controls | Hold to mash: **being designed, disabled for now** (its row is greyed out, `[Controls] HoldToMash` is ignored). All off by default, Mod Settings **Controls** tab, **Accessibility** section (the Accessibility tab is full). **Lock-on toggle (pad)**: on a controller a press of LT locks on and the next press lets go, instead of holding it (the keyboard already has the game's Focus Toggle key in Key Bindings; not while riding Despair). **Hold to mash**: when a grab, finisher or struggle asks you to mash a button, holding it counts as 10 presses a second (pressing still counts). **Aim assist** (0-100%): while aiming Redemption, Deathgrip, Voidwalker or a gun you picked up, the view is pulled toward the enemy the reticle is on or next to (within 6 to 12 degrees, faster the higher the value); your own aiming adds on top. **Auto-run** and **camera turn keys**: see [One-handed play](#one-handed-play). Aiming is already a toggle in the game (press to aim, press again to stop); evade and Despair's dash are presses, not holds. `[Controls]` |
+| Controller remapping | Off by default, Mod Settings **Controller** tab: **Controller remapping** (`[Controller] Remap`) turns on your own controller buttons. Below it one row per action with its button's icon on the right (the game's own pad icons while the game shows pad prompts, else drawn ones): Jump, Attack, Power attack, Interact, Evade, Lock on, Wrath, Use gear, Gear up, Health potion (D-pad left), Wrath potion (D-pad right), Secondary weapon, Aim, Dust. Choose a row (A / Enter / click), then press the controller button you want; every button belongs to some action, so a popup says which ("X is used by Attack. Press X again to swap"), and pressing it again swaps the two actions' buttons; another button asks again, Back or Esc cancels. Start and Back stay the menu buttons. **Gear buttons** (off by default, works while Controller remapping is off too) has three choices. **LB + D-pad**: the two potion buttons, D-pad left / right, pick the previous / next gear while LB (the Wrath button) is held and stay the potions alone (`[Gear] ControllerHold`); the rows then read "Health, prev gear", "Wrath, next gear" and "Wrath, gear hold", with both uses in their tooltips. It goes by the actions: move Wrath or a potion to another button, triggers too, and the pair moves along (the choice then reads "With Wrath"). Holding LB keeps its abilities; on Despair, where gear can't be switched, LB + D-pad left / right does nothing. **D-pad**: the two potion buttons step through gear in gameplay instead (`[Gear] ControllerPrev / ControllerNext`): their rows then read "DS2Fix: prev gear" / "DS2Fix: next gear" and are set the same way, also while Controller remapping is off; the potions have no button of their own meanwhile (the radial menu still has them). Off again, the buttons are the potions again. Putting next gear on a button a game action uses asks first and swaps: D-pad down for next gear moves Secondary weapon to D-pad right (with remapping off, every other action keeps the game's button). Moving a game action onto a gear button moves the gear stepping to that action's old button; gear stepping can't go on a trigger. **Reset controller buttons** puts every action back on the game's button and gear on LB + D-pad; **Swap sticks** moves with the right stick and turns the camera with the left. The buttons go into the game's own controller layout in gameplay, cutscenes and dialogue; the menus always keep the standard buttons. The Move List's button pictures (character menu, controller tab) show the new buttons; Soul Splitter's controller gear button follows Use gear. Saved as one key per action (`[Controller] Jump = A`, ...). The old per-button keys of the earlier design (`[Controller] A = Same`, ...) are converted once when they only rearranged buttons, and removed in any case; their Nothing / Auto-run targets are gone. `[Controller]` |
+| Intro videos | Skips the studio logo videos at startup (`Skip`; no logo frame or flash shows), and, as a separate option, the narrated "story so far" recap shown when a save loads (`SkipRecap`, on by default; the normal loading screen shows instead). Story cutscenes untouched. The opening story video of a new game or New Game Plus: **Space** or a left click skips it, **Esc** or another key shows the Skip prompt and **Enter** confirms it, also with a controller connected (the game read only the controller there). `[IntroVideos]` |
+| Start in your last save | Off by default. After the game starts, DS2Fix goes straight into your last save, as Continue would: it presses the key at the press-any-key screen, picks your last played slot in the save list, accepts the autosave notice and chooses Continue in the main menu, through the menus' own actions. Hold **Shift** or **Esc** while the game starts to get the title screen instead (pressing one later, before Continue, hands the rest back to you). With no save to continue (an empty, damaged or recovered slot, or one that needs content that isn't installed) the save list stays up as usual. General → Startup → **Start in your last save (skip title)**. `[IntroVideos] SkipTitle` |
+| Stuck cutscene videos | A cutscene video whose own sound never starts (some Windows output formats, e.g. 384 kHz) stayed a green screen with only the subtitles. After 2.5 s without a frame it plays without its sound (logged). Always on. |
+| Skip in-game scenes | The short scripted scenes the game gives no skip for (a camera pan to a door that opens or a bridge, Karn walking, boss intros and phase scenes, ...) can be skipped. **Space** or a **left click** skips at once, from 1 s into the scene; that press never reaches the game. Any other key or pad button shows the game's **Skip** prompt; **Enter** (or the pad's confirm button) then skips, other keys never do. On keyboard and mouse the prompt shows the mouse's left button as its key (the menus keep Esc for Back). **Esc always pauses**, in every scene, cutscene and video: it opens the pause menu and never shows, confirms or skips anything (the pad keeps the game's own buttons, Start included). Start that skips a scene, cutscene or video the game skips itself doesn't open the pause menu afterwards. The scene still finishes its script: everything it would have done by its end happens (timed script events, doors, save flags, spawned enemies, control back), in the order the scene would have run them; only its sound, voice, rumble and camera shake are left out, and the camera returns straight away. If anything of the scene still holds Death once it's over (a slow scripted walk, a cinematic pose, control switched off), he is given back free movement and control. Cutscenes and videos the game can already skip keep their own skip (any key but Esc shows the prompt). Each skip is logged in `DS2Fix.log` (`CutsceneSkip: skipped <scene> ...`). On by default; **Controls > Scenes > Skip in-game scenes** off: no Skip prompt and no skipping in any in-game scene, also the story cutscenes the game itself lets you skip and the pre-rendered videos (for players who don't want to skip by accident); Esc then does what it does in the game. **Show skip prompt** (next to it, on by default) off: no Skip prompt in any scene or video (DS2Fix's and the game's own), but skipping still works: Space, **Enter** or a left click skips at once, also the story cutscenes and videos the game lets you skip; Esc pauses, other keys never skip. `[CutsceneSkip] Enabled`, `ShowPrompt` |
+| Ambient occlusion | DS2Fix's own screen-space ambient occlusion: soft shading in creases, corners and where objects meet the ground, computed from the game's depth buffer and drawn before the HUD. Only creases and contact areas darken, never the whole frame, and bright pixels (flames, lamps, glow) are left alone. More detailed than the game's own SSAO; use one of the two. 0 = off (default), 30-60 % looks natural. If the depth buffer can't be found, `DS2Fix.log` says so and nothing changes. `[PostFX] AmbientOcclusion` |
+| Anisotropic filtering | Floors, roads and walls stay sharp when seen at a shallow angle; the game's own (trilinear) filtering blurs them a few metres out. **Game** (default) = the game's own filtering; **2 / 4 / 8 / 16** = that level on the world's textures (only textures with mipmaps that aren't screen buffers, so shadow maps, the depth buffer, the HUD and menus and the post effects keep their filtering). Works the same on DirectX 9 and Vulkan; applies right away. Mod Settings > Graphics > Detail. `[Graphics] Anisotropy` |
+| Render scale (FSR 1) | **Graphics > Display > Render scale** (50-100 %, **100 = off**, the default) draws the 3D picture at that share of the screen's width and height and scales it up before the HUD, so the HUD, menus and text stay sharp at the full size; less to draw = more frame rate on weaker graphics cards. **Upscaler** (DS2Fix.ini only: the Graphics tab has no free row): **FSR** (default) = AMD FidelityFX Super Resolution 1 (EASU, an edge-aware upscale, then its RCAS sharpening at the strength of Graphics > Effects > Sharpen; DS2Fix's own sharpen is left out then) or **Bilinear** (plain, softer). DS2Fix's ambient occlusion and SMAA run on the smaller picture, before the upscale. Works on Vulkan and DirectX 9; applies right away (the screen goes black for a moment while the game remakes its screen buffers). `[Graphics] RenderScale`, `[Graphics] Upscaler` |
+| SMAA anti-aliasing | DS2Fix's own SMAA (the reference SMAA 1x: edge detection, blend weights, neighbourhood blending) on the 3D picture after the game's tonemap, before the HUD, so text and icons stay crisp. It runs after the game's own anti-aliasing (its Options screen); with SMAA on you can turn that down, it softens the whole picture. **Off** by default. Mod Settings > Graphics > Detail. `[PostFX] Antialiasing` |
+| Brightness, contrast, saturation | Three sliders for the 3D picture (not the HUD or menus), 0.5 to 1.5 each, 1.0 = the game's picture (then nothing is drawn). In photo mode the photo sliders work on top of these (multiplied). Mod Settings > Graphics > Picture. `[PostFX] Brightness`, `Contrast`, `Saturation` |
+| Game's SSAO switch | Overrides the SSAO switch on the game's Options screen (Game = leave it to that switch, On, Off), so the presets can turn it on or off. Applies right away. `[Graphics] GameSSAO` |
+| Post effects | **Film grain** (DS2Fix's own, the game has none; `FilmGrain`, off by default), **sharpening** (DS2Fix's own contrast-adaptive sharpen of the 3D picture, before the HUD; `Sharpen`, off by default), **depth of field** strength (`DepthOfField`, 0 = always sharp), **bloom** strength (`Bloom`, 0 = off; above 1 the glow grows into the darker surroundings while bright areas such as lava keep their colour instead of washing out to white), and on/off for the game's **colour grading** (`ColorGrading`), **god rays** (`GodRays`; always: they fade out as the sun leaves the view instead of jumping) and **heat haze** (`HeatHaze`). Defaults keep the game's look; changes apply right away. On the Mod Settings page under Graphics. `[PostFX]` |
+| Colour-blind filter | Accessibility, off by default. Shifts colours that are hard to tell apart with **protanopia** (red-blind), **deuteranopia** (green-blind, the most common) or **tritanopia** (blue-blind) so they differ again (daltonization: what the eye can't see of a colour is moved into channels it still tells apart; greys, black and white stay as they are). **Strength** 10-100 %. Applied to the 3D picture before the HUD, or with **Colour filter on HUD** to everything on screen (HUD, inventory, menus, title screen). Applies right away. `[Vision] ColorBlind`, `ColorBlindStrength`, `ColorBlindHud` |
+| Flash reduction | **Being designed, disabled for now** (the row is greyed out, `[Vision] FlashReduction` is ignored). Accessibility, off by default (0-100 %). Holds back sudden bright flashes of the 3D picture (white flashes on hits, lightning, explosions, bright screen effects): each part of the picture may get only a little brighter at once than it has been, and the rest comes over a fraction of a second, so a flash of a few frames stays close to the brightness before it. Lasting changes (walking out into daylight) come through within about a second at 100 %, faster at lower values; getting darker is never held back. Works on the picture before the HUD, so the HUD and menus are never dimmed. `[Vision] FlashReduction` |
+| Centre dot | Accessibility, off by default. A small dot in the middle of the screen during gameplay: a fixed point for the eyes, which helps many players against motion sickness. Round, with a thin dark rim so it shows on bright scenes too. **Size** 1-10 px at 1080p (scaled with the resolution), **opacity** 10-100 % (100 % by default). Hidden in menus, cutscenes, NPC dialogue, loading screens and photo mode. `[Vision] CenterDot`, `CenterDotSize`, `CenterDotOpacity` |
+| The Foundry: Karn won't take the second or third heartstone | A known bug in The Foundry: after Death pulls the second (or the third, corrupted) heartstone down, Karn sometimes never walks over and picks it up, and nothing in the game makes him try again (reloading doesn't help), so the quest can't go on (fix tested on a stuck save). When the stone has been on the ground for 30 s of gameplay without Karn taking it, DS2Fix asks him again with the same event the stone sends when it falls, so the game's own script walks him to it and he picks it up, then follows you as usual. Once per level load; logged in `DS2Fix.log` (`Foundry: ...`). The third heartstone only counts while it still lies in its room (after the fight there). The first heartstone is not covered (its fall also starts the room's collapse, which can't be replayed safely). When Karn stands still far from Death for two minutes in The Foundry, the log says so (nothing is changed). Always on. |
+| The Bloodless: kills by summons count | A known bug in the Blademaster's quest The Bloodless: when one of Death's summons (Exhume's ghouls, Murder's crows) lands the last hit on a Bloodless, the kill doesn't count, and that Bloodless never comes back, so the quest stays at 2 of 3. The quest only listens for Death's own kills (the game already counts his horse's); DS2Fix tells the quest about a Bloodless killed by anything else too, before the game autosaves. No other enemy or quest is affected. A Bloodless that already died uncounted in a save can't be brought back. Logged in `DS2Fix.log` (`Bloodless: ...`). Always on. |
+| Pause menu on wide screens | A bug of the game on every screen wider than 16:9 (21:9, 32:9): the pause menu and the game's other list dialogs were placed in a 16:9 area at the left edge, so they sat left of the middle and their dark background ended partway across the screen; the one behind the Yes / No questions left both sides bright. DS2Fix centers the lists and darkens the whole screen; the mouse follows. 16:9 and narrower screens are unchanged. Always on. |
+| Item popup on wide screens | The same bug of the game as the pause menu above: the big popup for a new ability or key item (and Vulgrim's Respec) sat left of the middle on screens wider than 16:9. It is now in the middle. Always on; 16:9 and narrower screens are unchanged |
+| Menus fill wide screens | On screens wider than 16:9 the background of the character menu and Mod Settings ended beside the page with black next to it, the world map had a grey block beside it that stopped above the bottom of the screen, and the fade as a menu closes left the right side out. All of them now cover the whole screen; the pages themselves stay in the middle at their size. The same for the Start Game screen (its picture with the logo is drawn bigger), the save list, the autosave notice, the fade into the title menu, the credits and the death screen. Always on |
+| Potion icons beside the health bars on wide screens | With a HUD layout preset (or moved health bars) the potion icons sat too far right of their place under the bars, more so the wider the screen. They now keep their 16:9 distance. With **Original** the game's own places are left alone |
+| Lights after a resolution change | The game draws the shadow of a light that doesn't move only once. A change of resolution or Fullscreen while playing wiped it, and such a light then lit nothing until the area was loaded again. DS2Fix has the game draw those shadows once more after the change. Always on |
+| Menu bars on wide screens | On screens wider than 16:9 the black bar with the buttons and the one behind a page's title go on to the screen's edges, as they do at 16:9: save list, title menu, character menu, map, Options, Mod Settings, the tome and the shops. Text and buttons stay where they are. Always on |
+| Ammo beside the gear icon on wide screens | On screens wider than 16:9 the game moves the gear icon outward but leaves the pistol's ammo, the overheat meter and the Soul Splitter prompt behind. They now stay beside the icon as at 16:9. Always on |
+| Death in the inventory after a resolution change | The game sizes the picture of Death in the inventory (and the two portal pictures) once, when it starts. Changing to a resolution under 1024 pixels high while playing (such as 1600x900) therefore left the inventory without Death until the next start. DS2Fix sizes the pictures again with every change. Always on |
+| Character Stats panel on wide screens | A bug of the game on every screen that isn't 16:9: in the character menu (Character and Inventory pages) the medallion with the XP, health and wrath bars was placed by the screen's width, so at 21:9 it stuck out of the Character Stats panel's right edge and at 32:9 it stood beside the menu. DS2Fix puts it on the panel where it is at 16:9, at any screen shape; 16:9 is unchanged. Always on. |
+| Minimap markers on wide screens | A known bug on 21:9 and 32:9 screens: the minimap's quest markers, Dust, the waypoint and the other icons were drawn off to the right of the minimap and on a ring too large, so they showed outside it (players' workaround: a 16:9 window). The game placed them as if the HUD were stretched to the screen's width, but it is shown at the screen's height, centred. DS2Fix places them for the minimap where it is drawn, at any screen shape and wherever the minimap is (the corner, or moved with Custom); at 16:9 and narrower (16:10, 4:3) the game's own placement is kept unchanged. Logged in `DS2Fix.log` (`Minimap: ...`). Always on. |
+| Shadows blacking out at a wider field of view | With a field of view wider than the game's, shadows further away flickered on and off and black patches crossed the ground as the camera turned. The game fits its sun shadows to its own narrower view, so the edges of the wider picture fell outside them. DS2Fix moves the sun's shadow camera back just far enough that every shadow slice covers the whole view (no darker ground round Death). Always on. `[FOV]` |
+| The Drenchfort and the Abyssal Forge: push balls | A known bug at the Drenchfort's first puzzle: the blue ball that should sit on the statue isn't there (it fell out of the room and its position was saved), so the way on can't be opened. The game itself puts two other fallen balls back (one in The Foundry, one in another dungeon), but not the Drenchfort's. DS2Fix does the same for the four Drenchfort balls (rooms 01, 07, 13): a ball below its room or far from its puzzle for 3 s goes back onto its statue. A solved puzzle is never undone. In the Abyssal Forge DLC the same goes for its balls: in the Shadow Helm the ball that wedges on the rotating bridge (it can't be grabbed or rolled, and the chest's switch can't be reached) goes back onto its ledge after resting on the bridge for 60 s while you are in the room; standing on the plate drops it again. The DLC's other balls go back to their start when they fall out of their room, or when one won't move for 90 s in total while you stand at it. A ball you hold or drag, or one resting on a pressure plate of its puzzle, is never moved; nothing happens during scenes or menus. Logged in `DS2Fix.log` (`Rolleyball: ...`). Always on. |
+| Level-ups wait for the end of a scene | A known bug since 2015: meeting the Archon in Lostlight (Tree of Life) with an almost full XP bar gets the game stuck or crashes it, because the quest XP he gives levels Death up while the scene is handing control back (players' workaround: level up first). A level-up that XP would make during a cutscene or NPC dialogue, or within 1.5 s after one, is now held back and made by the game's own level-up as soon as gameplay resumes: same XP, skill points, message and animation, just a moment later. Level up from the Cheats tab is never held. Logged in `DS2Fix.log` (`LevelUp: ...`). Always on. |
+| Easier jump off poles | On a pole or climbable pillar (the Kingdom of the Dead swing section has two) the game jumps off only with the stick pointing away from the pole together with Jump: Jump alone did nothing, and with the camera along the chain the stick away is "up", which climbed instead of jumping. Now Jump with the stick at rest jumps off backwards (away from the pole), and stick away + Jump jumps off anywhere on the pole. Jumps to the sides, climbing with the stick alone and letting go are the game's. Keyboard and controller alike. Always on. |
+| Climbing at high frame rates | Always on. Above 60 FPS Death could lock up on climbable walls (vine walls in the Land of the Dead: one step, then stuck; any wall above about 140 FPS). The game's "stuck against something" check measured the move per frame; it now measures per time, also for walking and ledges. |
+| Uriel's barriers on Earth | Always on. If one of Uriel's angel barriers on Earth is still up 10 s after her barrier scene while Death is in that room, DS2Fix takes it down the way the level script does (logged). Before, only reloading the save did. |
+| GnoMAD: the scythe arrives | Always on. When all four gnome statues were found but the Serpent Tome letter came empty, DS2Fix gives the Gnomad scythe, which also completes the quest (also on saves where it already happened). |
+| Space skips dialogue lines after every talk | Always on. The game stops Space (pad A) from skipping dialogue lines after a talk that ended at its topic choice (Thane's sparring topic, for example) until the next topic wheel shows; DS2Fix puts the skip back once the talk is over (`DialogSkip: ...` in `DS2Fix.log`). The interact key always skipped lines. |
+| Phasewalker after Lilith | Always on. When the story swaps the Voidwalker for the Phasewalker (Lilith), the Phasewalker is equipped and made the active gear the way loading a save does, a second after the scene, so it works at the next portal; before, only quitting and continuing did. Logged (`GearScroll: gear swap ...`). |
+| Scenes that never end | Always on. A scene that has reached its end but still runs after 5 seconds with no popup or menu open (the Guardian scene after the Heart of the Mountain boss) gets its normal finish, so what the level does after it (control back, the objective, the way on) follows. Logged (`CutsceneSkip: scene ... stuck at its end`). |
+| Invisible menu after two menus at once | Always on. Opening a second menu while the first one opens could leave the first one invisible but holding the controls (Death frozen until a restart). A menu that draws nothing for a second while the gameplay HUD shows is closed, back to gameplay. Logged (`MenuStuck: ...`). |
+| Possessed weapon levels | Always on. Dropping a fully levelled possessed weapon and picking it up again no longer lets it level up 5 more times (the game reset its level count on pickup). Weapons already levelled past the maximum this way keep their stats. |
+| BFA achievement | Always on. Once every other achievement is unlocked on Steam, BFA is unlocked too (at start, after any unlock, and once a minute); the game counted its own list and could stay one short. |
+| Many-core CPUs | Always on. The game started a job thread for every logical processor, and on 16 or more they spent their time fighting over one job queue. The job system now uses at most 8 processors (7 worker threads); the log notes it when it caps. |
+| Mod Settings page | **Mod Settings** in the pause menu and the title menu opens the game's own Options screen filled with DS2Fix's settings (see [Settings in detail](#settings-in-detail)). Values are written to `DS2Fix.ini` and applied at once. Back returns to the pause menu / title menu. Rows of a feature this game version lacks are greyed out with the hint "Not available in this game version". Always on. |
+| Game version notice | DS2Fix is made for the default Steam version. On another exe (Steam's publicbeta branch, an older or patched exe) some features can't find their game code and stay off: Appearance, item ability help, weapon renaming, cutscene skip, gear switching, the Collect cheats, possessed weapon script abilities and a few fixes. Then Mod Settings > General starts with a **Game version** row ("Some features are off"; its tooltip and choosing it list them and say how to get the right version back: in Steam, Properties > Betas > None, or Verify integrity of game files), the F2 menu shows the same text above its tabs, the title / pause menu shows a short notice once per session, and the problem report's `summary.txt` starts with a `Game build:` line (supported or not, the exe's file version, size and time stamp, the features that are off) and a `Steam branch:` line (default, or the beta branch picked in Steam, read from Steam's app manifest; only the branch name is written). The notice names the beta branch when one is selected. Nothing shows on the supported version. |
+| Stuck enemies in arena fights | Locked fights (the gates stay shut until every enemy is dead) wait for every enemy their spawner created, and one stuck where Death can't reach it, like a construct behind the arena wall over the lava in the Forge Lands, keeps the gates shut for good. When an enemy the fight is waiting for has been outside the fight's area (or below its floor) for 20 s, or far from Death for 30 s without getting any closer while standing still or with the game's own path check saying it can't reach him, DS2Fix moves it with the game's own warp onto one of the fight's spawn points about 8 m from Death (never on top of him), and it carries on fighting. Only while Death is inside the fight's area (worked out from every spawn point the fight used, also after its last wave), at most twice per enemy; nothing is killed. Logged in `DS2Fix.log` (`Arena: ...`). Fights whose enemies are placed in the level rather than spawned are not covered. Always on. |
+| Enemy randomizer | **Disabled for now**: the rows are greyed out and `[Randomizer]` is ignored until it has been checked in game. Off by default (**General > Enemy randomizer**). Regular enemies spawn as another regular type of the same size group (small beasts, human-sized soldiers, elites, large creatures, flyers) that the area already uses and the game already has loaded: a skeleton may come out as a skeleton soldier or an archer, a construct as another construct. It works on every spawn point: arena waves, enemies placed in the level and respawns. Bosses, NPCs and enemies the level's scripts know by name (story and scripted fights) are never changed, and a spawn that rises out of the ground or drops from the air only gets a type the level uses that way. The tougher "hard" variants only swap among themselves, so an early area never gets a level 17 enemy. **Same swaps every time** (on by default) gives each spawn point the same type on every load, from the **Seed**; off, every spawn draws anew. XP and loot are the new enemy's, at the level the area gives its type (usually the same, sometimes a level or two apart) (see [How enemy level scaling works](development.md#how-enemy-level-scaling-works)). Every swap is logged in `DS2Fix.log` (`Randomizer: ...`). `[Randomizer]` |
+| Restart from checkpoint | A **Restart from checkpoint** row in the pause menu (Esc), right after Resume. It asks first (the game's own confirmation box) and then reloads your last checkpoint (the save the game's Continue would load) straight away, without going through the main menu. For when Death is stuck, e.g. fell out of the level. Nothing is saved. Not shown in cutscenes and dialogue (when the pause menu only offers Resume and Quit). This box and the game's own Quit question are sized to their text (no big empty gap). Always on. |
+| Possessed weapon sacrifice: special abilities carry over | Always on. When you sacrifice a weapon with a special ability (Lich Lightning, Bheithir's Fire, Arcing, Defile, ...) to a possessed weapon, there is a small chance (10%, kept low so possessed weapons don't get overpowered) that the possessed weapon gains that ability, as long as the possessed weapon shows fewer than 4 attribute rows (its stats such as Damage or Critical Chance and any special abilities all count). Every special ability can carry over, also the ones that are part of their weapon's own script (Midas Touch, Execution, Fate, Might and Gaze of Saron, Gnomad, Mortis, Skeletal, Searing Venom, Dark Talons, Blackened Heart): that script then works for the possessed weapon while it is equipped, also after loading a save. The sacrifice panel shows a line under the highlighted weapon's properties: the chance, or why its ability can't carry over (the possessed weapon already has it, or already has 4 attributes). Whether it carried over is not shown: you find out on the weapon itself. The game never offers legendary weapons for sacrifice (its sacrifice check refuses their rarity); DS2Fix lets weapons with a special ability show up in the sacrifice list (not while equipped, never a possessed weapon). Sacrificing one of them asks first, in the game's own sacrifice question (the one it shows for possessed weapons), with what happens to its ability. The gained ability is kept in your save. Each roll is written to `DS2Fix.log` (`Sacrifice: ...`). |
+| New Game Plus again | After the final boss the game asks whether to start New Game Plus, but only after a first run: after finishing an NG+ run it went straight to the title, and **Continue Game+** only continues the NG+ run you have. DS2Fix lets the pop-up come after an NG+ run too. **Yes** writes the game's own NG+ save from your finished run (level, gear, skills and gilt kept; story, world and quests start over; the title offers **Continue Game+** and the difficulty choice again), **No** goes to the title as before. The game has one NG+ step, so the new run plays like your first NG+ (enemies scaled the same way, the same level cap). The save is the game's own kind, so it loads without DS2Fix too. Not checked in game yet. |
+| Darkening inside an area's ambient light | Each area's ambient light is a box drawn over what the camera sees; the game marks where the box is with a stencil test. With the camera inside a box that marking missed most of the screen at some camera positions (riding through the Weeping Crag, Z1_OS_06: the whole picture about four times darker for about a second, every ride). With the camera inside an ambient box DS2Fix lets that box's stencil test pass everywhere, in every area (the test stays on, so the box's marks are cleared for the next box as in the game; 0.7.2 switched it off, which left them and drew the next box's light over this box's part of the scene: hard-edged lighter / darker patches, e.g. the story intro's caves); outside boxes nothing changes. "Inside" means anywhere in the box (the box reaches its centre +- the size the shader gets; the first version only counted its inner half, which left the shade switching near Vulgrim; F2 Dev > Testing "Shadows: ambient volume by its whole box", on). Checked by a game test at that spot (no shade switching with it on). Logged in `DS2Fix.log` (`EnvVolume: camera inside the ambient volume at ...`, the first 20 boxes). An area light box with no light data of its own (a cave in Z2_OS_08_06) drew black over its neighbour's light at some camera angles: such a box is left out. Always on. |
+| Dust frozen in the air | A game script bug: when Dust takes off from Death (after perching on him while you stood still) his wander behavior looks for one of his perch waypoints near Death. Where there is none nearby (on the road through the Weeping Crag, Z1_OS_06) it finds nothing, and Dust hangs motionless in mid-air in his take-off pose until Death gets close to one, or for as long as Death stays there (measured over 10 s). DS2Fix keeps Dust on Death there: while he sits on Death and none of his perches is in range, his "default behavior" is pointed at the idle-on-Death behavior he is in, so Death moving on doesn't send him off; he takes off as usual as soon as a perch is in range (0.7.1 only sent him back after 1 s in the air, and he took off again and froze in a loop while Death rode on). If he is in the air without a target anyway, he is sent back to Death after 1 s. The normal case (a perch found, or his teleport back to a far perch) is not touched. Logged in `DS2Fix.log` (`Dust: no wander waypoint in range, held on Death`, `Dust: let go after ...`, `Dust: no wander target for 1.0 s, sent back to Death`). Always on. |
+| Chests from level 21 on | A data bug in the game's loot tables: the small, medium and large chests have their rarity odds in level bands (1-9, 10-16, 17-20, 21-25, 26-28, 29-30), and the last three are copies of the first three. So a chest opened at Death's level 21 or later rolled early-game rarities again: a medium chest at 21-25 gave Common gear 75 times in 88 (at 17-20: Rare 75 in 88), a large chest mostly Enchanted instead of Rare / Elite. DS2Fix makes every chest from level 21 on roll the odds of its own 17-20 band. Only the rarity odds change: item level (Death's level), stats, gilt, consumables and enemy drops stay as they are. The game's loaded tables are changed in memory (not the game files, not the save), so without DS2Fix chests are as before. Logged once per table in `DS2Fix.log` (`ChestBands: ...`). Always on. |
+| Cut weapons in chests | Off by default. Five weapons are finished in the game's data (model, icons, name generator, sounds) but no loot table, script or level hands them out: an axe and claws one step above the level 17-23 models, and a Noss hammer, polearm and tonfa (the polearm and tonfa are the models the legendaries Belial and the Ice Dragon weapon use, here as plain weapons; the hammer is a third Noss model next to the Masher of Karkinos). With **Cut weapons in chests** on, a chest that rolls an axe or claws at Death's level 17-23, or a hammer, polearm or tonfa at 24-30, can give the cut model instead: each has the same chance as the other models of its kind and level (1 in 3 for the axe and claws, 1 in 4 for the Noss ones). Its rarity, level and random stats are rolled like any other drop. Only chests: enemy drops, merchants and Vulgrim's boxes stay as they are. Applies to chests opened from now on; the game's loaded tables and files aren't changed, and weapons you got stay in the save when you turn it off. On the Mod Settings page under General > Loot. `[Loot] CutWeapons` |
+| Name your possessed weapon | Once a possessed weapon has all its levels, its item popup in the inventory (Accept on it) shows **Change Name** where the greyed Upgrade was (the console version's own option, switched off in the PC game). Type the name over the item header: Backspace deletes, **Enter** accepts, **Esc** cancels (pad **A** / **B** too); a weapon is named once: after it has a name, its popup has neither Change Name nor the greyed Upgrade (leaving the name empty keeps the offer). While you type, the menu's bottom button bar shows only **Accept** and **Cancel** with the game's key icons (click them too) and "Empty: original name"; the usual prompts come back when you are done. No key, mouse button or pad button reaches the game meanwhile. After the level-up that maxes an unnamed weapon the name editor opens by itself, as on console. With a controller in Steam Big Picture or on a Steam Deck, Steam's on-screen keyboard opens instead; elsewhere a controller can't type a name yet. Names: up to 32 characters (as many as fit the item header and the sacrifice screen), only letters the menu font has (Latin with accents, Cyrillic, common symbols), no `<`, `>`, `&`. The name is the game's own per-weapon name, kept in your save (each copy of a weapon has its own; it stays without DS2Fix) and shown everywhere the weapon's name is: inventory, shops, the sacrifice screen, pickups. Menu narration reads it like any item name. |
+| Shops: popup only for random items | The "Random Item" popup ("You received: ...") only comes for purchases whose result is random: Vulgrim's boxes roll what they give from a loot table, the Legacy Artifact always gives the same talisman. Items like that now just go to the inventory, as from any other merchant. Decided per purchase from what the game does (whether the shop's script rolled a loot table for it), not from a list of names. Respec keeps its own message. On the Mod Settings page under General > Shops. Always on: after a merchant's Buy? / Sell? question the item list scrolls with the mouse wheel and the arrow keys again (the game left the focus on the clicked row). `[Shop] SkipFixedPopup` |
+| Stonebite combinations at Blackroot | Blackroot takes three Stonebites for a permanent bonus, but the game only names the bonus after the trade. With three stones in, his window now shows it above **Trade Stones**. **Combinations** in the bottom bar (Y, Tab or a click) opens a list of all ten combinations beside his window: 3 Power Strength +5, 3 Mystic Arcane +5, 3 Resistance Resistance +20, 2 Power + 1 Mystic Critical Chance +2%, 2 Power + 1 Resistance Critical Damage +10%, 2 Mystic + 1 Power Arcane Critical Chance +2%, 2 Mystic + 1 Resistance Arcane Critical Damage +10%, 2 Resistance + 1 Power Defense +20, 2 Resistance + 1 Mystic Wrath +20, one of each Health +30. The order of the stones doesn't matter and a combination can be made again. The list can stay open while you pick stones: what the placed stones rule out is dimmed, the combination they make is marked. The bonus names are the game's own, in its language. |
+| Shop tabs on the keyboard | In the merchant screens (merchants, Vulgrim, the trainer) **Q** / **E** switch to the Buy / Sell tab and **A** / **D** go one item category back / on (weapons, armor, talismans, ...: wrapping), the same as the controller's LB / RB and LT / RT; before, only the mouse or a controller could. With keyboard prompts the key boxes beside the tabs and the category bar (empty in the game: those actions have no keyboard key) show Q / E and A / D (the box left of the category bar, hidden by the game on PC, is shown for A); with a controller the game's LB / RB / LT / RT stay. The game's own screen does the switching, so it behaves exactly as with a controller. Nothing happens while a Buy? / Sell? question or an item popup is open, and a key you bound to a menu action yourself keeps that action. Always on. |
+| Inventory size | Each gear category (primary and secondary weapons, shoulders, armor, gauntlets, boots, talismans) holds 42 items instead of the game's 21 (3 more rows of 7), so loot no longer stays on the ground because the bag is full. Every gear category shows all 42 slots (empty slots after your items, like the game's own empty slots), so the grid always scrolls: its scroll indicator sits right of the grid, the inventory panel is moved a little to the left so the indicator stays clear of Death, and the mouse wheel scrolls it (keys / controller scroll it when the selection moves past the last visible row). Empty slots can't be selected, clicked or used, as in the game. Always on. **Save note:** the save keeps the extra items and stays loadable without DS2Fix (the game's loader takes every saved item), but without DS2Fix a category above 21 takes nothing new until you sell or dismantle it below 21. `tools/saveinventory.py` lists the counts in a save. |
+| Turn Death in the inventory | The 3D Death in the inventory turns when you press the left mouse button on him (not on an item, the grid or the stats panel) and drag left / right: across the whole picture is one full turn. On a controller the right stick left / right turns him (up / down still moves through the grid). He faces front again each time the inventory opens. The game has this built in for consoles but switches it off on PC. Always on. |
+| Room above Death's head in the inventory | The 3D Death in the inventory shows the whole of the horns the Abyssal shoulders put on his head (the game cut their tips off in a flat line at the top of the picture). The camera moves a little back and up so the picture shows 10 % more above him; his feet stay at the same place. Always on. |
+| Enemy level scaling | **Disabled for now**: the rows are greyed out and `[LevelScaling]` is ignored until it has been checked in game. Off by default (**General** tab, *Enemy level scaling*). Enemies below your level are raised to it when they spawn, so going back to earlier areas isn't trivial: **Match** raises them to your level, **Below** to your level minus 1-10 levels (default 2). Enemies are never lowered. Health, damage, defense, resistance and the XP an enemy gives all come from the game's own tables for its new level, and it starts at full health. Loot is unchanged (the game already drops loot at your level, not the enemy's). Bosses (the ones with a boss health bar) keep their level unless **Scale bosses too** is on. Applies to enemies that spawn after a change; every scaled enemy is logged (`LevelScaling: ...`). `[LevelScaling]` |
+| Armor and weapon appearance | Per armor slot (shoulders, chest, gloves, boots) and per weapon (primary scythes, secondary weapon) Death can wear or wield the look of another armor set or weapon while the equipped item stays: its stats, name, level and modifiers are the real item's, only the model on Death changes (held and stowed, and the weapon trail follows the shown model). **The catalog**: **Appearance...** in **General > Appearance** on the Mod Settings page closes the menus (straight from the page, without the pause menu on the way) and opens the inventory, whose Shoulders, Body Armor, Gauntlets, Boots, Primary and Secondary tabs then show every look as an item icon in the inventory grid, with Death next to them; Accept (or double-click) on a look and Death wears it at once, and it is saved. **Default look** (first tile) goes back to the item's own look, **Show my items** (last tile) back to your items. Looks of items you don't have are greyed and listed only with **Offer every look**. It needs a loaded game. **In the inventory**: press Accept on an armor piece or weapon; the item popup has **All looks** (the catalog), and on one you aren't wearing **Use this look**: the equipped item of that slot takes its look at once (Death in the inventory shows it) and it is saved. On the equipped item, **Default look** puts the slot back. The same choices are also lines in `DS2Fix.ini` under `[Appearance]` (the Mod Settings page has **Appearance...** and **Offer every look**): one line per slot (**Primary**, **Secondary** for the weapons), **Default** = the equipped item's own look. Weapons only offer looks of their own kind (scythes for the primary; for the secondary the same class as the one you hold: hammer, axe, mace, glaive, bracers, claws, gauntlets or tonfas), so moves and stowing fit; a secondary look of another kind than the held weapon is not used until you hold that kind again. The lists offer looks of items you have (equipped or in the inventory); **Offer every look** (`AnyLook`, the older `AnyArmor` is still read) lists every armor set and weapon in the game (Slayer, Necromancer, Wanderer, the pre-order / DLC sets such as Abyssal, Angel of Death, Crow, ...; the legendary weapons by name). Applies right away (the item's model is loaded again, a moment without it is normal) and again after every equipment change and save load. The save always keeps the real items. Logged in `DS2Fix.log` (`Appearance: ...`). `[Appearance]` |
+| Hide head piece | Some shoulder armor puts a part on Death's head as well, such as the horns of the Abyssal shoulders. **Hide head piece** (**General > Appearance**, off by default) hides that part; the rest of the shoulder piece (the pauldron) stays. It works with the armor's own look and with a look picked in **Appearance...**, in the game, on the 3D Death in the inventory and in the catalog of looks, on every body of Death's after a Soul Split, after equipping, a look change, a load or travel, and in photo mode; turning it on or off applies at once. Of the game's 51 shoulder looks (the pre-order and DLC sets included) only the Abyssal shoulders have such a part; all others are unchanged. `[Appearance] HideHeadPiece` |
+| Keep running in the background | The game keeps running when you Alt-Tab to another window instead of pausing itself (minimized it still nearly pauses, as before), also when you Alt-Tab away right after launch: it goes on to the title screen behind other windows. While another window is active no key, click or controller input reaches the game, and the Windows key works. Always on. |
+| Mouse pointer | The pointer no longer goes missing in the game's menus after the F2 menu was open (that menu hid the Windows pointer and never brought it back), and it stays visible over the game while you are in another window. A `Cursor:` line in `DS2Fix.log` records the pointer's state whenever the menu in front or the focus changes. Always on. |
+| DS2Fix keys and Alt-Tab | Alt-Tab and the Windows key never trigger a DS2Fix key (the HUD key, the F2 menu): the Windows keys, Alt, Shift and Ctrl can't be DS2Fix keys, and key actions wait while Alt or a Windows key is held and for a moment after the game comes back to the front. Always on. |
+| Right click in conversations | Right click leaves an NPC conversation, like the game's Back. Always on. |
+| Freeze when the sound device changes (#1) | The game could freeze for good when Windows' playback device went away or changed while it ran (reported right after turning a controller back on): a lock-up inside the game's old XAudio2 2.7 sound library, which DS2Fix now steps around. Always on. |
+| Startup freeze | The game could stop during startup, before the title screen, until Windows closed it as not responding: two of DS2Fix's hooks going in at the same moment. They now go in one at a time. Always on. |
+| Hang when closing | Closing the game right after skipping the opening story video could hang it at exit: it waited for Steam leaderboard lookups whose answers could no longer arrive. The close now goes on after 2 s. Always on. |
+| Crash log | If the game crashes, writes the location to `DS2Fix.log` and saves `DS2Fix_crash_<date>_<time>.dmp` (the newest 5 kept). Always on. |
+| Diagnostics | Always on: `DS2Fix.log` keeps the last 5 sessions and starts with a header (DS2Fix version, game build, Windows, CPU, RAM, GPU and driver, monitors, the game's options, settings changed from the default); a patch summary; a health line every 60 s (frame rate, frame time spikes, memory); a freeze watchdog from launch on (no progress on the main thread for 8 s, also during startup and in the background: every thread's stack and `DS2Fix_hang_<date>.dmp`; a start still without a title screen 30 s after launch with the window in the background gets a line of its own); the run's warnings and errors at exit; a long frame line names what the game waited in (graphics driver, shader compile, overlay, proxy DLL, game code, disk, sleep or wait; the Perf line every minute: "stalls: N, mostly in ..."); a `Darkening:` line when the whole picture or its shaded parts suddenly turn darker or brighter with the camera nearly still and stay so (short flashes such as lightning are left out; camera, Death's place, the ambient light boxes round the camera, frame rate); a `Where:` line each time Death gets to another area (world, level region, map area, position, level and a ready dev toolkit `goto=` line; also under a crash or freeze). **Export problem report** packs it all into a zip, with the game build (supported or not, and which features are off) and where Death is on top of `summary.txt` (region, position, nearest waypoint and fast travel point, level, traversal gear, equipped items) and a `DS2Fix_devtest` file that takes the dev toolkit back to that spot, a **Screen darkening events** block (the last few `Darkening:` lines), plus a **Traversal (last 2 min)** block: every Death Grip hook, zip, catch and miss, wall run, pole, ledge, fall and kill region of the last two minutes with Death's position, movement, the hook aimed at, the camera, the frame rate and the gear / jump presses, "BACKWARDS" and "after hook" marks and a summary per chain (the same `Traversal:` lines are in the log). Export it right after a bad swing; see [Reporting a problem](#reporting-a-problem). The Mod Settings button first asks for one optional line about what happened (Enter exports, Esc cancels; F2 Dev has a field next to its button), shown at the top of `summary.txt`. Then an **Other software in the game** block: DLLs and ASI plugins in the game folder named from their version info or content (ReShade, DXVK, Special K, CreamAPI, Goldberg, ...; a `steam_api64.dll` replacement with Steam's original renamed), overlays and capture hooks loaded into the game (Steam, Discord, OBS, RivaTuner / Afterburner, NVIDIA, Overwolf, Wallpaper Engine, Medal, ...) and overlay programs running alongside (Xbox Game Bar, Discord, OBS, ...), with a warning line when something sits in the Direct3D 9 chain (DS2Fix's own Vulkan renderer is named, not warned about). And a **Last 30 s** block: keys and buttons pressed with the game command bound to them (nothing typed into a text field, nothing in the F2 menu), Death's move states, screens and menus opened and closed, loading screens, travels and gear changes, each with its time before the export (before the note prompt opened). |
+| Cheats | Off by default, **Cheats** tab of the Mod Settings page. Nothing works until **Enable cheats** (the master switch at the top) is on; while it is off the other rows are greyed out and keep their values. Toggles: god mode, infinite wrath, infinite potions, one-hit kills (bosses as a separate option), unlimited horse stamina (Despair's dash meter never runs out), unlimited ammo (Redemption and the guns you pick up never run out of ammo), no gun overheat (the guns you pick up, like Salvation on Earth, never overheat, so you never have to wait for one to cool down; the fire rate stays the same), XP and gilt multipliers. Buttons: add 100,000 gilt, add 1 skill point, level up (+1), max level (the game's cap: 22, higher in New Game Plus), add 20 Boatman Coins (the coins Vulgrim trades for in the Serpent Holes). Collectibles (each button gives the pieces of that type you are missing; you turn them in as usual): Book of the Dead chapters (for Vulgrim), Lost Relics (for Ostegoth), Stonebite stones (for Blackroot), gnome statues (Gnomad's mailbox), Soul Arbiter's Maze scrolls. Book of the Dead reads the quest's progress and finishes each missing chapter like its 10th page would (quest step completed, loose pages taken, chapter given) and then opens the quest's last step, returning to Vulgrim, so chapters already turned in to Vulgrim are not given again and Vulgrim offers the turn-in that completes the quest (pressing it again repairs a save where that step was left closed); Lost Relics and Stonebite stones read their quest, which counts every piece you picked up, so pieces already turned in to Ostegoth / Blackroot (or still held) are not given again, only the ones you never found, and the menu shows next to each button how many were turned in and what it would give; for gnome statues and maze scrolls, pieces you already turned in can't be seen and are given again. **Cheats change your save**: gilt, XP, levels, skill points, Boatman Coins and collectibles gained are kept after you turn them off. The game has no cheat detection, so Steam achievements still unlock as normal, including ones the cheats make easy (levels, gilt, kills, and the collection achievements such as The Book of the Dead, Antiquing, Gnomad and All You Can Eat Buffet once you turn the collectibles in). Too tempting? `[Cheats] ShowTab = 0` in DS2Fix.ini (not in the menus, needs a restart) removes the tab with its buttons and keeps every cheat off. `[Cheats]` |
 
 ## Graphics presets
 
 | Setting | Original | Low | Medium | High | Ultra | Ultra+ |
 |---|---|---|---|---|---|---|
 | Draw distance | 1.0 | 0.75 | 1.0 | 1.5 | 2.0 | 3.0 |
-| Stable lighting (Stop light popping) | Off | On | On | On | On | On |
-| Shadow resolution | Game | 2048 | 4096 | 4096 | 4096 | 8192 |
+| Stable lighting | Off | On | On | On | On | On |
+| Shadow resolution (restart) | Game | 2048 | 4096 | 4096 | 4096 | 8192 |
 | Game's SSAO | Game | Off | Game | On | On | Off |
-| Ambient occlusion (DS2Fix) | Off | Off | Off | Off | Off | 40 % |
-| Sharpen | Off | Off | Off | 25 % | 35 % | 35 % |
+| Ambient occlusion (DS2Fix) | 0 | 0 | 0 | 0 | 0 | 40 % |
+| Sharpen | 0 | 0 | 0 | 25 % | 35 % | 35 % |
 | God rays | On | Off | On | On | On | On |
-| Heat haze / distortion | On | Off | On | On | On | On |
+| Heat haze | On | Off | On | On | On | On |
 
-**Original** is the default and changes nothing. **Ultra+** needs a card with 8 GB of video memory or more. Everything
-applies right away except the shadow resolution, which needs a restart. If you change one of these settings yourself,
-the preset shows **Custom**.
-
-Film grain, colour grading, depth of field, bloom and field of view are not part of any preset. Neither are the game's
-own anti-aliasing, VSync and resolution, which stay on its Options screen.
+The preset shown is always the one the current values match, so editing `DS2Fix.ini` by hand works as expected; the
+`Preset` line itself is only written by the menus.
 
 ## Renderers
 
-DS2Fix uses **Vulkan** by default, through [DXVK](https://github.com/doitsujin/dxvk), which comes in the `DS2Fix\dxvk`
-folder. Linux and the Steam Deck run the game this way too. **DirectX9** is the game's own renderer. All of DS2Fix
-works on both.
+DS2Fix works on the game's own Direct3D 9 renderer and, with **Renderer** = Vulkan, on DXVK (shipped in
+`DS2Fix\dxvk`; Linux and the Steam Deck run the game through DXVK anyway). Not supported:
 
-- If your graphics card or driver can't run Vulkan, the game runs on DirectX 9, and a message says so. That choice is
-  saved.
-- If a start on Vulkan fails for another reason, the next start uses DirectX 9. **Try Vulkan again** then shows up in
-  **General**.
-- `DS2Fix.log` says which renderer runs and why.
-- DXVK's own options, such as its FPS display, go in `DS2Fix\dxvk\dxvk.conf`.
-- With Vulkan the game's own SSAO may not show (reported on PCGamingWiki). DS2Fix's **Ambient occlusion** works on
-  both.
-
-Not supported:
-
-- The DirectX 12 "closed" beta branch on Steam. DS2Fix needs the default branch.
-- The `-dx11` launch option. The files it needs don't come with the PC game.
-- RTX Remix. It can't work with this game's graphics.
-
-## Restoring a save backup
-
-DS2Fix's backups are in `Documents\My Games\Darksiders2\DS2Fix backups`. A name like
-`dssave0 YYYY-MM-DD HH-MM-SS lvl24.dsav` tells you the slot, the date and time, and Death's level.
-
-The game keeps its saves in two places: `Documents\My Games\Darksiders2\<number>\dssave0.dsav` (slot 1 is `dssave0`,
-slot 2 `dssave1`, ...) and Steam Cloud's copy in `<Steam>\userdata\<number>\388410\remote\`.
-
-1. Close the game.
-2. Turn off Steam Cloud for the game (Steam: Darksiders II Deathinitive Edition > Properties > General). If you leave
-   it on, replace both copies in the next step; otherwise Steam may put the cloud copy back.
-3. Copy the backup you want over `dssave0.dsav` (or that slot's file) in the Documents folder and, with Steam Cloud on,
-   in the `remote` folder too. The copy must be named exactly like the file it replaces.
-4. Start the game and load the slot.
-
-The file you replace has no backup yet, so copy it somewhere first if you may want it back.
+- The DirectX 12 "closed" beta branch on Steam: a different exe. DS2Fix needs the default branch.
+- The `-dx11` launch option: the exe has a Direct3D 11 renderer, but the files it needs don't ship with the PC game,
+  and none of DS2Fix's graphics fixes would apply to it.
+- RTX Remix: it needs fixed-function Direct3D 9 games; this game draws everything with shaders, so Remix sees
+  nothing it can use.
+- With Vulkan the game's own SSAO may not show (reported on PCGamingWiki); DS2Fix's **Ambient occlusion** works on
+  both renderers.
 
 ## Undoing a level change in a save
 
-The **Level up** and **Max level** cheats are kept in your save, and DS2Fix has no button to lower Death's level again.
-To go back, [restore a backup](#restoring-a-save-backup) from before the change. The level is in the name of each
-backup.
+`tools/savelevel.py IN.dsav LEVEL OUT.dsav` writes a copy of a save with Death at another level (it never writes the
+input). Close the game first and keep the original. It sets the level and the load screen's XP fields (XP 0 at the
+start of the level, the requirement from the game's level table in `media/scripts.obsp`), removes the unspent skill
+points the dropped levels gave, sets Death's kick weapon (which follows the player's level) to the new level, and
+caps the stored health and wrath at the new level's base values. Base stats aren't stored; the game recomputes them
+from the level. The save has no checksum. If more skill points are spent than the new level grants, it refuses
+and prints how many ranks the in-game respec must give back first. Items found at a higher level keep their level.
+The format notes are at the top of the script.
 
-## Reporting a problem
+## Restoring a save backup
 
-1. In the pause menu choose **Mod Settings > General > Stability > Export problem report**. If the game crashed, start
-   it once more and export then.
-2. You can type one line about what happened. Enter exports, Esc cancels.
-3. Send the `DS2Fix_report_...zip` from your Desktop, for example with a [GitHub
-   issue](https://github.com/Salijoghli/DS2Fix/issues). Say what happened and where in the game you were.
+The game keeps its saves in two places: `Documents\My Games\Darksiders2\<number>\dssave0.dsav` (slot 1 is
+`dssave0`, slot 2 `dssave1`, ...) and Steam Cloud's copy in `<Steam>\userdata\<number>\388410\remote\`. DS2Fix's
+backups are in `Documents\My Games\Darksiders2\DS2Fix backups`; `DS2Fix.log` lists each one (`SaveBackup:` lines).
 
-For a missed jump or a bad Death Grip swing, export right after it happens: the report has Death's movement of the last
-two minutes.
+1. Close the game.
+2. Either turn off Steam Cloud for the game (Steam: Darksiders II Deathinitive Edition > Properties > General), or
+   replace both copies in the next step; otherwise Steam may put the cloud copy back.
+3. Copy the backup you want over `dssave0.dsav` (or that slot's file) in the Documents folder and, with Steam Cloud
+   on, in the `remote` folder too. The copy must be named exactly `dssave0.dsav`.
+4. Start the game and load the slot.
 
-What is in the zip:
+The file you replace is only backed up the next time the game saves, so copy it somewhere first if you may want it
+back.
 
-- the logs of the last 5 sessions, and crash and freeze dumps
-- `DS2Fix.ini` and the game's options file
-- `summary.txt`: your game version and system, where Death is and what he has equipped, other software in the game
-  (ReShade, overlays, ...), and the last 30 seconds of keys, menus and moves. Nothing you type into a text field is
-  recorded.
-- a small file that lets me go to the same spot in the game
+## Items that scale with Death's level
 
-Your user name, computer name and Steam ID are removed from the text files. Save games are not included.
+A few items keep following Death's level, and their panel says so ("Scales with Death's level."): the weapons Chaos
+Fang, Demon Storm, Skeletal Axe, Abyssal Axe, Abyssal Hammer, Hell Maul, Belial, Mortis, Dark Talons, Ice Reaver and
+Ice Dragon catch up with Death's level each time a save loads; the Abyssal armor pieces (body, boots, gloves,
+shoulders) at every level up too. Other items keep the level they dropped at (legendaries their own fixed level).
+Possessed weapons level by feeding, and no talisman scales.
 
 ## Known game bugs and workarounds
 
-DS2Fix has no fix for these yet, but there is a way around them:
+The game bugs DS2Fix fixes are rows of the table above ("Always on"). For these known problems there is no fix in
+DS2Fix (yet), but a way around them:
 
 | Problem | Way around it |
 |---|---|
-| Crashes or freezes at very high frame rates (physics, puzzles, a statue stopping at the Ivory Citadel grate) | Set **FPS cap (gameplay)** under Graphics > Display to 120 or 60. |
-| Frostwyrm (Argul's Tomb) crash | Don't hit it while it is in its slow-motion stagger. Wait until its health bar is back. |
+| Crashes or freezes at very high frame rates (physics, puzzles, a statue stopping at the Ivory Citadel grate) | Cap the frame rate: **FPS cap** 120 (or 60) under Graphics > Display. Loading screens and menus are always held at 60 by DS2Fix. |
+| Frostwyrm (Argul's Tomb) crash | Don't hit it while it is in its slow-motion stagger; wait until its health bar is back. |
 | Absalom or the final boss: the picture freezes, the sound goes on | Turn damage numbers off (Options > Game), unequip Redemption for the fight, or cap the frame rate. |
-| Crash after changing the shadow option | Delete `options.dopt` in both save folders (see [Restoring a save backup](#restoring-a-save-backup)). DS2Fix's **Shadow resolution** sets the shadow size without that option. |
+| Crash after changing the shadow option | Delete `options.dopt` in both save folders (see [Restoring a save backup](#restoring-a-save-backup)); DS2Fix's **Shadow resolution** sets the shadow size without that option. |
 | "Could not initialize the graphics subsystem" at start (often after the DirectX 12 beta) | Delete `Darksiders2.cfg` and `Darksiders2_defaults.cfg`. |
 | The game doesn't start at all | Install the Visual C++ 2013 (x64) runtime. |
 | Keyboard and mouse ignored while a controller is plugged in | The game uses one device at a time: unplug the controller. |
 | Controller not recognised | Change the game's Steam Input setting (Steam: Properties > Controller). |
 | Redemption won't fire on the horse | Bind the pistol to another mouse button than the middle one. |
-| Wrath potions do nothing | Seen with the Black Death scythes equipped. Other scythes don't have it. |
-| A lantern won't go on its statue (Judicator's / Phariseer's Tomb) | The order matters: reload the checkpoint and do the statues in another order. |
-| A push ball is missing or stuck (the Drenchfort, the Abyssal Forge DLC) | Restarting does not bring it back. A fix comes with the next version. |
+| Wrath potions do nothing | Seen with the Black Death scythes equipped; other scythes don't have it. |
+| A lantern won't go on its statue (Judicator's / Phariseer's Tomb) | Puzzle state depends on the order: reload the checkpoint and do the statues in another order. |
 | Death stuck in the level geometry | **Restart from checkpoint** in the pause menu. |
-| Achievements don't unlock at all | Restart Steam (a Steam client problem). |
-| Lost save after a Steam Cloud sync or a beta switch | Use DS2Fix's save backups (see [Restoring a save backup](#restoring-a-save-backup)). |
-| An item or quest reward doesn't arrive (a full category) | DS2Fix's 42 slots make this rare. The **Cheats** tab can give missing collectibles. |
+| Achievements don't unlock at all | Restart Steam (a Steam client problem). BFA, the one for all others, is unlocked by DS2Fix. |
+| Lost save after a Steam Cloud sync or a beta switch | DS2Fix's save backups (see [Restoring a save backup](#restoring-a-save-backup)). |
+| An item or quest reward doesn't arrive (a full category) | DS2Fix's 42-slot categories make this rare; the **Cheats** collect buttons give missing collectibles. |

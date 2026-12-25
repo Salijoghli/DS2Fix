@@ -25,7 +25,7 @@ unsigned BoxForced();  // volumes sent down the box path so far (checks)
 // The Tree of Death entrance: a zone of another type seen through a doorway (the interior from outside, or the
 // outside from inside) no longer switches the whole view's lighting (ambient, sun shadow) as the camera turns.
 void Install();
-bool DoorEnabled();  // F2 Testing switch until confirmed (on by default; not saved)
+bool DoorEnabled();  // F2 Testing switch until confirmed (off by default; not saved)
 void SetDoorEnabled(bool on);
 unsigned long long LastShader();  // local test tools
 unsigned DoorSkipped();  // zones behind a doorway left out so far (checks)

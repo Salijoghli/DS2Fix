@@ -72,6 +72,7 @@ inline Bars BarsOf(std::string url) {
     if (has("startmenu_gamedata")) return {{{-80, 74.5, 129, false}}, 1, true};
     if (has("tomemenu")) return {{{-80, 40, 95, false}}, 1};
     if (has("merchantmenu")) return {{{1300, 39, 92, true}}, 1};
+    if (has("blackrootmenu")) return {{{1278, 46, 95.5, true}}, 1};
     if (has("charactermenu_options")) return {{{1, 68.5, 132.5, false}}, 1};  // Options, Mod Settings: lower
     if (has("charactermenu_") || has("chroniclemenu_quest")) return {{{1, 31.5, 98.5, false}}, 1};
     return {};
