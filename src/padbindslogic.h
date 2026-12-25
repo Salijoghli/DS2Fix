@@ -13,6 +13,7 @@
 #include <cstring>
 #include <cwchar>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "accessinputlogic.h"
@@ -298,13 +299,11 @@ inline void Clear(uint16_t& buttons, uint8_t& lt, uint8_t& rt, int b) {
     else if (b >= 0 && b < pr::kCount) buttons = static_cast<uint16_t>(buttons & ~pr::kBits[b]);
 }
 
-// ---- the game's move guides and prompts: its text button replacement (scripts.obsp TextReplacementList,
+// ---- the game's button prompts and move guides: its text button replacement (scripts.obsp TextReplacementList,
 // PlatformButtonTextReplacementItem: Btn_Jump -> ui_Button_Face_3, Btn_Attack -> ui_button_face_0, ...) gives every
-// controller token a fixed icon of the pad package in use, whatever the pad map says. RemapIcons rewrites the icons in
-// such text (img src of a pad package: ui_buttons_x360 / _xbox / _steam / _ps3; never _pc) so each shows the button
-// the action it stands for is on now: the icon of default button d becomes the icon of the button the action that
-// has d by default is on. One pass, so swapped icons don't swap back; matching ignores case (the game writes
-// ui_button_face_0 for Attack).
+// controller token a fixed icon of the pad package in use, whatever the pad map says. padbinds puts in the icon of the button
+// the action is on instead: IconButton (which button an icon is; matching ignores case, the game writes ui_button_face_0 for
+// Attack), then ShownFor.
 inline int IconButton(const char* s, size_t n) {  // the pr::Button whose kIcons name s[0..n) is, -1 if none
     for (int b = 0; b < pr::kCount; ++b) {
         size_t m = std::strlen(pr::kIcons[b]);
@@ -316,29 +315,55 @@ inline int IconButton(const char* s, size_t n) {  // the pr::Button whose kIcons
     }
     return -1;
 }
-inline std::string RemapIcons(const std::string& html, const Layout& l) {
-    int to[pr::kCount];
-    for (int b = 0; b < pr::kCount; ++b) to[b] = b;
-    for (int a = 0; a < kActions; ++a) to[kInfo[a].def] = l.button[a];
-    std::string out;
-    size_t i = 0;
-    while (i < html.size()) {
-        size_t p = html.find("ui_buttons_", i);
-        if (p == std::string::npos) break;
-        size_t slash = html.find('/', p);
-        size_t end = slash == std::string::npos ? std::string::npos : html.find_first_of("'\"", slash);
-        if (end == std::string::npos) break;
-        std::string pkg = html.substr(p, slash - p);
-        for (char& c : pkg) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        int b = pkg == "ui_buttons_pc" ? -1 : IconButton(html.c_str() + slash + 1, end - slash - 1);
-        out.append(html, i, slash + 1 - i);
-        if (b >= 0 && to[b] != b) out += pr::kIcons[to[b]];
-        else out.append(html, slash + 1, end - slash - 1);
-        i = end;
-    }
-    out.append(html, i, std::string::npos);
-    return out;
+// The button that shows for default button d (-1 stays -1; Start and Back stay).
+inline int ShownFor(const Layout& l, int d) {
+    for (int a = 0; a < kActions; ++a)
+        if (kInfo[a].def == d) return l.button[a];
+    return d;
 }
+
+// The HUD's button pictures (texture replacement list, PlatformButtonReplacement: button_context-nopack ->
+// ui_Button_Face_2, ...) have the text icons' names, but the shoulder buttons are ui_Button_Shoulder_L1 (the list also
+// names a ui_Button_L1_64 set). ImageButton: the button of a picture, -1 if none; kImageNames: the picture of a button.
+constexpr const char* kImageNames[pr::kCount] = {
+    "ui_Button_Face_3", "ui_Button_Face_2", "ui_Button_Face_0", "ui_Button_Face_1", "ui_Button_Shoulder_L1", "ui_Button_Shoulder_R1",
+    "ui_Button_Shoulder_L2", "ui_Button_Shoulder_R2", "ui_Button_L3",     "ui_Button_R3",     "ui_Button_Arrow_0", "ui_Button_Arrow_1",
+    "ui_Button_DPAD_1", "ui_Button_DPAD_3", "ui_Button_DPAD_0", "ui_Button_DPAD_2"};
+inline int ImageButton(const char* s) {
+    if (!s) return -1;
+    for (int b = 0; b < pr::kCount; ++b)
+        if (_stricmp(s, kImageNames[b]) == 0) return b;
+    constexpr const char* kShoulder[] = {"ui_Button_L1_64", "ui_Button_R1_64", "ui_Button_L2_64", "ui_Button_R2_64"};
+    for (int i = 0; i < 4; ++i)
+        if (_stricmp(s, kShoulder[i]) == 0) return pr::LB + i;
+    return -1;
+}
+
+// Which picture requests are the HUD's, by the image file a loading movie asks for (in the order they come). hudcanvas and
+// the other ui_hud movies: those with a gameplay action. HudActiveGear is one of the ui_core movies: the button beside the gear
+// icon (button_activate, only ever "use gear"), and the horse's LB + RB, which have the menus' names (button_catright,
+// button_catleft): its requests are moreinfo, catright, catleft, activate. The only other movie that asks for catright
+// right after moreinfo, InfoDialog, asks for select before them.
+class HudPictures {
+public:
+    bool Follows(const char* file, bool gameplayAction) {
+        const std::string_view f = file ? file : "";
+        const Seen before = m_last;
+        m_last = Other;
+        if (f.starts_with("ui_hud/")) return gameplayAction;
+        if (!f.starts_with("ui_core/")) return false;
+        if (f == "ui_core/!button_activate-nopack.dds") return true;
+        if (f == "ui_core/!button_select-nopack.dds") m_last = Select;
+        else if (f == "ui_core/!button_moreinfo-nopack.dds") m_last = before == Select ? Other : MoreInfo;
+        else if (f == "ui_core/!button_catright-nopack.dds" && before == MoreInfo) m_last = Right;
+        else if (f == "ui_core/!button_catleft-nopack.dds" && before == Right) return true;
+        return m_last == Right;
+    }
+
+private:
+    enum Seen { Other, Select, MoreInfo, Right };
+    Seen m_last = Other;
+};
 
 // The button of action a that applies now: the layout's while it is in the game's map (remapping on, outside the
 // menus), else the game's default.

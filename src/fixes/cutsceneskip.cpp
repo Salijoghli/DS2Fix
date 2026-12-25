@@ -1801,6 +1801,10 @@ bool FindImageFile(uintptr_t rsp, char* out, size_t cap) {
     return false;
 }
 
+}  // namespace
+bool ImageFileOnStack(uintptr_t rsp, char* out, size_t cap) { return FindImageFile(rsp, out, cap); }
+namespace {
+
 // UITextureReplacementItem's texture on PC (kUiCancelPicture): rdx = the texture name the UI_CANCEL picture is looked
 // up by ("button_ui_cancel_64", the Esc key), rdi = the item. For the HUD movies' cancel image (the skip prompt's) the
 // left-click picture's name instead (cutscenelogic::PromptShowsClick).

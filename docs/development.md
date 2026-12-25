@@ -4387,10 +4387,15 @@ stays left of the icon) from the page's first draw; the popup names a gear row t
 TextReplacementList: per platform package `ui_buttons_x360 / _xbox / _ps3 / _pc / _steam`, items
 PlatformButtonTextReplacementItem `Btn_Jump` -> `ui_Button_Face_3` + GAMEPLAY_JUMP, `Btn_Attack` -> `ui_button_face_0`,
 ...). A pad token always gets its fixed icon (the action is for the keyboard's key names), so the pad map isn't
-consulted. While remapping is on, keybinds rewrites the icons in each row renderer's move text every frame the movie
-is drawn (`padbindslogic.h RemapIcons`: the icon of an action's default button -> the icon of the button it is on;
-one pass; `ui_buttons_pc` left alone), skipping text it left itself. The gameplay prompts use the same replacement
-and are not rewritten (they show the game's default buttons).
+consulted. `src/fixes/padbinds.cpp` puts in the icon of the button the action is on: `kButtonTextIcon`, a mid hook in the item's
+text builder (0x140212848) where the icon's name is known (rbx) and the item has a GameplayAction. This covers the Move List and
+texts such as "Switch Forms (Hold)", which the HUD builds once, while it loads. The HUD's picture prompts (`!button_context-nopack`
+over Talk, `!button_attack-nopack`, `!button_activate-nopack` for the gear button) come from UITextureReplacementItem:
+`kButtonPicture` hands its lookup the other button's texture, for images with a GameplayAction in `ui_hud/` movies and for the gear
+icon's movie (HudActiveGear, whose files count as `ui_core/`: the button beside the icon, and LB + RB under the horse icon, which
+use the menus' `button_catleft` / `button_catright` and are told apart by the order of its requests, `padbindslogic.h HudPictures`). The HUD movie is loaded again
+after each menu (seen in the log for the pause menu and a shop), so changed bindings show once back in the game. Menu buttons are
+pictures with a UIAction and keep A / B / X / Y, as the menus do.
 
 ### How the accessibility input options work
 

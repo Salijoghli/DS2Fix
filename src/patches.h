@@ -2352,6 +2352,20 @@ inline constexpr PatchSpec kPadStateBuild{
     "48 8B C4 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 10 48 89 68 18 48 89 70 20 49 8B F0 48 8B FA 48 8B E9 48 "
     "8B 99 88 00 00 00",
     0, 0x23795C, 0};
+// PlatformButtonTextReplacementItem's text (0x140212848; rdi = item: +0x10 token "Btn_Jump", +0x18 icon name, +0x20
+// GameplayAction): on a controller (and on PC for an item without an action) `<img src="img://package/icon" ...>` with the
+// item's fixed icon. Right after `mov rbx, rax` (rbx = the icon's name as text). Mid hook (padbinds: the icon of the button
+// the action is on).
+inline constexpr PatchSpec kButtonTextIcon{
+    "padbinds.textIcon",
+    "48 8B D8 48 8D 4C 24 48 E8 ?? ?? ?? ?? 4C 8B C0 8B 4F 30 89 4C 24 30 8B 4F 2C 89 4C 24 28 8B 4F 28 89 4C 24 20 4C 8B "
+    "CB 48 8D 15",
+    3, 0x212999, 0};
+// UITextureReplacementItem's texture (0x1401F1904, see kUiCancelPicture) where a controller takes the item's own one: at
+// `mov rcx, rax` before the texture lookup (r8 = the texture's Name, item +0x18; rdi = item, +0x20 GameplayAction). Mid hook.
+inline constexpr PatchSpec kButtonPicture{
+    "padbinds.picture",
+    "4C 39 67 20 75 31 E8 ?? ?? ?? ?? 4C 8B 08 4C 8D 47 18 48 8D 54 24 20 48 8B C8 41 FF 91 80 00 00 00", 0x17, 0x1F1C95, 0};
 // Button mash update of the interactive move state (CharacterDoInteractive: grabs, finishers, struggles; 0x1404AF690,
 // (state, float dt), called each frame while its desc has ButtonMash, +0x2A4 bit 22): decays the mash value (+0x180)
 // by MashDecayArray, then a press of the desc's ButtonMashButton (+0x1E0: 0 interact, 1 jump, 2 primary attack,
@@ -2415,7 +2429,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
                                  kCharStateByName, kSetCharacterControl,
                                  kBirdFlightUpdate,
-                                 kPlayerInputBuilt, kPadStateBuild, kMashUpdate, kPoleInputBuilt, kPoleStick, kAnimWindowSample, kAnimWindowFire,
+                                 kPlayerInputBuilt, kPadStateBuild, kButtonTextIcon, kButtonPicture, kMashUpdate, kPoleInputBuilt, kPoleStick, kAnimWindowSample, kAnimWindowFire,
                                  kSpawnPointSpawn, kSpawnPointTick,
                                  kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kItemTableGenerate, kItemEntryClass, kLootDropRoll, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
