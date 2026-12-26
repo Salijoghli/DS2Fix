@@ -125,24 +125,11 @@ inline Rect PadIconOf(bool chosen) {
 }
 // A controller action row (Setting::padAction, a checkbox row whose checkbox isn't shown): the button's icon at the
 // right end of the row's body, a little taller than the 28 px body (rows are kSlot apart). Relative to the clip (scale 1).
-constexpr double kPadBoxW = 44, kPadBoxH = 34;
+constexpr double kPadBoxW = 40, kPadBoxH = 30;
 inline Rect PadIconOfToggle() {
     constexpr double mid = 14;
     double r = kToggleBody.r - 4;
     return {r - kPadBoxW, mid - kPadBoxH / 2, r, mid + kPadBoxH / 2};
-}
-// The gear row's icons (Setting::padGear, a slider row): the i-th, after its text ("Gear buttons:", 143 px in game) on the label line, room for a + after the
-// first. PadPlusOf: that +'s square.
-constexpr double kGearIconW = 34, kGearIconH = 26, kGearPlus = 16, kGearTextW = 152;
-inline Rect PadIconOfGear(int i, bool plus) {
-    double mid = kLabelMidY * kSliderScaleY;
-    double l = BodyOf(Kind::Slider).l + kGearTextW + i * kGearIconW + (plus && i ? kGearPlus : 0);
-    return {l, mid - kGearIconH / 2, l + kGearIconW, mid + kGearIconH / 2};
-}
-inline Rect PadPlusOf() {
-    Rect f = PadIconOfGear(0, true);
-    double x = f.r + kGearPlus / 2, y = (f.t + f.b) / 2;
-    return {x - 5, y - 5, x + 5, y + 5};
 }
 // The part of a game icon that is drawn (0..1 of its texture; the rest is clear): the icons are fitted by it. b: a
 // padremap::Button.
@@ -159,16 +146,33 @@ inline Rect PadIconDrawn(int b) {
         default: return {0, 0, 1, 1};
     }
 }
+// The gear row's icons (Setting::padGear, a slider row): the i-th of `b`, after its text ("Gear buttons:", 143 px in game) on
+// the label line, each as wide as its picture, the same gap between all; a + after the first. PadPlusOf: that +'s square.
+constexpr double kGearIconW = 36, kGearIconH = 25, kGearPlus = 10, kGearGap = 6, kGearTextW = 152;
+inline double GearIconW(int b) {
+    const Rect d = PadIconDrawn(b);  // square textures
+    return std::min(kGearIconW, kGearIconH * d.w() / d.h());
+}
+inline Rect PadIconOfGear(const int* b, int i, bool plus) {
+    double mid = kLabelMidY * kSliderScaleY, l = BodyOf(Kind::Slider).l + kGearTextW;
+    for (int k = 0; k < i; ++k) l += GearIconW(b[k]) + kGearGap + (plus && k == 0 ? kGearPlus + kGearGap : 0);
+    return {l, mid - kGearIconH / 2, l + GearIconW(b[i]), mid + kGearIconH / 2};
+}
+inline Rect PadPlusOf(const int* b) {
+    Rect f = PadIconOfGear(b, 0, true);
+    double y = (f.t + f.b) / 2;
+    return {f.r + kGearGap, y - kGearPlus / 2, f.r + kGearGap + kGearPlus, y + kGearPlus / 2};
+}
 // The texture's place (w x h pixels) so that its drawn part fills `box` as far as its shape allows, centred.
 inline Rect FitDrawn(const Rect& box, const Rect& drawn, double w, double h) {
     double f = std::min(box.w() / (drawn.w() * w), box.h() / (drawn.h() * h));
     double l = (box.l + box.r) / 2 - (drawn.l + drawn.r) / 2 * w * f, t = (box.t + box.b) / 2 - (drawn.t + drawn.b) / 2 * h * f;
     return {l, t, l + w * f, t + h * f};
 }
-// The text left of that icon: "DS2Fix: next gear" (17) fits, "DS2Fix: previous gear" (21) ran into the icon (game,
+// The text left of that icon: "DS2Fix: previous gear" (21) ran into the icon (game,
 // 2026-12-11). The text of an action row on a button DS2Fix's gear stepping takes: [0] previous, [1] next.
-constexpr size_t kPadActionChars = 17;
-constexpr const char* kGearStepText[2] = {"DS2Fix: prev gear", "DS2Fix: next gear"};
+constexpr size_t kPadActionChars = 20;
+constexpr const char* kGearStepText[2] = {"Previous gear", "Next gear"};
 inline double ClipOffset(Kind k) { return -BoxOf(k).t; }  // the clip's y below its box's top
 // The clip's x relative to the column's x, and its scale.
 inline double ClipDX(Kind k) { return kBodyL - BodyOf(k).l; }

@@ -236,7 +236,7 @@ TEST_CASE("Controller tab: master switch, reset, stick swap; one ini key per act
     // ControllerHold).
     auto& gear = Find(L"Gear", L"ControllerButtons");
     CHECK(gear.page);
-    CHECK(std::string(gear.group) == "Controller");
+    CHECK(std::string(gear.group) == "Controller/Switching gear");
     CHECK(gear.enabled == nullptr);
     REQUIRE(gear.get);
     REQUIRE(gear.put);

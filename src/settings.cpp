@@ -862,12 +862,40 @@ std::vector<Setting> Build() {
             x.tip = "Your own controller buttons: choose an action below, then press a button.";
             add(x);
         }
+        constexpr const char* kOff = "Turn on Controller remapping first";
         {
-            Setting x{"Controller", L"Gear", L"ControllerButtons", "DS2Fix gear buttons",
+            Setting x{"Controller", L"Controller", L"SwapSticks", "Swap sticks",
+                      "Swaps the controller's two sticks in gameplay: move with the right stick, the camera with the "
+                      "left.",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, reload};
+            x.enabled = fixes::accessinput::RemapOn;
+            x.disabledHint = kOff;
+            add(x);
+        }
+        {
+            Setting x{"Controller", L"Controller", L"ResetButtons", "Reset controller buttons",
+                      "Puts every action back on the game's own controller button, and DS2Fix's gear buttons back on "
+                      "LB + D-pad.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::padbinds::Reset};
+            x.shortLabel = "Reset buttons";
+            x.tip = "Every action back on the game's button, gear on LB + D-pad.";
+            x.pageStatus = [] { return "Buttons reset"; };
+            add(x);
+        }
+        {
+            Setting x{"Controller", L"Controller", L"ButtonPrompts", "Button prompts",
+                      "The button pictures in the game's menus, prompts and tutorials with a controller. Auto = PlayStation while a "
+                      "PlayStation controller is plugged in, else Xbox.",
+                      K::Choice, 0, 0, 0, nullptr, L"Auto", {L"Auto", L"Xbox", L"PlayStation"}, false, fixes::buttonart::Reload};
+            x.shortLabel = "Button icons";
+            x.tip = "Auto = PlayStation while a PlayStation controller is plugged in.";
+            add(x);
+        }
+        {
+            Setting x{"Controller/Switching gear", L"Gear", L"ControllerButtons", "DS2Fix gear buttons",
                       "Step through your gear with the controller. LB + D-pad = hold LB (the Wrath button) and press D-pad "
                       "left / right for the previous / next gear; D-pad left / right alone stay the potions. D-pad = D-pad "
-                      "left / right step through gear instead of using potions; change them in the rows DS2Fix: next gear / "
-                      "prev gear below. Off = the potions only, as in the game.",
+                      "left / right step through gear instead of using potions; change them in the rows Previous gear / "
+                      "Next gear. Off = the potions only, as in the game.",
                       K::Choice, 0, 0, 0, nullptr, L"Hold", {L"Off", L"Hold", L"Buttons"}};
             // In order of what it costs: nothing, nothing (the held button), the potions' buttons.
             static constexpr pb::GearMode kOrder[3] = {pb::GearMode::Off, pb::GearMode::Hold, pb::GearMode::Buttons};
@@ -890,7 +918,6 @@ std::vector<Setting> Build() {
             x.put = [](int i) { fixes::padbinds::SetGear(kOrder[std::clamp(i, 0, 2)]); };
             add(x);
         }
-        constexpr const char* kOff = "Turn on Controller remapping first";
         // One row per action: the button it is on (its ini key). Greyed out while remapping is off, except the rows
         // whose button DS2Fix's gear stepping takes (while it is on; the page names them "DS2Fix: next
         // gear"): they set [Gear] ControllerNext / ControllerPrev and can be changed with remapping off too.
@@ -924,33 +951,6 @@ std::vector<Setting> Build() {
             if (a == pb::GearRight) x.tipText = [] { return holdTip(pb::GearRight); };
             if (a == pb::Wrath) x.tipText = [] { return holdTip(pb::Wrath); };
             x.enabled = kEnabled[a];
-            x.disabledHint = kOff;
-            add(x);
-        }
-        {
-            Setting x{"Controller/D-pad and sticks", L"Controller", L"ResetButtons", "Reset controller buttons",
-                      "Puts every action back on the game's own controller button, and DS2Fix's gear buttons back on "
-                      "LB + D-pad.", K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::padbinds::Reset};
-            x.shortLabel = "Reset buttons";
-            x.tip = "Every action back on the game's button, gear on LB + D-pad.";
-            x.pageStatus = [] { return "Buttons reset"; };
-            add(x);
-        }
-        {
-            Setting x{"Controller", L"Controller", L"ButtonPrompts", "Button prompts",
-                      "The button pictures in the game's menus, prompts and tutorials with a controller. Auto = PlayStation while a "
-                      "PlayStation controller is plugged in, else Xbox.",
-                      K::Choice, 0, 0, 0, nullptr, L"Auto", {L"Auto", L"Xbox", L"PlayStation"}, false, fixes::buttonart::Reload};
-            x.shortLabel = "Button icons";
-            x.tip = "Auto = PlayStation while a PlayStation controller is plugged in.";
-            add(x);
-        }
-        {
-            Setting x{"Controller/D-pad and sticks", L"Controller", L"SwapSticks", "Swap sticks",
-                      "Swaps the controller's two sticks in gameplay: move with the right stick, the camera with the "
-                      "left.",
-                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, reload};
-            x.enabled = fixes::accessinput::RemapOn;
             x.disabledHint = kOff;
             add(x);
         }

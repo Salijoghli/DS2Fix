@@ -176,7 +176,7 @@ These are always on and have no settings.
 | Smooth keyboard movement | With W A S D Death turns smoothly instead of in steps of 45 degrees. Stopping and turning right around still happen at once. | Always on |
 | Key combos | Bind Shift, Ctrl or Alt plus a key or mouse button in the game's Key Bindings. Choosing a key that is already taken offers to swap the two. See [Key combos](#key-combos). | Always on |
 | PlayStation buttons | The button pictures in the game's menus, HUD, prompts and tutorials as PlayStation ones: the four shapes, L1 / R1 / L2 / R2, L3 / R3. DS2Fix's own menu uses the PlayStation names too. Auto shows them while a PlayStation controller is plugged in. Sticks, D-pad and the Start / Back arrows look as before. A texture mod's own button pictures are left alone. | Controller > **Button icons** (Auto by default) `[Controller] ButtonPrompts` |
-| Controller remapping | Your own button for every action. See [Controller remapping](#controller-remapping). | Controller > **Controller remapping** (off by default) `[Controller] Remap`<br>Controller > D-pad and sticks > **Swap sticks** (off by default) `[Controller] SwapSticks` |
+| Controller remapping | Your own button for every action. See [Controller remapping](#controller-remapping). | Controller > **Controller remapping** (off by default) `[Controller] Remap`<br>Controller > **Swap sticks** (off by default) `[Controller] SwapSticks` |
 | Skip scenes | Skips the short in-game scenes the game gives no skip for. See [Skipping scenes](#skipping-scenes). | General > Intros and scenes > **Skip in-game scenes** (on by default) `[CutsceneSkip] Enabled`<br>**Show skip prompt** (on by default) `[CutsceneSkip] ShowPrompt` |
 | Alt-Tab | The game keeps running when you switch to another window, also right after launch. Minimized, it still nearly pauses. No key, click or controller input reaches it meanwhile. Alt-Tab and the Windows key never trigger a DS2Fix key. | Always on |
 
@@ -344,8 +344,8 @@ remapping on or off.
 - **LB + D-pad**: hold LB and press D-pad left / right for the previous / next gear. D-pad left / right alone are still
   the potions. If you move Wrath or a potion to another button, the pair moves along. It does nothing on Despair, where
   you can't switch gear.
-- **D-pad**: D-pad left / right switch gear. The potions are then only in the radial menu. The rows **DS2Fix: next
-  gear** and **DS2Fix: prev gear** move them to other buttons, but not to a trigger.
+- **D-pad**: D-pad left / right switch gear. The potions are then only in the radial menu. The rows **Next gear**
+  and **Previous gear** move them to other buttons, but not to a trigger.
 - **Off**: the potions only, as in the game.
 
 In `DS2Fix.ini` this choice is saved as `[Gear] ControllerHold`, `ControllerNext` and `ControllerPrev`.
@@ -362,9 +362,9 @@ the button you want.
 
 - Every button belongs to some action. If the button is taken, a message says by which action. Press it again to swap
   the two. Back or Esc cancels.
-- The actions are Jump, Attack, Power attack, Interact, Evade, Lock on, Wrath, Use gear, Gear up, Health potion, Wrath
-  potion, Secondary weapon, Aim and Dust. Each is saved as a line under `[Controller]`, for example `Jump = A`
-  (`GearLeft` is the health potion, `GearRight` the wrath potion).
+- The actions are Jump, Attack, Power attack, Interact, Evade, Lock on, Wrath menu, Use gear, Wrath ability, Health potion,
+  Wrath potion, Secondary weapon, Aim and Dust. Each is saved as a line under `[Controller]`, for example `Jump = A`
+  (`GearUp` is the Wrath ability, `GearLeft` the health potion, `GearRight` the wrath potion).
 - Start and Back stay the menu buttons, and the menus always use the standard buttons.
 - **Swap sticks** moves Death with the right stick and turns the camera with the left.
 - **Reset buttons** puts every action back on the game's button, and gear on LB + D-pad.

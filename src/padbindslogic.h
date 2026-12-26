@@ -45,9 +45,9 @@ constexpr ActionInfo kInfo[kActions] = {
     {L"Interact", "Interact", "GAMEPLAY_CONTEXT", 0x05, 0x4C, pr::B},
     {L"Evade", "Evade", "GAMEPLAY_BLOCK", 0x06, 0x50, pr::RB},
     {L"LockOn", "Lock on", "GAMEPLAY_FOCUS", 0x07, 0x38, pr::LT},
-    {L"Wrath", "Wrath", "GAMEPLAY_WRATH_DISPLAY", 0x09, 0x54, pr::LB},
+    {L"Wrath", "Wrath menu", "GAMEPLAY_WRATH_DISPLAY", 0x09, 0x54, pr::LB},
     {L"UseGear", "Use gear", "GAMEPLAY_GEAR_DISPLAY", 0x13, 0x3C, pr::RT},
-    {L"GearUp", "Gear up", "GAMEPLAY_GEAR_UP", 0x15, 0x68, pr::DUp},
+    {L"GearUp", "Wrath ability", "GAMEPLAY_GEAR_UP", 0x15, 0x68, pr::DUp},  // casts one at once (seen in game), no gear
     {L"GearLeft", "Health potion", "GAMEPLAY_GEAR_LEFT", 0x14, 0x6C, pr::DLeft},
     {L"GearRight", "Wrath potion", "GAMEPLAY_GEAR_RIGHT", 0x16, 0x74, pr::DRight},
     {L"SecondaryWeapon", "Secondary weapon", "GAMEPLAY_SECONDARY_SWITCH", 0x0E, 0x70, pr::DDown},
@@ -213,7 +213,7 @@ inline Gear TurnGearOff(Layout& stored, const Gear& g, bool on) {
 // Hold mode: what the three actions' rows say (a potion button alone = the potion, with Wrath held = gear), nullptr for
 // the others. At most modpagelogic.h kPadActionChars letters.
 constexpr const char* HoldRowText(int a) {
-    return a == GearLeft ? "Health, prev gear" : a == GearRight ? "Wrath, next gear" : a == Wrath ? "Wrath, gear hold" : nullptr;
+    return a == GearLeft ? "Health potion / gear" : a == GearRight ? "Wrath potion / gear" : a == Wrath ? "Wrath menu / gear" : nullptr;
 }
 // The choice's texts: the default buttons by name, else in words (at most 11 letters: the row's width).
 inline const char* ModeText(GearMode m, const Layout& l, const Gear& g) {
