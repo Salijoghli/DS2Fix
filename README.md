@@ -127,12 +127,10 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Automatic backups before the game overwrites a save, with a way to restore one
 - New Game Plus again after finishing a New Game Plus run
 - The Soul Arbiter's Maze: its book shows the way to every scroll you found
-- [Cheats](#cheats), off by default
-
-**Reasons to play again**
 - **Boss rematch**: fight a boss again from the menu, against your own best time
 - **Random enemies**, now and then a boss among them; up to three times as many enemies; enemies that keep up with your
   level (all off by default)
+- [Cheats](#cheats), off by default
 
 ## Cheats
 
