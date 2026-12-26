@@ -574,6 +574,20 @@ inline Rect TipPlace(const Rect& vis, const Rect& row, double w, double h, bool 
     return {x, in.t, x + w, in.t + h};
 }
 
+// Whose tooltip is due (a row, or a tab icon's key; -1: none) and after how long. With the mouse: what is under the pointer, unless
+// a key was pressed since it moved. With the controller: the row that has the focus, wherever the pointer was left; it waits
+// longer, as the focus rests on a row at every step through the list.
+constexpr double kTipDelayMouse = 0.5, kTipDelayPad = 1.0;
+struct TipDue {
+    int key = -1;
+    double delay = kTipDelayMouse;
+};
+inline TipDue TipFor(bool pad, bool waitsForKey, int focusRow, int underMouse, bool keyPressed) {
+    if (waitsForKey) return {};
+    if (pad) return {focusRow, kTipDelayPad};
+    return {keyPressed ? -1 : underMouse, kTipDelayMouse};
+}
+
 // The DS2Fix version line (a w x h text box): the top right corner of the visible stage, kMargin in. Bold: drawn twice,
 // kVersionBold apart, over a dark copy at kVersionShadowOff.
 constexpr double kVersionSize = 20, kVersionColor = 0xFFFFFF, kVersionBold = 0.8;
