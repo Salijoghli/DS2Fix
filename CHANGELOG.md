@@ -25,6 +25,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Infinite Reaper energy** (Cheats, off by default): Reaper Form is always ready and doesn't run out.
 
 ### Fixes
+- **No giant gilt coin on the screen** (#9): when a menu or the Skill Point Awarded window closed, most often after a level-up, a large blurry coin could
+  show at the left for a moment. It was the gilt or Boatman coin counter before it had its place.
 - **Freeze in the final fight**: a safeguard against the game's own freeze that players report after a scene of that fight. Death turned to a point on
   the boss that had no place yet, and the lock-on camera then searched forever for a view with both of them.
 - **Collectibles in the Forge Lands**: many had no icon on the map, although you had explored the place they are in.
