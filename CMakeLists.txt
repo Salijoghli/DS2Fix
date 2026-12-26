@@ -410,12 +410,4 @@ if(DS2FIX_BUILD_TESTS)
     target_precompile_headers(ds2fix_tests PRIVATE <doctest/doctest.h> <algorithm> <cmath> <cstring> <format> <string> <vector>)
     set_source_files_properties(tests/test_main.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     add_test(NAME unit COMMAND ds2fix_tests)
-    # Mod Settings layout preview (tools/modpreview): every tab at every screen of the unit tests as SVG files.
-    add_executable(modpreview tools/modpreview/main.cpp tests/stubs.cpp)
-    target_link_libraries(modpreview PRIVATE ds2fix_core ds2fix_settings)
-    # XAudio2 2.7 device-loss deadlock with the real XAudio2_7.dll (tools/xaudiorepro): "xaudiorepro" must hang (exit 1),
-    # "xaudiorepro fix" must not (exit 0); exit 2 = can't run on this machine. Local check (docs/regression.md).
-    add_executable(xaudiorepro tools/xaudiorepro/main.cpp src/xaudiopatch.cpp)
-    target_include_directories(xaudiorepro PRIVATE src)
-    target_link_libraries(xaudiorepro PRIVATE ole32)
 endif()
