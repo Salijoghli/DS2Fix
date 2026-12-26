@@ -18,8 +18,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   choice is kept. Never the exact spot, and a dungeon you haven't found yet isn't named.
 
 ### Fixes
-- **Freeze in the final fight**: after the scene at half health the game could stop with the sound still running, when Death was locked on or shooting
-  just then. He turned to a point on the boss that had no place yet, and the lock-on camera then searched forever for a view with both of them.
+- **Freeze in the final fight**: a safeguard against the game's own freeze that players report after a scene of that fight. Death turned to a point on
+  the boss that had no place yet, and the lock-on camera then searched forever for a view with both of them.
 - **Collectibles in the Forge Lands**: many had no icon on the map, although you had explored the place they are in.
 - **Collectibles at the dock below the Gilded Arena**: they had no icon on the Kingdom's map while you were somewhere else, although you had explored the dock.
 - **Clicking the prompts below a menu**: after a click on a prompt, a quick click somewhere else (for example on another page's icon) could press the

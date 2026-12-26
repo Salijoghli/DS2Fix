@@ -11,6 +11,10 @@ TEST_CASE("the final boss freeze: an invalid target point or yaw is noticed") {
     CHECK(focusfreeze::Valid(good, 3));
     CHECK_FALSE(focusfreeze::Valid(bad, 3));
     CHECK_FALSE(focusfreeze::Valid(inf, 3));
+    const float boss[3] = {-1062.32f, -6610.5f, 406.5f}, chest[3] = {-1050, -6600, 560}, zero[3] = {0, 0, 2.3432f};
+    CHECK(focusfreeze::OnTarget(chest, boss));
+    CHECK_FALSE(focusfreeze::OnTarget(zero, boss));  // the world's zero point: a direction away from him
+    CHECK_FALSE(focusfreeze::OnTarget(bad, boss));
     CHECK(focusfreeze::SafeYaw(178.3f, 10) == 178.3f);
     CHECK(focusfreeze::SafeYaw(kNan, 178.3f) == 178.3f);
     CHECK(focusfreeze::SafeYaw(kNan, kNan) == 0);

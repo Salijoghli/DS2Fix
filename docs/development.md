@@ -2688,7 +2688,7 @@ with that label, so the inventory's stays.
 ### The final boss freeze
 
 `src/fixes/focusfreeze.cpp`. Players: the picture stands still after the scene at 50 % health, the sound goes on; "unequip Redemption" helps. Reproduced
-2026-12-26 (level 30, Redemption, lock-on, 60 fps) in a test build with every fix off: 4 of 4 fights, 0.5 to 4 s after that scene. The main thread spins.
+2026-12-26 (level 30, Redemption, lock-on, 60 fps) in a test build with every fix off: 5 of 5 fights, 0.5 to 4 s after a scene (four times the one at 50 %, once the one at 75 %). The main thread spins.
 
 | Step | Where | What |
 |---|---|---|
@@ -2701,8 +2701,13 @@ the box had no place). The fix hooks each step: the actor's position instead of 
 With only this fix added to the same test build the fight went on to the end; its log line came three times, the first right after the scene. Steps 2 and 3
 were not needed there.
 
-**Open**: the normal DS2Fix without this fix never froze (5 fights, one with the buttons held through the scenes); the invalid point was
-watched for in two of them and never came up. Which part prevents it is unknown; not the worker thread cap (froze with only that added).
+The box without a place also gives the world's zero point (0, 0, 2.3; or 1) for a while after the first scene, every frame: a direction away from the boss.
+A point more than 2000 units off the actor is replaced too (`focusfreeze::OnTarget`).
+
+**Open**: v1.1.0 never froze (5 fights with the keys held through the scenes, none of them with the NaN). With all other parts of DS2Fix off it froze in 5 of
+5. Switching half of the parts off: the NaN came with these off: introvideos to keybinds in the order of `InitHooks` (22 parts); one fight each, so only a
+hint. With everything on the box gives the zero point instead of NaN. Whether that ever makes Death shoot away from the boss was looked for and not seen: he
+faced the boss in all samples of a v1.1.0 fight.
 
 ### How the minimap markers work (wide screens, #20)
 

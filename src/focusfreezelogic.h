@@ -9,6 +9,15 @@ inline bool Valid(const float* v, int n) {
     return true;
 }
 
+// A point on a target lies near the target. A collision box without a place yet can also give one at the world's zero point (seen: 0, 0, 2.3
+// with the boss 6800 units away), a direction of its own that Death then aims and shoots in. No creature is 2000 units wide.
+constexpr float kMaxFromTarget = 2000.0f;
+inline bool OnTarget(const float* point, const float* target) {
+    if (!Valid(point, 3) || !Valid(target, 3)) return false;
+    float x = point[0] - target[0], y = point[1] - target[1], z = point[2] - target[2];
+    return x * x + y * y + z * z <= kMaxFromTarget * kMaxFromTarget;
+}
+
 // The yaw to turn to: the wanted one, else the one he has, else 0.
 inline float SafeYaw(float wanted, float now) { return std::isfinite(wanted) ? wanted : std::isfinite(now) ? now : 0.0f; }
 
