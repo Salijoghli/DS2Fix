@@ -135,6 +135,9 @@ constexpr const char* kIcons[kCount] = {
     "ui_Button_Arrow_1",          "ui_Button_DPAD_1",           "ui_Button_DPAD_3", "ui_Button_DPAD_0",
     "ui_Button_DPAD_2"};
 
+constexpr int kDPadAll = kCount;  // the D-pad as a whole, for an icon only
+constexpr const char* IconName(int b) { return b == kDPadAll ? "ui_Button_DPAD" : kIcons[b]; }
+
 // The game's pad icons are in memory only while the game shows pad prompts (its button package for the pad in use);
 // on keyboard and mouse an img:// load of them gives the engine's 1 x 1 stand-in texture. The menus then draw a glyph of
 // their own: the face buttons as a disc in the Xbox colour with the letter, the D-pad as a cross with the pressed arm
@@ -144,7 +147,7 @@ struct Glyph {
     GlyphShape shape;
     const char* text;  // Face / Cap: the letters
     uint32_t color;    // Face: the disc's colour
-    int arm;           // DPad: 0 up, 1 right, 2 down, 3 left
+    int arm;           // DPad: 0 up, 1 right, 2 down, 3 left, -1 none
 };
 inline Glyph GlyphOf(int b) {
     if (g_playStationNames && b >= 0 && b <= RS) return {GlyphShape::Cap, kPlayStationLabels[b], 0, 0};
@@ -153,6 +156,7 @@ inline Glyph GlyphOf(int b) {
         case B: return {GlyphShape::Face, "B", 0xE0322B, 0};
         case X: return {GlyphShape::Face, "X", 0x2F7BE0, 0};
         case Y: return {GlyphShape::Face, "Y", 0xF2B500, 0};
+        case kDPadAll: return {GlyphShape::DPad, "", 0, -1};
         case DUp: return {GlyphShape::DPad, "", 0, 0};
         case DRight: return {GlyphShape::DPad, "", 0, 1};
         case DDown: return {GlyphShape::DPad, "", 0, 2};

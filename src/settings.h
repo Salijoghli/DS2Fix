@@ -60,6 +60,7 @@ struct Setting {
     // for a controller button (fixes::padbinds::Assign; a taken one asks first, then swaps). Its value is the button's
     // ini name (a Choice).
     int padAction = -1;
+    bool padGear = false;  // DS2Fix's gear buttons: the page shows the chosen buttons as icons
     // Optional, Choice only: the text the menus show for a choice (Format), instead of its ini text.
     const char* (*choiceText)(const wchar_t* choice) = nullptr;
     // Optional, Choice only: a choice over other ini keys (the Controller tab's gear buttons: [Gear] ControllerNext /

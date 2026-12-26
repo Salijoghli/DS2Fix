@@ -4568,7 +4568,8 @@ manager +0x80: package index -1 -> +0x88, a 1 x 1 texture): in game on keyboard 
 (`padremap::GlyphOf`: A / B / X / Y as discs in the Xbox colours with the letter, the D-pad as a cross with the arm lit,
 the rest as key caps with the short name; text in the tooltips' font). Logged once per build: `Mod Settings:
 controller icons from <package>` / `drawn (no pad icon package loaded)` with the probes' sizes. Each icon is scaled
-into a 20 px square on the row's label line (`modpagelogic::PadIconOf`), undoing the row's squashed scale.
+by the part of its texture that is drawn (`PadIconDrawn`, the rest is clear) into a 44 x 34 px box at the row's end (`PadIconOfToggle`),
+undoing the row's squashed scale. The gear row shows its choice as icons after its text (`padbinds::IconsOf`, `PadIconOfGear`).
 The tab strip's box (sprite 50's lower box) is drawn for the game's four tabs (its dark part ends at x 434 of its
 19..531 image, `modpagelogic::kStripDarkEnd`); `WidenTabStrip` stretches it, left end kept, until the dark part reaches
 6 px past the last tab icon and, with controller prompts, the right arrow button (seven tabs: 1.33x; with keyboard prompts that button isn't drawn: 1.18x; logged `tab strip box ...`). The

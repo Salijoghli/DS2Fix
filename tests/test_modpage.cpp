@@ -671,6 +671,39 @@ TEST_CASE("Mod Settings: a controller row's icons sit on its label line, inside 
     CHECK(own.r < (18 + 3 * 5) * ClipScale(Kind::Slider));
 }
 
+TEST_CASE("Mod Settings: the Controller tab's icons are bigger than before, rows apart, never stretched") {
+    namespace pr = accessinput::padremap;
+    const Rect box = PadIconOfToggle();
+    CHECK(box.h() <= kSlot - 8);
+    CHECK(box.r <= kToggleBody.r);
+    for (int b = 0; b <= pr::kDPadAll; ++b) {
+        CAPTURE(b);
+        const Rect d = PadIconDrawn(b);
+        const double w = b == pr::Back ? 64 : b >= pr::LB && b <= pr::RT ? 128 : b == pr::Start ? 32 : 64, h = b == pr::Back ? 32 : w;
+        const Rect at = FitDrawn(box, d, w, h);
+        CHECK(at.w() / w == doctest::Approx(at.h() / h));
+        const Rect seen{at.l + d.l * at.w(), at.t + d.t * at.h(), at.l + d.r * at.w(), at.t + d.b * at.h()};
+        CHECK(seen.l >= box.l - .01);
+        CHECK(seen.r <= box.r + .01);
+        CHECK(seen.h() <= box.h() + .01);
+        CHECK(std::max(seen.w() / box.w(), seen.h() / box.h()) == doctest::Approx(1));  // was 20 of 28 px and the clear margin
+    }
+    for (int n = 1; n <= 3; ++n)
+        for (bool plus : {false, true}) {
+            const Rect body = BodyOf(Kind::Slider);
+            for (int i = 0; i < n; ++i) {
+                const Rect g = PadIconOfGear(i, plus);
+                CHECK(g.r <= body.r);
+                CHECK(g.l > body.l + 150);  // right of "Gear buttons:"
+                if (i) CHECK(g.l >= PadIconOfGear(i - 1, plus).r);
+            }
+            if (plus && n > 1) {
+                CHECK(PadPlusOf().l >= PadIconOfGear(0, true).r);
+                CHECK(PadPlusOf().r <= PadIconOfGear(1, true).l);
+            }
+        }
+}
+
 TEST_CASE("Mod Settings: the version line sits in the top right corner, on screen, clear of the page") {
     for (bool cropped : {false, true})
         for (auto [w, h] : {std::pair{2560.0, 1440.0}, {1920.0, 1200.0}, {3440.0, 1440.0}, {1024.0, 768.0}}) {

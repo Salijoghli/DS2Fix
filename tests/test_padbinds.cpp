@@ -420,6 +420,13 @@ TEST_CASE("padbinds: gear buttons: buttons named in the ini win over the held Wr
     CHECK(std::string(ModeText(GearMode::Off, l, kNoGear)) == "Off");
     CHECK(std::string(ModeText(GearMode::Buttons, l, kNoGear)) == "D-pad");
     CHECK(std::string(ModeText(GearMode::Buttons, l, Gear{pr::DDown, pr::DLeft})) == "Own buttons");
+    {  // the same choices as icons
+        GearIcons o = IconsOf(GearMode::Hold, l, kNoGear);
+        CHECK((o.n == 2 && o.plus && o.button[0] == pr::LB && o.button[1] == pr::kDPadAll));
+        o = IconsOf(GearMode::Buttons, l, kNoGear);
+        CHECK((o.n == 1 && !o.plus && o.button[0] == pr::kDPadAll));
+        CHECK(IconsOf(GearMode::Off, l, kNoGear).n == 0);
+    }
     CHECK(std::string(ModeText(GearMode::Hold, l, kNoGear)) == "LB + D-pad");
     CHECK(HoldTip(l, GearLeft) == "D-pad left: health potion. With LB held: previous gear.");
     CHECK(HoldTip(l, GearRight) == "D-pad right: wrath potion. With LB held: next gear.");
