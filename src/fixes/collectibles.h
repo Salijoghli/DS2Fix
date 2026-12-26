@@ -7,7 +7,8 @@
 // background), only on the floor shown and in rooms that are revealed;
 // a dungeon's are grouped on its overworld map: with the selection on the dungeon (or the pointer over it) a panel
 // under the location name lists them per type, found / total (Lost Relics / Stonebites also how many were turned in,
-// from their quest). All shown or none ([Collectibles] Show). Found ones are hidden, dimmed or shown ([Collectibles]
+// from their quest). A legend row says where the missing ones without an icon are (a dungeon's name, an unexplored area,
+// another floor), never the exact spot. All shown or none ([Collectibles] Show). Found ones are hidden, dimmed or shown ([Collectibles]
 // Collected), read live from the save values the pickups' own scripts set. Legend rows bottom left.
 namespace fixes::collectibles {
 void Install();  // after waypoint and worldmap
@@ -30,6 +31,8 @@ struct Stats {
     bool saveRead;           // the player data's save values were readable
     std::string saveWorlds;  // the worlds the save values hold (names)
     std::string panel;       // the hover panel's text ("" hidden)
+    std::string hints;       // the legend rows' hints ("<type>: <hint>", one per line; "" none)
+    int missing[6], hinted[6];  // the shown map with its dungeons: not found yet / of those, covered by a hint
     int legendRows;          // legend rows shown
     int legendIcons;         // of those, rows whose icon has loaded (own or fallback)
     std::string legendNoIcon;    // shown rows without a loaded icon (type labels, "" none)

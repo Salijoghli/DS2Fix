@@ -140,3 +140,24 @@ TEST_CASE("the spread follows the icon size: one (bigger) icon apart at 4K, the 
     }
     CHECK(shares[0] == doctest::Approx(shares[1]));
 }
+
+TEST_CASE("the map's rooms are its room meshes, however many icons carry a room number") {
+    struct Tile {
+        const void* vtbl;
+        int room;
+        bool icon;
+    };
+    static const int mesh = 0, icon = 0, door = 0;
+    // The Forge Lands map as read in the game: 18 room meshes, 19 icons with a room, one other tile.
+    std::vector<Tile> t;
+    for (int i = 0; i < 19; ++i) t.push_back({&icon, 101, true});
+    t.push_back({&door, 103, true});
+    for (int i = 0; i < 18; ++i) t.push_back({&mesh, 100 + i, false});
+    int k = RoomMeshTile(t.data(), static_cast<int>(t.size()));
+    REQUIRE(k >= 0);
+    CHECK(t[k].vtbl == &mesh);
+    // Icons without a room don't count, and a map with nothing but icons has no room mesh.
+    std::vector<Tile> only = {{&icon, 502, true}, {&icon, 0, true}, {&mesh, 0, false}};
+    CHECK(RoomMeshTile(only.data(), 3) == -1);
+    CHECK(RoomMeshTile(only.data(), 0) == -1);
+}

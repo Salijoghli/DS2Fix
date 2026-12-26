@@ -2663,6 +2663,24 @@ rows with a badge and no text. Every 0.5 s the shown rows' fields are read back;
 again and logged (`CollectTest` fails on it). Both lists sit on a dark translucent rounded panel (`ds2ColBack` /
 `ds2ColPBack`, below the rows) sized to the badges and the text shown, redrawn when the rows or their text change.
 
+**Where the missing ones are** (`RefreshHints`, texts and rules in `src/collecthintlogic.h`): a missing collectible of the shown map without an icon
+counts as unexplored (its room isn't revealed), on another floor (revealed, floor not shown) or in a side area (its map has no entrance
+icon). A dungeon goes by its entrance icon on the
+overworld map: RegionInfo `+0x28` is the object name of that icon (0 = none), and the icon is a tile of the overworld region with its object name at
+`+0x50`, its label's localization key at `+0x180` and the revealed flag (1) at `+0xF4`. Revealed: the label's translation is the dungeon's name. Not
+revealed: an unexplored area. No icon: a side area (Z1_OS_RN05, Z2_OS_RN03B, Z2_OS_RN06D and Z2_RN06A). Two exceptions: the Breach (Z2_TNS) names an icon that
+doesn't exist, and the levels of the Soul Arbiter's Maze (Z2_MD5_RmNN) have no RegionInfo.
+
+**Which tiles are rooms** (`mapiconlogic::RoomMeshTile`): the most frequent class among the tiles with a room number, leaving out icons (they share
+the HUD draw at vtbl `0x288`, `0x140969de0`, whatever their class). Without that exception the Forge Lands map took its icons as rooms (19 chests, doors and vendors with a room number, 18 room meshes): 8 rooms instead of 15, and 21
+of its collectibles got no icon with every room revealed.
+
+**What is revealed, without the tiles** (`AddSavedRooms`): the map's tiles are only loaded near Death. The Forge Lands map opened in the Foundry has none of
+its rooms, and the dock below the Gilded Arena (Z2_OS room 5000) is missing from the Kingdom's map elsewhere. The player data keeps a record of
+every map: `+0x70` -> `+0x10` array of map regions (`+0x10` Name, `+0x18` array of tiles: world Name `+0x10`, RegionID `+0x18`, LayerID `+0x1C`, ObjectID
+`+0x20`, flags `+0x5C` as MapTile `+0xF4`). Checked for Z2_OS: the entries of its loaded rooms have the tiles' flags. `kRoomTiles` in
+`collectibles_list.h` (from `tools/collectibles.py`) has the keys of the rooms with collectibles; loaded tiles and the record are joined.
+
 ### How the minimap markers work (wide screens, #20)
 
 The minimap picture is a clip of the hudcanvas movie (`_root.hudminimap`), drawn with the movie: its 1280x720 stage
