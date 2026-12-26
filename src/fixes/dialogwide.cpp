@@ -15,6 +15,8 @@
 //     width: its vertical scale grows by that.
 //   - the character menu's pages (Mod Settings too) lay a 50 % black rectangle over that background, as wide as the
 //     stage: the same is drawn beside it, under everything else of the page.
+//   - the level-up box of possessed items (inventory) lays a pale veil over the page, as wide as the stage: the same is drawn
+//     beside it, inside the box, so it comes and goes with it.
 #include "fixes/dialogwide.h"
 
 #include <windows.h>
@@ -59,6 +61,7 @@ struct Known {
     double grown = 1;         // SpanLayers: how much bigger than the game's
     int draws = 0, checkedW = 0;  // SelfCheck
     int barsW = 0, barTries = 0;  // ExtendBars: the screen width they were drawn for
+    int levelUpW = 0, levelUpTries = 0;  // LevelUpSides: the same
     int spanW = 0, spanH = 0;  // the screen _root was last sized for (0 = the game's own)
 };
 Known g_known[16];
@@ -156,20 +159,22 @@ bool IsSkills(void* root) {
 
 // Page: the half black layer's sides in a clip of their own under the page's first layer (timeline depth 0), once per
 // movie. Not on _root itself: its edge smoothing would count for the whole page.
-// Black of `alpha` beside the stage, from `left` / `right` outwards, in a clip of its own at `depth` of _root.
-bool Sides(void* root, double left, double right, double alpha, int depth, int bufferW, int bufferH) {
+// Black (or `color`) of `alpha` beside the stage, from `left` / `right` outwards, in a clip of its own at `depth` of _root (or of
+// `parent`, a clip whose origin is at x0, y0 of the stage).
+bool Sides(void* root, double left, double right, double alpha, int depth, int bufferW, int bufferH, double color = 0,
+           const std::string& parent = "_root", double x0 = 0, double y0 = 0) {
     auto num = [](double v) { return gfx::Value::Number(v); };
-    gfx::Call(root, "_root.createEmptyMovieClip", {gfx::Value::String("ds2fixSides"), num(depth)});
-    const std::string clip = "_root.ds2fixSides";
+    gfx::Call(root, parent + ".createEmptyMovieClip", {gfx::Value::String("ds2fixSides"), num(depth)});
+    const std::string clip = parent + ".ds2fixSides";
     double x = 0;
     if (!gfx::GetNumber(root, (clip + "._x").c_str(), x)) return false;
-    auto fill = [&](double x0, double x1, double opacity) {
-        gfx::Call(root, clip + ".beginFill", {num(0), num(opacity * 100)});
-        gfx::Call(root, clip + ".moveTo", {num(x0), num(0)});
-        gfx::Call(root, clip + ".lineTo", {num(x1), num(0)});
-        gfx::Call(root, clip + ".lineTo", {num(x1), num(kStageH)});
-        gfx::Call(root, clip + ".lineTo", {num(x0), num(kStageH)});
-        gfx::Call(root, clip + ".lineTo", {num(x0), num(0)});
+    auto fill = [&](double l, double r, double opacity) {
+        gfx::Call(root, clip + ".beginFill", {num(color), num(opacity * 100)});
+        gfx::Call(root, clip + ".moveTo", {num(l - x0), num(-y0)});
+        gfx::Call(root, clip + ".lineTo", {num(r - x0), num(-y0)});
+        gfx::Call(root, clip + ".lineTo", {num(r - x0), num(kStageH - y0)});
+        gfx::Call(root, clip + ".lineTo", {num(l - x0), num(kStageH - y0)});
+        gfx::Call(root, clip + ".lineTo", {num(l - x0), num(-y0)});
         gfx::Call(root, clip + ".endFill");
     };
     const auto l = ::dialogwide::SeamAt(left, true, alpha, bufferW, bufferH);
@@ -314,6 +319,48 @@ int MapBackground(void* movie, double grow, float& h, float& set) {
         return -1;
     }
 }
+// One bar's end, drawn in `clip`, whose origin is at x0, y0 of the stage and which is `scale` percent of its size.
+void DrawBar(void* root, const std::string& clip, const ::dialogwide::Bar& b, double room, double x0, double y0, double scale) {
+    auto num = [](double v) { return gfx::Value::Number(v); };
+    constexpr double kStep = 5;
+    const double dir = b.right ? 1 : -1, end = b.right ? kStageW + room + 20 : -room - 20;
+    const int n = static_cast<int>(std::ceil(std::fabs(end - b.from) / kStep));
+    auto at = [&](const char* fn, double x, double y) {
+        gfx::Call(root, clip + fn, {num((x - x0) * 100 / scale), num((y - y0) * 100 / scale)});
+    };
+    gfx::Call(root, clip + ".beginFill", {num(0), num(100)});
+    at(".moveTo", b.from, b.top);
+    for (int p = 1; p <= n; ++p) at(".lineTo", b.from + dir * kStep * p, b.top - ::dialogwide::InkEdge(p));
+    for (int p = n; p >= 1; --p) at(".lineTo", b.from + dir * kStep * p, b.bottom + ::dialogwide::InkEdge(p + 500));
+    at(".lineTo", b.from, b.bottom);
+    gfx::Call(root, clip + ".endFill");
+}
+// The veil of the inventory's level-up box beside the stage, once per showing and screen width; on it the title bar's end again,
+// as the page has its own under the box.
+void LevelUpSides(Known& k, void* movie, void* root, int bufferW, int bufferH) {
+    if (k.levelUpW == bufferW || k.levelUpTries > 120 || !::dialogwide::Wide(bufferW, bufferH)) return;
+    ++k.levelUpTries;
+    const std::string box = "_root.m_LevelUp", sides = box + ".ds2fixSides", bars = sides + ".ds2fixBars";
+    double x0 = 0, y0 = 0, v = 0;
+    if (!gfx::GetNumber(root, (box + "._x").c_str(), x0) || !gfx::GetNumber(root, (box + "._y").c_str(), y0)) return;
+    if (!Sides(root, ::dialogwide::kLevelUpLeft, ::dialogwide::kLevelUpRight, ::dialogwide::kLevelUpAlpha, ::dialogwide::kLevelUpDepth, bufferW,
+               bufferH, 0xFFFFFF, box, x0, y0))
+        return;
+    k.levelUpW = bufferW;
+    const double room = ::dialogwide::SideRoom(bufferW, bufferH);
+    std::string url;
+    gfx::GetString(root, "_root._url", url);
+    const auto b = ::dialogwide::BarsOf(url);
+    gfx::Call(root, sides + ".createEmptyMovieClip", {gfx::Value::String("ds2fixBars"), gfx::Value::Number(1)});
+    if (gfx::GetNumber(root, (bars + "._x").c_str(), v))
+        for (int i = 0; i < b.count; ++i) DrawBar(root, bars, b.bar[i], room, x0, y0, 100);
+    if (!testinput::Active()) return;  // the regression suite: read back, like SelfCheck below
+    double l = 0, t = 0, r = 0, bottom = 0;
+    const bool ok = hud::ClipStageBounds(movie, sides.c_str(), l, t, r, bottom) && l <= -room && r >= kStageW + room && t <= 0 &&
+                    bottom >= kStageH;
+    logger::Info("Menus: check 'level-up box' {}x{}: {} ({:.0f}..{:.0f}, {:.0f}..{:.0f})", bufferW, bufferH, ok ? "ok" : "FAILED", l, r,
+                 t, bottom);
+}
 // The menus' title and button bars on to the screen's edges (dialogwidelogic.h BarsOf), once per showing and screen width:
 // black, with a rough edge like the ink of the bars, in a clip of its own under everything else of the movie.
 void ExtendBars(Known& k, void* movie, void* root, int bufferW, int bufferH) {
@@ -339,21 +386,7 @@ void ExtendBars(Known& k, void* movie, void* root, int bufferW, int bufferH) {
     gfx::Call(root, parent + ".createEmptyMovieClip", {gfx::Value::String("ds2fixBars"), num(-16384)});
     if (!gfx::GetNumber(root, (clip + "._x").c_str(), v)) return;
     const double room = ::dialogwide::SideRoom(bufferW, bufferH);
-    constexpr double kStep = 5;
-    for (int i = 0; i < bars.count; ++i) {
-        const auto& b = bars.bar[i];
-        const double dir = b.right ? 1 : -1, end = b.right ? kStageW + room + 20 : -room - 20;
-        const int n = static_cast<int>(std::ceil(std::fabs(end - b.from) / kStep));
-        auto at = [&](const char* fn, double x, double y) {
-            gfx::Call(root, clip + fn, {num((x - x0) * 100 / scale), num((y - y0) * 100 / scale)});
-        };
-        gfx::Call(root, clip + ".beginFill", {num(0), num(100)});
-        at(".moveTo", b.from, b.top);
-        for (int p = 1; p <= n; ++p) at(".lineTo", b.from + dir * kStep * p, b.top - ::dialogwide::InkEdge(p));
-        for (int p = n; p >= 1; --p) at(".lineTo", b.from + dir * kStep * p, b.bottom + ::dialogwide::InkEdge(p + 500));
-        at(".lineTo", b.from, b.bottom);
-        gfx::Call(root, clip + ".endFill");
-    }
+    for (int i = 0; i < bars.count; ++i) DrawBar(root, clip, bars.bar[i], room, x0, y0, scale);
     k.barsW = bufferW;
     if (!testinput::Active()) return;  // the regression suite: read back, like SelfCheck below
     double l = 0, t = 0, r = 0, b = 0;
@@ -417,6 +450,7 @@ bool OnViewport(void* movie, void* root, const Box& box, int bufferW, int buffer
     Known& k = Identify(movie, root, box, bufferW, frame);
     const bool used = Treat(k, movie, root, box, bufferW, bufferH, frame, out);
     ExtendBars(k, movie, root, bufferW, bufferH);
+    if (k.kind == Kind::Page) LevelUpSides(k, movie, root, bufferW, bufferH);
     SelfCheck(k, movie, root, (used ? out.w : box.w) >= bufferW - 1, bufferW, bufferH);
     return used;
 }

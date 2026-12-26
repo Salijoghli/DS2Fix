@@ -3061,9 +3061,15 @@ is drawn from the bar's solid part to the screen's edge, in a clip of its own un
 `ds2fixSides`, in the save list inside m_PageMC, above its background). The heights were measured at 2560x1080; Options and Mod
 Settings have their title 37 units lower. The self-check sees that they reach the edge, not that they line up: look at a picture.
 
+**The Level Up box of possessed items** (`LevelUpSides`): the box (`_root.m_LevelUp` of the inventory's movie, placed at 638, 319) lays a white
+rectangle over the page, 1284 units wide from x -1; its timeline ends at 51 / 256 opacity. Changing that shade's own transform makes it opaque
+white, so the same white is drawn beside the stage inside the box (`ds2fixSides`) and comes and goes with it. The title bar's end is drawn
+again on top. That clip sits above the game's shade (`kLevelUpDepth`): below it, the shade's first unit showed as a pale line in the black bar.
+Seen at 2560x1080: the same brightness on both sides of x 320 and 2240 (within 4 of 255 at three heights), no line. Not seen at 32:9.
+
 **Wide-screen self-check** (test sessions, `SelfCheck` in dialogwide.cpp): one line per movie and showing, `Menus: check
-'<movie>' 2560x1080: ok`, from the background's bounds read back from the movie; the regression run counts them for 17
-screens.
+'<movie>' 2560x1080: ok`, from the background's bounds read back from the movie; the regression run counts them for the
+screens in its list. The Level Up box's line comes as soon as the inventory opens (the box is there, hidden).
 
 ### Pause menu rows after a resolution change while it is open
 

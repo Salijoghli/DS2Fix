@@ -113,6 +113,19 @@ TEST_CASE("a layer goes on beside its edge without a line") {
         }
 }
 
+TEST_CASE("the level-up box's veil goes on beside its own rectangle without a line") {
+    // The game's rectangle covers part of the pixel its edge runs through; that pixel ends up as light as the rest.
+    for (auto [w, h] : {std::pair{2560, 1080}, {3440, 1440}, {3840, 1080}, {5120, 1440}})
+        for (bool rightOf : {true, false}) {
+            const double edge = rightOf ? kLevelUpLeft : kLevelUpRight, u = h / kStageH, room = SideRoom(w, h);
+            const Seam s = SeamAt(edge, rightOf, kLevelUpAlpha, w, h);
+            const double covered = rightOf ? (s.to - edge) * u : (edge - s.from) * u;
+            CAPTURE(w);
+            CHECK(1 - (1 - kLevelUpAlpha * covered) * (1 - s.alpha) == doctest::Approx(kLevelUpAlpha));
+            CHECK((rightOf ? s.rest > -room : s.rest < kStageW + room));  // room for it on the screen
+        }
+}
+
 TEST_CASE("list dialog: any other viewport is left alone") {
     Box out;
     CHECK_FALSE(Fix({0, 0, 3440, 1440}, 3440, 1440, out));    // already the whole screen
