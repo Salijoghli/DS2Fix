@@ -243,19 +243,20 @@ set(DXVK_LICENSE_SHA256 a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b39988735102
 set(DXVK_OUT ${CMAKE_BINARY_DIR}/DS2Fix/dxvk)
 configure_file(${CMAKE_SOURCE_DIR}/dxvk.conf ${DXVK_OUT}/dxvk.conf COPYONLY)
 set(_dl ${CMAKE_BINARY_DIR}/_deps/dxvk-${DXVK_VERSION})
+include(cmake/fetchfile.cmake)
 if(DS2FIX_FETCH_DXVK AND NOT (EXISTS ${_dl}/done AND EXISTS ${DXVK_OUT}/d3d9.dll))
-    file(DOWNLOAD https://github.com/doitsujin/dxvk/releases/download/v${DXVK_VERSION}/dxvk-${DXVK_VERSION}.tar.gz
-         ${_dl}/dxvk.tar.gz EXPECTED_HASH SHA256=${DXVK_SHA256} STATUS _st)
-    list(GET _st 0 _code)
-    if(_code EQUAL 0)
+    ds2fix_fetch(https://github.com/doitsujin/dxvk/releases/download/v${DXVK_VERSION}/dxvk-${DXVK_VERSION}.tar.gz
+                 ${_dl}/dxvk.tar.gz ${DXVK_SHA256} _dxvk_ok)
+    ds2fix_fetch(https://raw.githubusercontent.com/doitsujin/dxvk/v${DXVK_VERSION}/LICENSE ${_dl}/LICENSE.txt
+                 ${DXVK_LICENSE_SHA256} _license_ok)
+    if(_dxvk_ok AND _license_ok)
         file(ARCHIVE_EXTRACT INPUT ${_dl}/dxvk.tar.gz DESTINATION ${_dl} PATTERNS dxvk-${DXVK_VERSION}/x64/d3d9.dll)
         file(COPY ${_dl}/dxvk-${DXVK_VERSION}/x64/d3d9.dll DESTINATION ${DXVK_OUT})
-        file(DOWNLOAD https://raw.githubusercontent.com/doitsujin/dxvk/v${DXVK_VERSION}/LICENSE ${DXVK_OUT}/LICENSE.txt
-             EXPECTED_HASH SHA256=${DXVK_LICENSE_SHA256} STATUS _st)
+        file(COPY ${_dl}/LICENSE.txt DESTINATION ${DXVK_OUT})
         file(TOUCH ${_dl}/done)
         message(STATUS "DXVK ${DXVK_VERSION}: ${DXVK_OUT}/d3d9.dll")
     else()
-        message(WARNING "DXVK ${DXVK_VERSION} download failed (${_st}); building without DXVK")
+        message(WARNING "DXVK ${DXVK_VERSION} download failed; building without DXVK")
     endif()
 endif()
 
