@@ -126,7 +126,9 @@ calls World::GetViewMatrix 0x1409E7EF8, which calls the world's vtbl[0xF8] GetCa
 gave, and on the empty hook object that is nullptr. `tests/test_hookrace.cpp` reproduces it: a thread calls a hooked
 function while the hook goes in, 300 rounds. (Its target is code in its own allocation, as the game's is in another
 module than safetyhook: only then does safetyhook make the page non-executable while it writes, so a thread inside the
-first bytes waits and is moved to the trampoline.)
+first bytes waits and is moved to the trampoline. A thread that is paused there for the whole write isn't moved: with a
+target of three-byte instructions it went on in the middle of the jump and crashed the test, 182 of 300 runs with twelve
+at once. The target now starts with one instruction of the jump's five bytes: none of 900.)
 
 Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page
 read/write (not executable) for a moment, writing the jump and restoring the protection it read before; a thread that
