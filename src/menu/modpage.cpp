@@ -1734,9 +1734,9 @@ void PadCaptureTick() {
     if (p == pb::Press::Same) return EndPadCapture("its own button");
     if (p == pb::Press::Menu || p == pb::Press::Trigger) {
         g_padSwap = -1;
-        std::string why = p == pb::Press::Menu ? std::string(pr::kLabels[b]) + " stays the menu button."
-                          : pb::StepOf(cur, gear, a) ? std::string("Gear stepping can't use a trigger (") + pr::kLabels[b] + ")."
-                          : std::string(pr::kLabels[b]) + " steps through gear (DS2Fix), which can't move to a trigger.";
+        std::string why = p == pb::Press::Menu ? std::string(pr::Label(b)) + " stays the menu button."
+                          : pb::StepOf(cur, gear, a) ? std::string("Gear stepping can't use a trigger (") + pr::Label(b) + ")."
+                          : std::string(pr::Label(b)) + " steps through gear (DS2Fix), which can't move to a trigger.";
         ShowPadPopup(why + "\nPress another button, or Back to cancel.");
         logger::Info("Mod Settings: refused popup: {}", why);
         Sound("UI_options_value_confirm");
@@ -1752,7 +1752,7 @@ void PadCaptureTick() {
     std::string otherName = otherStep ? modpagelogic::kGearStepText[otherStep > 0 ? 1 : 0]
                             : other >= 0 ? settings::PageLabel(*settings::Find(L"Controller", pb::kInfo[other].key))
                                          : "?";
-    ShowPadPopup(std::string(pr::kLabels[b]) + " is used by " + otherName + ".\nPress " + pr::kLabels[b] +
+    ShowPadPopup(std::string(pr::Label(b)) + " is used by " + otherName + ".\nPress " + pr::Label(b) +
                  " again to swap, or Back to cancel.");
     logger::Info("Mod Settings: swap popup: {} is used by {}", pr::kLabels[b], otherName);
     Sound("UI_options_value_confirm");
@@ -1816,6 +1816,7 @@ void OnChange(const char* name, const gfx::Value* value) {
             if (settings::Format(s, v) != settings::Format(s, old) || v.text != old.text) Commit(s, v);
             DrawSwatch(r);
             UpdatePadIcons(r);
+            if (std::wcscmp(s.key, L"ButtonPrompts") == 0) RefreshPadRows();  // rows that name buttons
             if (s.get) {  // the gear buttons: the action rows' names and icons, and the tooltip (it says what the
                 RefreshPadRows();  // choice does: TipTick shows it again)
                 HideTip();

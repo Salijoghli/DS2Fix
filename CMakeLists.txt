@@ -174,6 +174,7 @@ add_library(DS2Fix SHARED
     src/fixes/cutsceneskip.cpp
     src/fixes/randomizer.cpp
     src/fixes/respackage.cpp
+    src/fixes/buttonart.cpp
     src/fixes/levelscaling.cpp
     src/fixes/enemyinfo.cpp
     src/fixes/modversion.cpp
@@ -362,6 +363,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_legendrows.cpp
         tests/test_collecthint.cpp
         tests/test_focusfreeze.cpp
+        tests/test_buttonart.cpp
         tests/test_bloom.cpp
         tests/test_aniso.cpp
         tests/test_picture.cpp

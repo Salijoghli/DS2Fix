@@ -4546,6 +4546,16 @@ Gorewood's roots (`Ensnare Start`): nothing pressed = 3 s, then the hit; Hold an
 0.9 s. Mashing is the only prompt of this kind in the move states (mud golem, Moss Noss, Samael, War, the Mad Smith,
 the ice block that freezes Death).
 
+**PlayStation buttons.** `src/fixes/buttonart.cpp`, `src/buttonartlogic.h`. The exe knows a PlayStation button platform (3, `ui_buttons_ps3`), but
+manifest.bin has that package without data (pack 255, offset 0): with platform 3 set before the start every button was a black box in game.
+So the pictures of `ui_buttons_x360` are changed instead. The texture manager's lookup (vtable +0x80: package Name, texture Name) gives the
+texture object, its vtable +0xA0 the `IDirect3DTexture9`; all button textures found are managed, one level, DXT5 or DXT1. 18 of them are
+repainted in place (LockRect): the A / B / X / Y discs get a dark face and the PlayStation shape, on the shoulder keys and the pressed sticks only
+the second letter is replaced. Seen in game on the map, inventory, gear icon, horse icon and a portal's prompt, switched live both ways and after
+travelling. A picture is only painted when its data has the hash of the game's own. DS2Fix's own texts follow
+(`padremap::Label`, `Shown`: LB -> L1, A -> Cross). Checked four times a second (the package comes and goes with
+the device in use).
+
 **Controller button icons.** The Mod Settings **Controller** tab's rows show the game's own pad icons, textures of
 its button packages (`TextReplacementList` / `DSTextureReplacementList` in scripts.obsp: `ui_Button_Face_0..3` = X, Y,
 B, A clockwise from the left, `ui_Button_DPAD_0..3` likewise, `ui_Button_Shoulder_L1_text` ..., `ui_Button_L3` / `R3`,

@@ -55,6 +55,7 @@
 #include "fixes/hud.h"
 #include "fixes/introvideos.h"
 #include "fixes/keybinds.h"
+#include "fixes/buttonart.h"
 #include "fixes/padbinds.h"
 #include "fixes/remains.h"
 #include "fixes/enemyinfo.h"
@@ -189,6 +190,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::modversion::Install();  // after hud (update listener)
     fixes::accessinput::Install();  // after gamestate, gearscroll, keymove and enemyinfo
     fixes::remains::Install();
+    fixes::buttonart::Install();    // before padbinds: reads code that hook goes into
     fixes::padbinds::Install();     // after keybinds, gearscroll and accessinput
     diag::traversal::Install();     // traversal log: after framelimiter, gearscroll, keybinds, padbinds, cutsceneskip
     diag::recent::Install();        // the report's last 30 s (after the traversal log, which hands it the move state)

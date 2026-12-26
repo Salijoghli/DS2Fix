@@ -21,6 +21,7 @@
 #include "presetlogic.h"
 
 #include "fixes/accessinput.h"
+#include "fixes/buttonart.h"
 #include "fixes/padbinds.h"
 #include "fixes/appearance.h"
 #include "fixes/appearancemenu.h"
@@ -935,6 +936,15 @@ std::vector<Setting> Build() {
             add(x);
         }
         {
+            Setting x{"Controller", L"Controller", L"ButtonPrompts", "Button prompts",
+                      "The button pictures in the game's menus, prompts and tutorials with a controller. Auto = PlayStation while a "
+                      "PlayStation controller is plugged in, else Xbox.",
+                      K::Choice, 0, 0, 0, nullptr, L"Auto", {L"Auto", L"Xbox", L"PlayStation"}, false, fixes::buttonart::Reload};
+            x.shortLabel = "Button icons";
+            x.tip = "Auto = PlayStation while a PlayStation controller is plugged in.";
+            add(x);
+        }
+        {
             Setting x{"Controller/D-pad and sticks", L"Controller", L"SwapSticks", "Swap sticks",
                       "Swaps the controller's two sticks in gameplay: move with the right stick, the camera with the "
                       "left.",
@@ -1251,7 +1261,7 @@ std::string PageLabel(const Setting& s) {
     return label;
 }
 
-std::string Tip(const Setting& s) {
+static std::string TipXbox(const Setting& s) {
     if (s.tipText)
         if (std::string t = s.tipText(); !t.empty()) return t;
     std::string t = s.tip ? s.tip : s.help ? s.help : "";
@@ -1269,6 +1279,7 @@ std::string Tip(const Setting& s) {
     if (s.restart) t += t.empty() ? "Applies after a restart." : "\nApplies after a restart.";
     return t;
 }
+std::string Tip(const Setting& s) { return accessinput::padremap::Shown(TipXbox(s)); }
 
 std::string PadActionWaitText(const Setting&) { return "Press a button"; }
 
@@ -1278,7 +1289,7 @@ std::string PageText(const Setting& s, const Value& v, bool capturing) {
     switch (s.kind) {
         case Kind::Float:
         case Kind::Int:
-        case Kind::Choice: return PageLabel(s) + ": " + Format(s, v);
+        case Kind::Choice: return PageLabel(s) + ": " + accessinput::padremap::Shown(Format(s, v));
         case Kind::Key: return PageLabel(s) + ": " + (capturing ? std::string("press a key") : Format(s, v));
         default: return PageLabel(s);
     }

@@ -7,8 +7,11 @@
 //   padremap   controller buttons swapped / reassigned before the game reads them, sticks swapped
 //   aimassist  the aim camera's yaw / pitch eased toward the aimed enemy
 //   autorun    keeps the move stick forward until cancelled
+#include <string>
 #include <string_view>
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cwchar>
@@ -106,6 +109,21 @@ constexpr const char* kLabels[kCount] = {"A",        "B",          "X",         
 constexpr const char* kValueNames[kCount] = {"A",  "B",  "X",        "Y",        "LB",   "RB",     "LT",     "RT",
                                              "LS click", "RS click", "Back", "Start", "D-up", "D-down", "D-left",
                                              "D-right"};
+// The PlayStation names, while the game shows PlayStation button pictures (fixes/buttonart.cpp sets the flag).
+constexpr const char* kPlayStationLabels[kCount] = {"Cross",    "Circle",     "Square",     "Triangle",   "L1",   "R1",
+                                                    "L2",       "R2",         "L3",         "R3",         "Back", "Start",
+                                                    "D-pad up", "D-pad down", "D-pad left", "D-pad right"};
+inline std::atomic<bool> g_playStationNames{false};
+inline const char* Label(int b) { return g_playStationNames ? kPlayStationLabels[b] : kLabels[b]; }
+// A menu text written with the Xbox names (LB, RB, LT, RT as words of their own), as shown now. As long as before.
+inline std::string Shown(std::string t) {
+    if (!g_playStationNames) return t;
+    auto word = [&](size_t i) { return i < t.size() && (std::isalnum(static_cast<unsigned char>(t[i])) || t[i] == '_'); };
+    for (size_t i = 0; i + 1 < t.size(); ++i)
+        if ((t[i] == 'L' || t[i] == 'R') && (t[i + 1] == 'B' || t[i + 1] == 'T') && !(i && word(i - 1)) && !word(i + 2))
+            t[i + 1] = t[i + 1] == 'B' ? '1' : '2';
+    return t;
+}
 // The game's own controller glyph of each button: a texture in its button icon packages (ui_buttons_xbox, _x360,
 // _steam, _pc: one per platform, the same texture names in each), loaded as img://<package>/<texture>. The names are
 // the ones the game's text button replacement (scripts.obsp, PlatformButtonTextReplacementItem) uses: the face buttons
@@ -129,6 +147,7 @@ struct Glyph {
     int arm;           // DPad: 0 up, 1 right, 2 down, 3 left
 };
 inline Glyph GlyphOf(int b) {
+    if (g_playStationNames && b >= 0 && b <= RS) return {GlyphShape::Cap, kPlayStationLabels[b], 0, 0};
     switch (b) {
         case A: return {GlyphShape::Face, "A", 0x5DB82E, 0};
         case B: return {GlyphShape::Face, "B", 0xE0322B, 0};

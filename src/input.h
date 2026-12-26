@@ -93,7 +93,7 @@ bool PadUsedLast();
 int GameButtonPlatform();
 bool GamePromptsPad();
 // A PlayStation pad is plugged in (Sony game pad in the Raw Input device list; it reaches the game through Steam
-// Input / DS4Windows as XInput). Looked up again after a device change and every few seconds. Present thread.
+// Input / DS4Windows as XInput). Looked up again after a device change and every few seconds. Any thread.
 bool PlayStationPad();
 // XInputGetState without DS2Fix's pad filter (what the pad really does), idle while another window is active.
 // An empty slot is answered from the same cache as the game's calls (re-checked every 2 s).
