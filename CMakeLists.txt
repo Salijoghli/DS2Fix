@@ -149,6 +149,7 @@ add_library(DS2Fix SHARED
     src/fixes/drawdiff.cpp
     src/fixes/lightfade.cpp
     src/fixes/actorlight.cpp
+    src/fixes/focusfreeze.cpp
     src/fixes/tpslash.cpp
     src/fixes/splitstore.cpp
     src/fixes/stringtable.cpp
@@ -360,6 +361,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_where.cpp
         tests/test_legendrows.cpp
         tests/test_collecthint.cpp
+        tests/test_focusfreeze.cpp
         tests/test_bloom.cpp
         tests/test_aniso.cpp
         tests/test_picture.cpp

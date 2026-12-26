@@ -807,6 +807,18 @@ inline constexpr PatchSpec kSunCascadeFitDone{
     "shadows.sunCascadeFitDone", "44 89 B8 A4 02 00 00 48 8B 0E E8 ?? ?? ?? ?? 41 FF C7 48 83 C6 08 44 0F 28 CE 44 3B BB A0 02 00 00",
     15, 0x7CCBDD, 0};
 // Actor omni light removal (0x140524AD4, Actor::enableOmniLight(false, now) and the end of the light's fade-out):
+// The final boss freeze (fixes/focusfreeze.cpp). Target point (0x14069716C, rdi = target handle, rbx = the point): its end.
+inline constexpr PatchSpec kTargetPoint{
+    "focusfreeze.targetPoint", "0F 10 47 40 F3 0F 7F 03 4C 8D 5C 24 50 48 8B C3 49 8B 5B 28 49 8B 73 30", 8, 0x697303, 0};
+// Creature set yaw (vtbl 0x270; rcx = creature, xmm1 = yaw, r8b = force): entry.
+inline constexpr PatchSpec kCreatureSetYaw{
+    "focusfreeze.setYaw",
+    "48 8B C4 48 89 58 10 48 89 70 18 55 57 41 56 48 8D 68 C8 48 81 EC 20 01 00 00 0F 29 70 D8 48 8B F9 48 8B 49 58 83 CB FF", 0,
+    0x53A5F0, 0};
+// Lock-on camera (state update 0x1402184E8), the search for a distance that fits: after `inc eax` (eax = steps). Skip = the end of
+// the search (0x140219B47).
+inline constexpr PatchSpec kFocusCameraSearch{
+    "focusfreeze.search", "FF C0 89 85 A8 04 00 00 E9 ?? ?? ?? ?? 8B 85 A8 04 00 00 85 C0 74 3D F3", 2, 0x219AF5, 0x52};
 // `mov rcx, [rbx+0x258]` right after the light is taken out of the scene, the first of its two releases (rbx = actor,
 // [rbx+0x258] = the light). Skip = the second release (`mov rcx, [rbx+0x258]` at 0x140524B13), which also clears the
 // pointer. The second `lock dec` (0x140524B1F) was the exit crash.
@@ -2482,7 +2494,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxMovieDtor, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup, kSetSkillHotkey, kGetSkillByHotkey,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kVolumeQuad, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kVolumeQuad, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kTargetPoint, kCreatureSetYaw, kFocusCameraSearch, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
