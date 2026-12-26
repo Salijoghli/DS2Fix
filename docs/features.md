@@ -581,6 +581,7 @@ Nothing works until **Enable cheats** is on. While it is off, the other rows are
 |---|---|---|
 | God mode | Death takes no damage. | Cheats > **God mode** (off by default) `[Cheats] GodMode` |
 | Infinite wrath | Wrath stays full. | Cheats > **Infinite wrath** (off by default) `[Cheats] InfiniteWrath` |
+| Infinite Reaper energy | The Reaper energy stays full: Reaper Form is always ready and doesn't run out. Press its buttons again to leave it. | Cheats > **Infinite Reaper energy** (off by default) `[Cheats] InfiniteReaper` |
 | Infinite potions | Potions and other consumables aren't used up. | Cheats > **Infinite potions** (off by default) `[Cheats] InfinitePotions` |
 | One-hit kills | Your hits kill regular enemies at once. For bosses there is a switch of its own: each hit ends the boss's current phase. | Cheats > **One-hit kills: enemies** (off by default) `[Cheats] OneHitKills`<br>**One-hit kills: bosses** (off by default) `[Cheats] OneHitKillsBosses` |
 | Unlimited horse stamina | Despair's dash meter never runs out. | Cheats > **Unlimited horse stamina** (off by default) `[Cheats] UnlimitedHorseStamina` |

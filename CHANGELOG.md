@@ -16,6 +16,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **The map says where missing collectibles are**: press **Toggle Hints** in the bar below the map (K, right stick click or a mouse click), and
   each row in the list ends with a short hint, for example `1 in The Drenchfort`, `2 in unexplored areas` or `1 on another floor`. Off at first; your
   choice is kept. Never the exact spot, and a dungeon you haven't found yet isn't named.
+- **Infinite Reaper energy** (Cheats, off by default): Reaper Form is always ready and doesn't run out.
 
 ### Fixes
 - **Freeze in the final fight**: a safeguard against the game's own freeze that players report after a scene of that fight. Death turned to a point on

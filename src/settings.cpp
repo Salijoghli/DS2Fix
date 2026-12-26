@@ -692,6 +692,7 @@ std::vector<Setting> Build() {
         };
         cheat(L"GodMode", "God mode", "Death takes no damage.");
         cheat(L"InfiniteWrath", "Infinite wrath", "Wrath stays full.");
+        cheat(L"InfiniteReaper", "Infinite Reaper energy", "The Reaper energy stays full: Reaper Form is always ready and doesn't run out.");
         cheat(L"InfinitePotions", "Infinite potions", "Using a potion (or any consumable) doesn't use it up.");
         cheat(L"OneHitKills", "One-hit kills: enemies", "Your hits kill regular enemies at once (not bosses).");
         cheat(L"OneHitKillsBosses", "One-hit kills: bosses",
