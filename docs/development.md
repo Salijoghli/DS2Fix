@@ -2704,10 +2704,12 @@ were not needed there.
 The box without a place also gives the world's zero point (0, 0, 2.3; or 1) for a while after the first scene, every frame: a direction away from the boss.
 A point more than 2000 units off the actor is replaced too (`focusfreeze::OnTarget`).
 
-**Open**: v1.1.0 never froze (5 fights with the keys held through the scenes, none of them with the NaN). With all other parts of DS2Fix off it froze in 5 of
-5. Switching half of the parts off: the NaN came with these off: introvideos to keybinds in the order of `InitHooks` (22 parts); one fight each, so only a
-hint. With everything on the box gives the zero point instead of NaN. Whether that ever makes Death shoot away from the boss was looked for and not seen: he
-faced the boss in all samples of a v1.1.0 fight.
+**Why v1.1.0 doesn't freeze: the gear switching (`fixes/gearscroll.cpp`)**. Parts switched off in groups, the same fight each time (lock-on, Redemption and
+attacks held through the scenes). With everything else on and only gearscroll off the NaN came 31 s into the fight, and without this fix the game hung 4 s
+after the scene at half health. The NaN or the hang came in all 11 fights with gearscroll off, in none of the 14 with it on (there the box gave only the zero
+point; six of them were v1.1.0, where only a hang would have shown). Not the cause: the camera part alone, the field of view (v1.1.0 at 1.0), the worker
+threads. How gearscroll prevents it isn't known (it hooks the active gear's setter and getter, the gear button's state and the pad's trigger); so this fix
+stays, whatever happens to that part. Not checked: v1.1.0 with the shipped controller settings, the game without DS2Fix.
 
 ### How the minimap markers work (wide screens, #20)
 
