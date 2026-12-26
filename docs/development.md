@@ -1565,6 +1565,11 @@ step used; the smaller step adds "the smaller step: most shaded tiles together".
 frame is dark logs one `brighter` step when it first engages. Open: with the volume fix on, one darker step was logged on
 foot at the crag (42.5 -> 22.1, camera 15307,-705,13030, yaw -19, pitch 17) and not seen again on the repeat.
 
+**Not every line is a light.** In DLC2_Rm10 (6976,-1664,195), between the pillars at the top of the stairs, a camera turn logs steps of x1.8 to x2 at yaw
+126 and -126. Pictures around the step: the game's camera moves past the pillar in one go (57 to 59 units between two pictures half a degree
+apart), so a dark pillar that filled a third of the picture is gone; the light on the walls is the same before and after. One zone was active
+over the whole turn. The line itself said "camera moved 2 units", so it doesn't rule out a camera jump: look at the pictures first.
+
 ## Camera
 
 ### How the camera editor works
