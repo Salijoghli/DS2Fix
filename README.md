@@ -19,6 +19,7 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 | ![Mod Settings page](images/mod-settings.jpg)<br>**Mod Settings**: everything can be changed inside the game | ![Photo mode](images/photo-mode.jpg)<br>**Photo mode**: free camera, filters, PNG screenshots |
 | ![World map](images/world-map.jpg)<br>**World map**: zoom, waypoints and collectibles with counts | ![Item panel](images/item-panel.jpg)<br>**Item panels** explain every special ability |
 | ![Boss rematch list](images/boss-rematch.jpg)<br>**Boss rematch**: twelve bosses, against your own best time | ![Possessed armor in the inventory](images/possessed-armor.jpg)<br>**Possessed armor** levels up like possessed weapons |
+| ![Blackroot's stones with the list of combinations](images/blackroot-stones.jpg)<br>**Blackroot** shows what the stones give, before you trade them (here with **Letters on stones** on) | ![Directions in the Soul Arbiter's Maze book](images/maze-directions.jpg)<br>**The Soul Arbiter's Maze**: the book shows the way for every scroll you have found |
 | ![Camera editor](images/camera-editor.jpg)<br>**Camera editor**: field of view, distance and height, live | ![Salvation on Earth](images/salvation.jpg)<br>**Pickup guns**: no recoil, steady aim |
 
 <details>
@@ -27,21 +28,20 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 | | |
 |---|---|
 | ![Aiming Redemption](images/aiming.jpg)<br>**Aiming**: the camera stays back, with a small fixed aim circle | ![Pause menu](images/pause-menu.jpg)<br>**Pause menu**: restart from checkpoint, photo mode, Mod Settings |
-| ![Accessibility settings](images/accessibility.jpg)<br>**Accessibility**: colour-blind filter, sound captions, narration, button mashing, text size | ![Key combos on the Key Bindings screen](images/key-combos.jpg)<br>**Key combos**: Shift, Ctrl or Alt with a key or mouse button |
-
-| ![An item marked as junk](images/junk.jpg)<br>**Junk**: mark items and sell them all at once | |
+| ![Key combos on the Key Bindings screen](images/key-combos.jpg)<br>**Key combos**: Shift, Ctrl or Alt with a key or mouse button | ![An item marked as junk](images/junk.jpg)<br>**Junk**: mark items and sell them all at once |
+| ![A Lost Relic in Ostegoth's shop](images/ostegoth-relic.jpg)<br>**Ostegoth** shows what a Lost Relic gives before you sell it | |
 
 </details>
 
 <details>
-<summary>Every Mod Settings tab</summary>
+<summary>The other Mod Settings tabs</summary>
 
 | | |
 |---|---|
-| ![Graphics tab](images/mod-settings.jpg)<br>**Graphics** | ![Camera tab](images/settings-camera.jpg)<br>**Camera** |
-| ![Controller tab](images/settings-controller.jpg)<br>**Controller** | ![Interface tab](images/settings-interface.jpg)<br>**Interface** |
-| ![General tab](images/settings-general.jpg)<br>**General** | ![Cheats tab](images/settings-cheats.jpg)<br>**Cheats** |
+| ![Camera tab](images/settings-camera.jpg)<br>**Camera** | ![Controller tab](images/settings-controller.jpg)<br>**Controller** |
+| ![Interface tab](images/settings-interface.jpg)<br>**Interface** | ![General tab](images/settings-general.jpg)<br>**General** |
 | ![Accessibility tab](images/accessibility.jpg)<br>**Accessibility** | ![Accessibility tab, lower part](images/settings-accessibility-2.jpg)<br>**Accessibility**, lower part |
+| ![Cheats tab](images/settings-cheats.jpg)<br>**Cheats** | |
 
 </details>
 
