@@ -54,7 +54,9 @@
 //   ds2ColIco<t> / ds2ColTxt<t>  legend rows bottom left (hidden while the quest list is open): badge and
 //                "<type>  found / total" for the shown map with its dungeons (Relics / Stonebites add "(N of M turned in)").
 //                A row with missing ones that have no icon on the map shown ends in a hint in the game's gold, where they
-//                are ("1 in The Drenchfort", "2 in unexplored areas"; collecthintlogic.h, RefreshHints).
+//                are ("1 in The Drenchfort", "2 in unexplored areas"; collecthintlogic.h, RefreshHints). Off until the
+//                player turns the hints on: "Toggle Hints" in the bar at the bottom (K, right stick click or a click on
+//                it; navbar::SetExtra), there while the shown rows have hints. The choice is kept ([Collectibles] Hints).
 //   Badges (UiBadge): the map badge drawn in the movie, 22 units: rim and disc as vector circles in the map badge's
 //   colours, the icon (img://<package>/<texture>, the way the inventory loads item icons, smoothed) masked to the
 //   disc. Its sources are tried in order, 2 s each (pickup art, small icon, then the gold quest circle).
@@ -79,11 +81,15 @@
 #include "config.h"
 #include "fixes/cheats.h"
 #include "fixes/collectibles_list.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/navbar.h"
 #include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
 #include "gfx.h"
+#include "input.h"
 #include "legendrowlogic.h"
 #include "log.h"
 #include "mapiconlogic.h"
@@ -101,6 +107,7 @@ static_assert(kTypes == 6, "test::Stats arrays");
 enum FoundMode { kDim, kHide, kShow };
 std::atomic<bool> g_show[kTypes];
 std::atomic<int> g_foundMode{kHide};
+std::atomic<bool> g_hintsOn{false};  // the legend rows end in their hints ([Collectibles] Hints, "Toggle Hints" on the map)
 
 // ---- icons
 // Sources per icon, best first: the item's 256 px pickup art (its PickupIcon; the game looks a PickupIcon without a
@@ -1342,6 +1349,67 @@ void UpdateProbe(void* root) {
     }
 }
 
+// ---- "Toggle Hints" in the map's bar
+constexpr const char* kToggleLabel = "Toggle Hints";
+constexpr const char* kMapWindow = "ui_inventory/Chronicle_Quest";
+void* g_toggleWindow = nullptr;            // game thread: the map window whose bar shows the prompt
+std::atomic<bool> g_toggleReady{false};    // the prompt shows and no popup is in front: K / right stick click count
+std::atomic<bool> g_togglePress{false};    // pressed (window / pad thread), handled at the map's next draw
+
+void HideToggle() {
+    if (g_toggleWindow) navbar::ClearExtra(kToggleLabel);
+    g_toggleWindow = nullptr;
+    g_toggleReady = false;
+    g_togglePress = false;
+}
+
+// Per map draw; `any`: the shown rows have hints.
+void UpdateToggle(void* root, bool any) {
+    void* window = gamestate::ActiveWindowNow();
+    const char* name = window ? gamestate::WindowName(window) : nullptr;
+    const bool popup = gamestate::OverlayWindowNow() != nullptr;
+    if (!any || (!popup && (!name || _stricmp(name, kMapWindow) != 0))) {
+        HideToggle();
+        return;
+    }
+    if (!popup) {
+        g_toggleWindow = window;
+        navbar::SetExtra(kToggleLabel, "K", 'K');
+    }
+    g_toggleReady = !popup;
+    if (!g_togglePress.exchange(false) || popup) return;
+    const bool on = !g_hintsOn.load();
+    g_hintsOn = on;
+    config::SetBool(L"Collectibles", L"Hints", on);
+    gfx::Value a[2] = {gfx::Value::Bool(true),
+                       gfx::Value::String(on ? "UI_B_button_action_icon_on" : "UI_B_button_action_icon_off")};
+    gfx::Invoke(root, "_root.PlaySound", a, 2);
+    logger::Info("Collectibles: hints turned {}", on ? "on" : "off");
+}
+
+// The map isn't drawn any more once another page or the game is in front: take the prompt away then.
+void OnTick() {
+    if (g_toggleWindow && !gamestate::OverlayWindowNow() && gamestate::ActiveWindowNow() != g_toggleWindow) HideToggle();
+}
+
+bool ToggleListening() { return g_toggleReady.load() && worldmap::IsOpen() && input::IsGameActive() && !input::TextEntry(); }
+
+void OnKey(RAWKEYBOARD& k) {  // window thread
+    static bool down = false;
+    if (k.VKey != 'K') return;
+    const bool press = !(k.Flags & RI_KEY_BREAK), fresh = press && !down;
+    down = press;
+    if (fresh && ToggleListening() && !input::KeyDown(VK_MENU) && !input::KeyDown(VK_CONTROL)) g_togglePress = true;
+}
+
+void OnPad(DWORD user, WORD& buttons) {
+    static WORD last[XUSER_MAX_COUNT] = {};
+    if (user >= XUSER_MAX_COUNT) return;
+    const WORD fresh = buttons & ~last[user];
+    last[user] = buttons;
+    if ((fresh & XINPUT_GAMEPAD_RIGHT_THUMB) && ToggleListening()) g_togglePress = true;
+}
+
 void UpdateUi(void* root) {
     if (root != g_uiRoot) {
         g_uiRoot = root;
@@ -1425,6 +1493,7 @@ void UpdateUi(void* root) {
         where = g_hints;
         ReleaseSRWLockShared(&g_hintsLock);
     }
+    const bool hintsOn = g_hintsOn;
     if (mi >= 0 && !questOpen) {
         for (int t = 0; t < kTypes; ++t) {
             if (!g_show[t].load()) continue;
@@ -1441,22 +1510,25 @@ void UpdateUi(void* root) {
             if (where.map == mi) {
                 std::string hint = HintText(where, t);
                 if (!hint.empty()) {
-                    text[t] += "   ";
-                    hintAt[t] = collecthintlogic::Units(text[t]);
-                    text[t] += hint;
+                    if (hintsOn) {
+                        text[t] += "   ";
+                        hintAt[t] = collecthintlogic::Units(text[t]);
+                        text[t] += hint;
+                    }
                     hints += (hints.empty() ? "" : "\n") + std::string(d::kTypes[t].label) + ": " + hint;
                 }
             }
             ++rows;
         }
     }
+    UpdateToggle(root, !hints.empty());
     int before = g_legendRowState.Mask();
     LayoutRows(root, g_legendBadge, "ds2ColTxt%d", g_legendRowState, text, kLegendX + kUiBadge / 2, kLegendBottom,
                true, 0, hintAt);
     if (rows > 0 && hints != g_lastHints) {
         std::string flat = hints.empty() ? "none" : hints;
         std::replace(flat.begin(), flat.end(), '\n', ';');
-        logger::Info("Collectibles: hints on {}: {}", d::kMaps[mi].name, flat);
+        logger::Info("Collectibles: hints on {} ({}): {}", d::kMaps[mi].name, hintsOn ? "shown" : "off", flat);
         g_lastHints = hints;
     }
     if (g_legendRowState.Mask() != before) {
@@ -1486,6 +1558,7 @@ void OnDraw(void* root) {
 void Reload() {
     bool show = config::GetBool(L"Collectibles", L"Show", true);
     for (int t = 0; t < kTypes; ++t) g_show[t] = show;
+    g_hintsOn = config::GetBool(L"Collectibles", L"Hints", false);
     std::wstring m = config::GetString(L"Collectibles", L"Collected");
     g_foundMode = _wcsicmp(m.c_str(), L"Dim") == 0 ? kDim : _wcsicmp(m.c_str(), L"Show") == 0 ? kShow : kHide;
 }
@@ -1511,6 +1584,9 @@ void Install() {
         }
     waypoint::AddIconPassListener(&OnIconPass);
     hud::AddDrawListener(&OnDraw);
+    framelimiter::AddTickListener(&OnTick);
+    input::AddKeyFilter(&OnKey);
+    input::AddPadFilter(&OnPad);
     logger::Info("Collectibles: installed ({} collectibles on {} maps, {} dungeon maps grouped on their overworld: "
                  "pages {}, relics {}, stonebites {}, gnomes {}, chests {}, coins {})",
                  kSpotCount, kMapCount, grouped, total[0], total[1], total[2], total[3], total[4], total[5]);

@@ -28,6 +28,8 @@ bool ShowingPrompts();
 // Game thread. One prompt of DS2Fix's beside the game's own, on the right: the right stick click's picture on a controller, a key
 // picture with `key` on it otherwise; a click on it sends `vk`. An empty label takes it away. Bars of a popup are left alone.
 void SetExtra(const std::string& label, const char* key, int vk);
+// Takes that prompt away if it is the one with this label (another feature's stays).
+void ClearExtra(const std::string& label);
 // The prompts of the bar drawn last, as the "NavBar: prompts in" log line lists them; and the game's prompts of the
 // first bar SetPrompts took (the same format), "" if none.
 std::string PromptsShown();
