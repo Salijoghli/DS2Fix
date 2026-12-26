@@ -2706,8 +2706,8 @@ A point more than 2000 units off the actor is replaced too (`focusfreeze::OnTarg
 
 **Why v1.1.0 doesn't freeze: the gear switching (`fixes/gearscroll.cpp`)**. Parts switched off in groups, the same fight each time (lock-on, Redemption and
 attacks held through the scenes). With everything else on and only gearscroll off the NaN came 31 s into the fight, and without this fix the game hung 4 s
-after the scene at half health. The NaN or the hang came in all 11 fights with gearscroll off, in none of the 14 with it on (there the box gave only the zero
-point; six of them were v1.1.0, where only a hang would have shown). Not the cause: the camera part alone, the field of view (v1.1.0 at 1.0), the worker
+after the scene at half health. The NaN or the hang came in all 11 fights with gearscroll off, in none of the 16 with it on (nine of them, the six with v1.1.0
+among them, would only have shown a hang; four stopped before the scene at half health). Not the cause: the camera part alone, the field of view (v1.1.0 at 1.0), the worker
 threads. How gearscroll prevents it isn't known (it hooks the active gear's setter and getter, the gear button's state and the pad's trigger); so this fix
 stays, whatever happens to that part. Not checked: v1.1.0 with the shipped controller settings, the game without DS2Fix.
 
