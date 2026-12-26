@@ -128,7 +128,6 @@ constexpr const char* kTitle = "Mod Settings";
 namespace ml = modpagelogic;
 // Tab icons: the game's four at x 161, 216, 271, 326 (y 189), ours at modpagelogic kSel*; the right arrow button 64 px
 // after the last.
-constexpr double kRightButtonGap = 64;
 // The Game pane's own rows (sprite 69), hidden in our copies.
 constexpr const char* kGameRows[] = {"m_AimSensitivity", "m_AutoCollect", "m_DamageIndicators",
                                      "m_Rumble",         "m_InvertAxis",  "m_Difficulty",
@@ -495,7 +494,7 @@ void FitPadIcon(Row& r, int side, double w, double h) {
     const ml::Kind kind = r.slider ? ml::Kind::Slider : ml::Kind::Toggle;
     const double sx = ml::ClipScale(kind), sy = ml::ClipScaleY(kind);
     const auto gear = SettingOf(r).padGear ? GearIconsNow() : ::padbinds::GearIcons{};
-    ml::Rect box = gear.n ? ml::PadIconOfGear(gear.button, side, gear.plus) : r.slider ? ml::PadIconOf(side == 1) : ml::PadIconOfToggle();
+    ml::Rect box = gear.n ? ml::PadIconOfGear(gear.button, side, gear.plus) : r.slider ? ml::PadIconOf(side == 1) : ml::PadIconOfToggle(r.padIcon[side]);
     ml::Rect at = ml::FitDrawn(box, g_padSource >= 0 ? ml::PadIconDrawn(r.padIcon[side]) : ml::Rect{0, 0, 1, 1}, w, h);
     std::string clip = PadClip(r, side);
     SetNum(clip + "._xscale", 100 * at.w() / w / sx);
@@ -750,10 +749,15 @@ ml::Rect g_tipRect;            // where the tooltip is (stage), for the probe
 // or the mouse is on it.
 struct TabIcon {
     int tab = 0;  // 0-based
-    std::string normal, lit;
+    std::string normal, lit;  // lit empty: one of the game's icons, which lights up by itself
     int litShown = -1;
 };
 std::vector<TabIcon> g_icons;
+// The two kinds of icons made alike: the game's (grey about 45 of 255 while not selected) brighter, the character menu's (about
+// 150) darker, their purple light the blue of the game's.
+constexpr double kGameIconBright = 2.2, kCategoryIconDim = 0.6;
+constexpr double kCategoryLit[3] = {0.4, 0.72, 1.15};
+void Tint(const std::string& clip, double red, double green, double blue);
 
 double TextWidth(const char* text) {
     SetStr(std::string(kTipText) + ".text", text);
@@ -882,6 +886,11 @@ void UpdateIcons(int current, int overIcon) {
         int lit = ic.tab == current || ic.tab == overIcon ? 1 : 0;
         if (lit == ic.litShown) continue;
         ic.litShown = lit;
+        if (ic.lit.empty()) {  // the game's, nearly black while not selected: as bright as the others
+            const double m = lit ? 1 : kGameIconBright;
+            Tint(ic.normal, m, m, m);
+            continue;
+        }
         SetBool(ic.lit + "._visible", lit != 0);
         SetBool(ic.normal + "._visible", lit == 0);
     }
@@ -1141,39 +1150,41 @@ bool StageBounds(const std::string& clip, double& l, double& r) {
     return ok && Num(tmp + ".xMin", l) && Num(tmp + ".xMax", r) && r > l;
 }
 
-// The strip's box is drawn for the game's four tabs: its dark part ends at modpagelogic::kStripDarkEnd of its image's
-// width (stage x 434; in game 2026-12-07 the seventh icon sat just past it). It is stretched to the right (its left end
-// kept) until the dark part reaches past the last icon and the pad's right arrow button.
+// The strip's box is drawn for the game's four tabs. It is placed and stretched so that its dark part holds all icons and,
+// with controller prompts, both arrow buttons (modpagelogic::StripSpan).
 void WidenTabStrip(int tabs) {
     if (g_stripBox.empty() || tabs < 1) return;
-    double l = 0, r = 0;
+    double l = 0, r = 0, lk = 0, rk = 0, to = 0;
     if (!StageBounds(g_stripBox, l, r)) {
         logger::Info("Mod Settings: tab strip NOT widened (its box's bounds unknown)");
         return;
     }
-    double bl = 0, br = 0;
-    StageBounds(std::string(kPage) + ".m_RightCategoryButton", bl, br);
-    const double need = ml::StripNeed(ml::IconRight(tabs - 1), br, input::GamePromptsPad());
-    double f = ml::StripStretch(l, r, need);
-    double sx = 100;
+    const bool pad = input::GamePromptsPad() && StageBounds(std::string(kPage) + ".m_LeftCategoryButton", lk, to) &&
+                     StageBounds(std::string(kPage) + ".m_RightCategoryButton", rk, to);
+    const ml::Span want = ml::StripPlace(ml::StripSpan(tabs, lk, rk, pad));
+    double sx = 100, x = 0, ss = 100;
     Num(g_stripBox + "._xscale", sx);
-    if (f > 1) {
-        double x = 0;
-        Num(g_stripBox + "._x", x);
-        SetNum(g_stripBox + "._xscale", sx * f);
-        double nl = 0, nr = 0;
-        if (StageBounds(g_stripBox, nl, nr)) {  // keep its left end where it was (the shift in the strip's units)
-            double ss = 100;
-            Num(InstanceAt(kPage, 1) + "._xscale", ss);
-            SetNum(g_stripBox + "._x", x + (l - nl) * 100 / (ss > 1 ? ss : 100));
-        }
-    }
+    Num(g_stripBox + "._x", x);
+    Num(InstanceAt(kPage, 1) + "._xscale", ss);
+    SetNum(g_stripBox + "._xscale", sx * (want.r - want.l) / (r - l));
     double nl = l, nr = r;
+    if (StageBounds(g_stripBox, nl, nr)) SetNum(g_stripBox + "._x", x + (want.l - nl) * 100 / (ss > 1 ? ss : 100));  // the strip's units
     StageBounds(g_stripBox, nl, nr);
-    logger::Info("Mod Settings: tab strip box {:.0f}..{:.0f} (dark to {:.0f}) {} {:.2f}x: {:.0f}..{:.0f} (dark to "
-                 "{:.0f}), last icon ends {:.0f}, right arrow {:.0f}..{:.0f}",
-                 l, r, ml::StripDarkRight(l, r), f > 1 ? "stretched" : "kept", f, nl, nr, ml::StripDarkRight(nl, nr),
-                 ml::IconRight(tabs - 1), bl, br);
+    logger::Info("Mod Settings: tab strip box {:.0f}..{:.0f} -> {:.0f}..{:.0f}, last icon ends {:.0f}, arrow buttons {}", l, r, nl, nr,
+                 ml::IconRight(tabs - 1), pad ? std::format("at {:.0f} and {:.0f}", lk, rk) : std::string("not shown"));
+}
+
+// Multiplies a clip's colours (the object transform.colorTransform hands out is a copy: changed, then given back).
+void Tint(const std::string& clip, double red, double green, double blue) {
+    const std::string tmp = std::string(kPage) + ".ds2fixTint";
+    gfx::Value ct;
+    if (gfx::GetValue(g_root, "_root.transform.colorTransform", ct) && IsObject(ct) && gfx::SetValue(g_root, tmp.c_str(), ct)) {
+        SetNum(tmp + ".redMultiplier", red);
+        SetNum(tmp + ".greenMultiplier", green);
+        SetNum(tmp + ".blueMultiplier", blue);
+        gfx::SetValue(g_root, (clip + ".transform.colorTransform").c_str(), ct);
+    }
+    gfx::ReleaseValue(ct);
 }
 
 // Shows the character menu's category icon `label` (CategoryIconMC / CategoryIconMC2: normal and lit, from
@@ -1215,6 +1226,8 @@ bool AttachCategoryIcon(int k, const char* label, TabIcon& out, std::string& why
     out.normal = page + "." + names[0];
     out.lit = page + "." + names[1];
     out.litShown = 0;
+    Tint(out.normal, kCategoryIconDim, kCategoryIconDim, kCategoryIconDim);
+    Tint(out.lit, kCategoryLit[0], kCategoryLit[1], kCategoryLit[2]);
     logger::Info("Mod Settings: tab icon {} is the character menu's '{}' icon ({:.0f} / {:.0f} px wide)", k + 1, label,
                  width[0], width[1]);
     return true;
@@ -1235,8 +1248,8 @@ bool BuildSelectors(const std::vector<const char*>& groups) {
                                   {"Controller", 1, nullptr},
                                   {"Interface", 0, "quest"},
                                   {"General", 3, nullptr},
-                                  {"Accessibility", 0, "character"},
-                                  {"Cheats", 0, "stats"}};
+                                  {"Accessibility", 0, "stats"},
+                                  {"Cheats", 0, "character"}};
     static const char* kNames[] = {"", "controller", "UI", "speaker", "monitor"};
     g_icons.clear();
     std::string cur[5];
@@ -1258,6 +1271,7 @@ bool BuildSelectors(const std::vector<const char*>& groups) {
             cur[game] = target;
             used[game] = true;
             what = kNames[game];
+            g_icons.push_back({k - 1, std::string(kPage) + "." + target, "", -1});
         } else {
             gfx::Call(g_root, std::string(kPage) + "." + cur[game] + ".duplicateMovieClip",
                       {gfx::Value::String(target.c_str()), gfx::Value::Number(400 + k)});
@@ -1280,8 +1294,9 @@ bool BuildSelectors(const std::vector<const char*>& groups) {
     }
     for (int i = 1; i <= 4; ++i)
         if (!used[i]) SetBool(std::string(kPage) + "." + cur[i] + "._visible", false);
-    SetNum(std::string(kPage) + ".m_RightCategoryButton._x",
-           ml::kSelX + ml::kSelStep * (groups.size() - 1) + kRightButtonGap);
+    double lk = 112;
+    Num(std::string(kPage) + ".m_LeftCategoryButton._x", lk);
+    SetNum(std::string(kPage) + ".m_RightCategoryButton._x", ml::RightKeyX(lk, static_cast<int>(groups.size())));
     logger::Info("Mod Settings: tab icons {}", icons);
     return true;
 }

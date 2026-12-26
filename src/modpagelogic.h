@@ -74,22 +74,30 @@ constexpr double kStripY = 131.1, kStripRaise = 36, kCategoryButtonY = 198;
 // before the image does (kStripDarkEnd), so for seven tabs the box is stretched (WidenTabStrip).
 constexpr double kStripBoxL = 19, kStripBoxR = 531;
 inline double IconRight(int k) { return kSelX + kSelStep * k + kSelSize; }  // tab icon k's (0-based) right edge
-// The strip box's image is wider than its dark part, which ends at this fraction of the image's width (measured in game
-// 2026-12-07: image 19..531 on the stage, dark to 434). The box is stretched (left end kept) so that its dark part
-// reaches kStripPad past the last tab icon's box (and the right arrow button).
-constexpr double kStripDarkEnd = 0.81, kStripPad = 6;
-// Right end the dark part has to reach: past the last icon and, with controller prompts, the right arrow button (LT / RT);
-// with keyboard prompts that button is not drawn, and its place would be an empty end of the strip.
-inline double StripNeed(double lastIconRight, double arrowRight, bool padPrompts) {
-    return (padPrompts ? std::max(lastIconRight, arrowRight) : lastIconRight) + kStripPad;
+// The strip box's image is wider than its dark part, which starts and ends at these fractions of it (measured in game: image
+// 19..531 dark to 434; image 19..700 dark from 150). The box is placed and stretched so that its dark part spans StripSpan.
+constexpr double kStripDarkStart = 0.19, kStripDarkEnd = 0.81, kStripPad = 6;
+// The pad's arrow buttons are 64 px clips; their picture (LT / RT) is this part of them.
+constexpr double kLeftKeyL = 3, kLeftKeyR = 35, kRightKeyL = 2, kRightKeyR = 31, kKeyPad = 10;
+// The right one's x: its picture as far from the last icon's as the left one's is from the first icon's.
+constexpr double kIconInset = 16;  // an icon's picture starts and ends about this far inside its 64 px
+inline double RightKeyX(double leftKeyX, int tabs) {
+    double gap = kSelX + kIconInset - (leftKeyX + kLeftKeyR);
+    return IconRight(tabs - 1) - kIconInset + gap - kRightKeyL;
 }
-inline double StripDarkRight(double l, double r) { return l + (r - l) * kStripDarkEnd; }
-// The x scale factor (>= 1) that takes the dark part of a box spanning l..r to `need`.
-inline double StripStretch(double l, double r, double need) {
-    double dark = StripDarkRight(l, r) - l;
-    if (dark <= 0 || need <= l) return 1;
-    double f = (need - l) / dark;
-    return f > 1 ? std::min(f, 1.5) : 1;
+struct Span {
+    double l, r;
+};
+// What the dark part has to hold: with controller prompts both arrow buttons too, else the icons only (the buttons aren't
+// drawn then; its start stays the game's).
+inline Span StripSpan(int tabs, double leftKeyX, double rightKeyX, bool padPrompts) {
+    if (padPrompts) return {leftKeyX + kLeftKeyL - kKeyPad, rightKeyX + kRightKeyR + kKeyPad};
+    return {148, IconRight(tabs - 1) + kStripPad};
+}
+// The box image's place for that dark part.
+inline Span StripPlace(Span dark) {
+    double w = (dark.r - dark.l) / (kStripDarkEnd - kStripDarkStart), l = dark.l - kStripDarkStart * w;
+    return {l, l + w};
 }
 constexpr double kRaisedListTop = kListBottom - 9 * kSlot;  // 215.25: under the raised box (its dark part ends at 209)
 // A heading text's width when the movie can't be asked (the probe reads textField.textWidth): an estimate.
@@ -125,11 +133,14 @@ inline Rect PadIconOf(bool chosen) {
 }
 // A controller action row (Setting::padAction, a checkbox row whose checkbox isn't shown): the button's icon at the
 // right end of the row's body, a little taller than the 28 px body (rows are kSlot apart). Relative to the clip (scale 1).
-constexpr double kPadBoxW = 40, kPadBoxH = 30;
-inline Rect PadIconOfToggle() {
+// The trigger keys are tall and narrow: at the others' height they came out smallest (2026-12-26), so they are taller.
+constexpr double kPadBoxW = 40, kPadBoxH = 30, kPadTriggerH = 40;
+inline Rect PadIconOfToggle(int b) {
+    namespace pr = accessinput::padremap;
+    const double h = b == pr::LT || b == pr::RT ? kPadTriggerH : kPadBoxH;
     constexpr double mid = 14;
     double r = kToggleBody.r - 4;
-    return {r - kPadBoxW, mid - kPadBoxH / 2, r, mid + kPadBoxH / 2};
+    return {r - kPadBoxW, mid - h / 2, r, mid + h / 2};
 }
 // The part of a game icon that is drawn (0..1 of its texture; the rest is clear): the icons are fitted by it. b: a
 // padremap::Button.
@@ -146,15 +157,16 @@ inline Rect PadIconDrawn(int b) {
         default: return {0, 0, 1, 1};
     }
 }
-// The gear row's icons (Setting::padGear, a slider row): the i-th of `b`, after its text ("Gear buttons:", 143 px in game) on
-// the label line, each as wide as its picture, the same gap between all; a + after the first. PadPlusOf: that +'s square.
-constexpr double kGearIconW = 36, kGearIconH = 25, kGearPlus = 10, kGearGap = 6, kGearTextW = 152;
+// The gear row's icons (Setting::padGear, a slider row): the i-th of `b` (-1: no more), at the end of
+// the label line like the other rows' icons, each as wide as its picture, the same gap between all; a + after the first. PadPlusOf: that +'s square.
+constexpr double kGearIconW = 36, kGearIconH = 25, kGearPlus = 10, kGearGap = 6, kGearEnd = 12;
 inline double GearIconW(int b) {
     const Rect d = PadIconDrawn(b);  // square textures
     return std::min(kGearIconW, kGearIconH * d.w() / d.h());
 }
 inline Rect PadIconOfGear(const int* b, int i, bool plus) {
-    double mid = kLabelMidY * kSliderScaleY, l = BodyOf(Kind::Slider).l + kGearTextW;
+    double mid = kLabelMidY * kSliderScaleY, l = BodyOf(Kind::Slider).r - kGearEnd;
+    for (int k = 0; k < 3 && b[k] >= 0; ++k) l -= GearIconW(b[k]) + (k ? kGearGap : 0) + (plus && k == 0 ? kGearPlus + kGearGap : 0);
     for (int k = 0; k < i; ++k) l += GearIconW(b[k]) + kGearGap + (plus && k == 0 ? kGearPlus + kGearGap : 0);
     return {l, mid - kGearIconH / 2, l + GearIconW(b[i]), mid + kGearIconH / 2};
 }
