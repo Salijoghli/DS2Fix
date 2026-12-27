@@ -26,6 +26,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   weapon, **All looks**): **Save look** keeps the look, a click on a set puts it on, **Delete** in the bar below takes it away. While playing, a
   key (General > Appearance) or LB + D-pad (Controller) goes on to the next one; both are off until you choose them. Your items and their stats
   stay as they are, and looks you picked by hand aren't lost: they stay as Unsaved look.
+- **Rotate** under Death in the inventory: hold an arrow, drag him, or use the right stick. Turning him worked before, but nothing showed it.
 - **Explanations in Mod Settings with a controller**: stay on a row for a second and its short explanation shows, as with the mouse. It goes away
   when you move on.
 - **Infinite Reaper energy** (Cheats, off by default): Reaper Form is always ready and doesn't run out.

@@ -20,6 +20,9 @@
 // front again then. Only while the inventory grid page is the active window (itemhelp::InventoryOpen) and the DS2Fix
 // menu is closed.
 //
+//   - A hint under Death says so, "< Rotate >", with the right stick's picture while the game shows controller prompts; its arrows turn him
+//     while the mouse button is held on them. Not while items are sacrificed (the page has no room for him then).
+//
 // Room above the head: the game's doll camera (level, 45 degree FOV, distance 90 / height 30 at the start) has no room
 // for the Abyssal shoulder's horns on Death's head: their tips ended in a flat line at the picture's top. After the
 // game's update DS2Fix moves the eye back and up so the view shows 10 % more above and the same bottom edge (feet stay
@@ -32,7 +35,9 @@
 
 #include <windows.h>
 #include <xinput.h>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -45,6 +50,7 @@
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
 #include "gfx.h"
+#include "gfxdraw.h"
 #include "input.h"
 #include "log.h"
 #include "memory.h"
@@ -84,6 +90,9 @@ dl::Drag g_drag;
 double g_pendingYaw = 0;   // from the drag, taken by the next doll update
 void* g_loggedDoll = nullptr;
 int g_dragLogs = 0;
+double g_hintHalf = 0;  // half the hint's width, 0 while it isn't shown
+int g_arrow = 0;        // the arrow held with the mouse
+bool g_wasDown = false;
 
 template <class T>
 T& Field(void* p, int off) {
@@ -111,13 +120,78 @@ bool OnClickable(void* root, double x, double y) {
     return false;
 }
 
+const std::string kHint = std::string(kPage) + ".ds2fixTurn";
+constexpr const char* kHintModel = "_root.m_PageMC.m_ItemSelection.m_ItemHeader.textField";
+constexpr const char* kStickArt[] = {"img://ui_buttons_x360/ui_Button_R3", "img://ui_buttons_steam/ui_Button_R3",
+                                     "img://ui_buttons_xbox/ui_Button_R3"};
+
+void Arrow(void* root, const std::string& clip, int side) {  // pointing to `side`, its base at 0
+    gfx::Call(root, clip + ".beginFill", {gfx::Value::Number(0xD8D8D8), gfx::Value::Number(100)});
+    auto at = [&](const char* fn, double x, double y) { gfx::Call(root, clip + fn, {gfx::Value::Number(x * side), gfx::Value::Number(y)}); };
+    at(".moveTo", 0, 5), at(".lineTo", dl::kArrowW, dl::kHintH / 2), at(".lineTo", 0, dl::kHintH - 5), at(".lineTo", 0, 5);
+    gfx::Call(root, clip + ".endFill");
+}
+
+// The hint: made once in each inventory movie, then placed for the prompts in use.
+void Hint(void* root) {
+    double v = 0, feed = 0;
+    g_hintHalf = 0;
+    if (!gfxdraw::Num(root, kHint + "._x", v)) {
+        gfxdraw::Clip(root, kPage, "ds2fixTurn", 6);
+        gfxdraw::Set(root, kHint + "._x", dl::kHintX);
+        gfxdraw::Set(root, kHint + "._y", dl::kHintY);
+        if (!gfxdraw::Field(root, kHintModel, kHint, "t", 1, -90, 0, 180, "$MenuFontMedium", dl::kHintText, 0xD8D8D8, "left")) return;
+        gfx::SetString(root, (kHint + ".t.text").c_str(), "Rotate");
+        for (int i = 0; i < 3; ++i) {
+            const std::string a = kHint + ".a" + std::to_string(i);
+            gfxdraw::Clip(root, kHint, "a" + std::to_string(i), 2 + i);
+            gfxdraw::Clip(root, a, "img", 1);
+            gfx::Call(root, a + ".img.loadMovie", {gfx::Value::String(kStickArt[i])});
+            gfxdraw::Show(root, a, false);
+        }
+        gfxdraw::Clip(root, kHint, "l", 5), gfxdraw::Clip(root, kHint, "r", 6);
+        Arrow(root, kHint + ".l", -1), Arrow(root, kHint + ".r", 1);
+        logger::Info("DollRotate: hint under Death made");
+    }
+    gfxdraw::Num(root, "_root.g_FeedMode", feed);
+    const bool show = feed == 0;
+    gfxdraw::Show(root, kHint, show);
+    if (!show) return;
+    bool icon = false;
+    double w = 0, h = 0;
+    for (int i = 0; i < 3; ++i) {  // the game keeps only the pictures of the device in use; another one's is 1 x 1
+        const std::string a = kHint + ".a" + std::to_string(i);
+        const bool use = !icon && input::GamePromptsPad() && gfxdraw::Num(root, a + ".img._width", w) && gfxdraw::Num(root, a + ".img._height", h) &&
+                         w > 2 && h > 2;
+        if (use) {
+            double s = 100;
+            gfxdraw::Num(root, a + ".img._xscale", s);
+            s *= dl::kHintIcon / std::max(w, h);
+            if (std::fabs(std::max(w, h) - dl::kHintIcon) > 0.5) gfxdraw::Set(root, a + ".img._xscale", s), gfxdraw::Set(root, a + ".img._yscale", s);
+        }
+        gfxdraw::Show(root, a, use);
+        icon = icon || use;
+        if (use) v = i;
+    }
+    const auto p = dl::PlaceHint(gfxdraw::Width(root, kHint + ".t"), icon);
+    gfxdraw::Set(root, kHint + ".t._x", p.text - 2);  // a text field's own margin
+    if (icon) {
+        const std::string a = kHint + ".a" + std::to_string(static_cast<int>(v));
+        gfxdraw::Set(root, a + "._x", p.icon), gfxdraw::Set(root, a + "._y", (dl::kHintH - dl::kHintIcon) / 2 + 1);
+    }
+    gfxdraw::Set(root, kHint + ".l._x", -p.half - dl::kArrowGap), gfxdraw::Set(root, kHint + ".r._x", p.half + dl::kArrowGap);
+    g_hintHalf = p.half;
+}
+
 void Draw(void* root) {
     if (!Active()) {
         g_drag.Reset();
         g_pendingYaw = 0;
+        g_arrow = 0;
         return;
     }
     if (root != itemhelp::InventoryRoot()) return;
+    Hint(root);
     double px = 0, py = 0, sx = 100, sy = 100, mx = 0, my = 0;
     if (!gfx::GetNumber(root, "_root._xmouse", mx) || !gfx::GetNumber(root, "_root._ymouse", my) ||
         !gfx::GetNumber(root, "_root.m_PageMC._x", px) || !gfx::GetNumber(root, "_root.m_PageMC._y", py) ||
@@ -125,7 +199,17 @@ void Draw(void* root) {
         return;
     int button = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;  // the primary button
     bool down = input::KeyDown(button);
+    double popupOpen = 0;
+    const int over = sx > 1 && sy > 1 && !(gfx::GetNumber(root, kPopupVisible, popupOpen) && popupOpen != 0)
+                         ? dl::ArrowAt((mx - px) * 100 / sx, (my - py) * 100 / sy, g_hintHalf)
+                         : 0;
+    if (!down) g_arrow = 0;
+    else if (!g_wasDown) g_arrow = over;
+    g_wasDown = down;
+    gfxdraw::Set(root, kHint + ".l._alpha", over == -1 || g_arrow == -1 ? 100 : 65);
+    gfxdraw::Set(root, kHint + ".r._alpha", over == 1 || g_arrow == 1 ? 100 : 65);
     double dx = g_drag.Step(down, mx, [&] {
+        if (over) return false;
         if (!dl::Inside(dl::PictureRect(px, py, sx, sy), mx, my)) return false;
         if (!Visible(root, kPage)) return false;
         double popup = 0;
@@ -202,6 +286,7 @@ void Turn(void* doll, float dt) {
         }
         double add = g_pendingYaw;
         g_pendingYaw = 0;
+        if (g_arrow && dt > 0 && dt < 0.5f) add += g_arrow * dl::kArrowSpeed * dt;
         if (!Field<uint8_t>(doll, kInputOn) && input::IsGameActive()) {
             XINPUT_STATE st = {};
             if (input::ReadPad(0, &st) == ERROR_SUCCESS) {

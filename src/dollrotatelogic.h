@@ -28,6 +28,24 @@ inline Rect PictureRect(double pageX, double pageY, double xscale, double yscale
 }
 inline bool Inside(const Rect& r, double x, double y) { return x >= r.l && x < r.r && y >= r.t && y < r.b; }
 
+// The hint under Death, "< Rotate >": its middle and top in m_PageMC units (between his feet and the button bar), the text's size, the
+// controller's stick picture before the text, and the arrows at both ends, which turn him while the mouse button is held on them.
+constexpr double kHintX = 746, kHintY = 597, kHintText = 17, kHintH = 24, kHintIcon = 26, kHintGap = 6, kArrowGap = 12, kArrowW = 10;
+struct HintPlace {
+    double icon = 0, text = 0, half = 0;  // left edge of the picture and of the text from the middle; half the width of both
+};
+inline HintPlace PlaceHint(double textWidth, bool icon) {
+    const double w = textWidth + (icon ? kHintIcon + kHintGap : 0);
+    return {-w / 2, -w / 2 + (icon ? kHintIcon + kHintGap : 0), w / 2};
+}
+// The arrow under the pointer (m_PageMC units): -1 left, 1 right, 0 none. A little room around each.
+inline int ArrowAt(double x, double y, double half) {
+    const double dx = x - kHintX, a = std::fabs(dx);
+    if (half <= 0 || y < kHintY - 6 || y > kHintY + kHintH + 6 || a < half + kArrowGap / 2 || a > half + kArrowGap + kArrowW + 10) return 0;
+    return dx < 0 ? -1 : 1;
+}
+constexpr double kArrowSpeed = 125;  // degrees a second, the game's own stick speed
+
 // Stage units moved by the pointer -> degrees (the page may be scaled: a drag across the picture is one turn).
 inline double DragYaw(double dxStage, double xscale) {
     double sx = xscale / 100;

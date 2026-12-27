@@ -204,7 +204,7 @@ These are always on and have no settings.
 | Feature | What it does | Setting |
 |---|---|---|
 | Bigger inventory | Each gear category holds 42 items instead of 21. The save also loads without DS2Fix, but then a category with more than 21 items takes nothing new until you sell some. | Always on |
-| Turn Death | Drag Death with the left mouse button, or use the right stick, to turn him in the inventory. The picture also has room for tall shoulder armor. | Always on |
+| Turn Death | **Rotate** under Death in the inventory shows it: hold one of its arrows, drag Death with the left mouse button, or use the right stick. The picture also has room for tall shoulder armor. | Always on |
 | Death after a resolution change | Changing to a small resolution while playing no longer leaves the inventory without Death. | Always on |
 | Appearance | Death can wear the look of another armor set or weapon, and your equipped item keeps its stats. See [Armor and weapon appearance](#armor-and-weapon-appearance). | General > Appearance > **Appearance...** (button)<br>**Offer every look** (off by default) `[Appearance] AnyLook` |
 | Look sets | Five saved looks for armor and weapons, as tiles in the inventory's looks; a key or LB + D-pad goes on to the next one while playing. Your equipped items keep their stats. See [Look sets](#look-sets). | Inventory > **All looks**<br>General > Appearance > **Look sets** (key)<br>Controller > Switching gear > **Look sets** `[LookSets]` |

@@ -3560,6 +3560,10 @@ the per-category counts.
 `src/fixes/dollrotate.cpp`, logic in `src/dollrotatelogic.h` (tests `tests/test_dollrotate.cpp`), hook
 `patches::kPaperDollUpdate`.
 
+The hint under Death (`Hint`): a clip of its own in `m_PageMC` with the word, two drawn arrows and, while the game shows controller prompts, the
+picture of the right stick (`ui_Button_R3` of the pad package in memory; the other packages' pictures come back 1 x 1). A press on an arrow turns
+him at the game's stick speed while it is held; it starts no drag. Hidden while items are sacrificed (`_root.g_FeedMode`).
+
 **The game's own turning.** The inventory's 3D Death is the CharacterMenu's PaperDoll (vtable `0x1415DB718`, made by
 the script native createPaperDoll `0x14019E938`, kept at menu+0x208). createPaperDoll copies the menu's
 `PaperDollInitialZoom` (menu+0x1E0) to doll+0x1D8 and `PaperDollInitialYaw` (menu+0x1E4) to doll+0x1D4. The

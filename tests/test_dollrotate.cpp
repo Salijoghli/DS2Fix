@@ -132,3 +132,22 @@ TEST_CASE("doll camera: bad input leaves the game's camera") {
     DollCamera big = Headroom(90, 30, fov, 5), half = Headroom(90, 30, fov, kMaxTopExtra);
     CHECK(big.dist == doctest::Approx(half.dist));
 }
+
+TEST_CASE("doll: the hint under Death") {
+    using namespace dollrotate;
+    CHECK(kHintY + kHintH <= 625);  // above the button bar
+    auto p = PlaceHint(60, false);
+    CHECK(p.text == -30);
+    CHECK(p.half == 30);
+    p = PlaceHint(60, true);  // the stick's picture and the text together in the middle
+    CHECK(p.icon == -46);
+    CHECK(p.text == -14);
+    CHECK(p.half == 46);
+    const double y = kHintY + kHintH / 2;
+    CHECK(ArrowAt(kHintX - 46 - kArrowGap - 5, y, 46) == -1);
+    CHECK(ArrowAt(kHintX + 46 + kArrowGap + 5, y, 46) == 1);
+    CHECK(ArrowAt(kHintX, y, 46) == 0);              // on the word: a drag as anywhere on him
+    CHECK(ArrowAt(kHintX + 200, y, 46) == 0);
+    CHECK(ArrowAt(kHintX + 46 + kArrowGap + 5, y - 60, 46) == 0);
+    CHECK(ArrowAt(kHintX + kArrowGap, y, 0) == 0);  // not shown
+}
