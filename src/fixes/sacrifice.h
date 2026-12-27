@@ -61,4 +61,7 @@ bool SimulatePickup(void* item, bool vanilla);
 // Test only (dev possess= / itemdump=): the game's own possessItem on `item`, and what the item is made of.
 int PossessItem(void* item);  // 1 done, 0 the game refused, -1 not found / fault
 std::string Describe(void* item);
+// All stats of an item as text, with the numbers its panel shows (or without them, for one that grows with Death's level): the same text =
+// the same stats. Game thread.
+std::string Stats(void* item, bool numbers);
 }  // namespace fixes::sacrifice

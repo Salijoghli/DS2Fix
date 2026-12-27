@@ -9,8 +9,9 @@
 //   what a merchant pays (20 % of the item's value, item vtable +0x470).
 // - The same prompt is in the bar at a merchant's, who pays his full price for it (his "Sell?" box asks).
 // - A marked item that is equipped by then is skipped and keeps its mark.
-// - The marks are kept in DS2Fix_junk.txt next to the game (junklogic.h, Key: class, name, level, value). Nothing is ever
-//   marked or sold by itself.
+// - The marks are kept in DS2Fix_junk.txt next to the game (junklogic.h, Key: class, name, level, value and all stats, with how many of
+//   that kind are marked). One mark is one item: another one that looks alike stays, and an exact copy too. Nothing is ever marked or
+//   sold by itself; an item that leaves the inventory another way takes its mark along.
 #include "fixes/junk.h"
 
 #include <windows.h>
@@ -21,6 +22,8 @@
 #include <cctype>
 #include <cstdio>
 #include <format>
+#include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,6 +38,7 @@
 #include "fixes/itemhelp.h"
 #include "fixes/navbar.h"
 #include "fixes/rename.h"
+#include "fixes/sacrifice.h"
 #include "fixes/shop.h"
 #include "gfx.h"
 #include "gfxdraw.h"
@@ -45,6 +49,7 @@
 #include "menu/native.h"
 #include "patches.h"
 #include "scriptvm.h"
+#include "testinput.h"
 #include "timing.h"
 
 namespace fixes::junk {
@@ -122,8 +127,62 @@ bool Take(void* container, void* item) {
 }
 
 std::string KeyOf(void* item) {
-    return jl::Key(itemhelp::ItemClassName(item), rename::DisplayName(item), scriptvm::MemberText(item, "Level"), ValueOf(item),
-                   itemhelp::ScalesWithLevel(item));
+    const bool scales = itemhelp::ScalesWithLevel(item);
+    return jl::Key(itemhelp::ItemClassName(item), rename::DisplayName(item), scriptvm::MemberText(item, "Level"), ValueOf(item), scales,
+                   sacrifice::Stats(item, !scales));
+}
+
+// Every weapon, armour piece and talisman he has, equipped ones too, as the marks see them; junk[i]: items[i] is marked.
+struct Bag {
+    std::vector<rename::Held> items;
+    std::vector<jl::Entry> entries;
+    std::vector<bool> junk;
+    size_t Find(const void* item) const {
+        for (size_t i = 0; i < entries.size(); ++i)
+            if (entries[i].id == item) return i;
+        return entries.size();
+    }
+    bool Junk(const void* item) const {
+        const size_t i = Find(item);
+        return i < junk.size() && junk[i];
+    }
+};
+std::vector<jl::Entry> g_seen;  // the bag of the last look, for Marks::Left
+Bag Look(bool always = false) {
+    Bag bag;
+    if (!g_marks.Size() && !always) {
+        g_seen.clear();
+        return bag;
+    }
+    for (const rename::Held& h : rename::HeldItems())
+        if (rename::IsEquippable(h.item)) {
+            bag.items.push_back(h);
+            bag.entries.push_back({KeyOf(h.item), h.item});
+        }
+    if (g_marks.Left(g_seen, bag.entries)) {
+        Save();
+        logger::Info("Junk: a marked item is gone from the inventory; {} marked", g_marks.Size());
+    }
+    g_seen = bag.entries;
+    bag.junk = g_marks.Of(bag.entries);
+    return bag;
+}
+
+// Test sessions, when the inventory opens: how many items only look alike (class, name, level, value), with other stats.
+void Check() {
+    if (!testinput::Active()) return;
+    std::map<std::string, std::set<std::string>> kinds;  // v1.1.0's key -> the keys with the stats
+    std::map<std::string, int> copies;
+    int n = 0;
+    for (const rename::Held& h : rename::HeldItems()) {
+        if (!rename::IsEquippable(h.item)) continue;
+        const std::string key = KeyOf(h.item), alike = key.substr(0, key.rfind('|'));
+        ++n, ++copies[key];
+        if (kinds[alike].insert(key).second && kinds[alike].size() > 1) logger::Info("Junk: check: {} | {}", alike, sacrifice::Stats(h.item, true));
+    }
+    const auto more = std::count_if(kinds.begin(), kinds.end(), [](auto& k) { return k.second.size() > 1; });
+    const auto twins = std::count_if(copies.begin(), copies.end(), [](auto& c) { return c.second > 1; });
+    logger::Info("Junk: check: {} items, {} kinds, {} of them with different stats, {} with exact copies", n, kinds.size(), more, twins);
 }
 
 // What a marked item brings here: all of what a merchant pays at a merchant's, a share of it out of the inventory.
@@ -131,15 +190,16 @@ int PriceOf(void* item) { return jl::JunkPrice(ValueOf(item), g_shop ? 100 : jl:
 
 struct Lot {
     std::vector<rename::Held> items;
+    std::vector<jl::Entry> entries;
     int gilt = 0;
 };
-Lot Marked() {
+Lot Marked(const Bag& bag) {
     Lot lot;
-    if (!g_marks.Size()) return lot;
-    for (const rename::Held& h : rename::HeldItems())
-        if (rename::IsEquippable(h.item) && !Equipped(h.item) && g_marks.Has(KeyOf(h.item))) {
-            lot.items.push_back(h);
-            lot.gilt += PriceOf(h.item);
+    for (size_t i = 0; i < bag.items.size(); ++i)
+        if (bag.junk[i] && !Equipped(bag.items[i].item)) {
+            lot.items.push_back(bag.items[i]);
+            lot.entries.push_back(bag.entries[i]);
+            lot.gilt += PriceOf(bag.items[i].item);
         }
     return lot;
 }
@@ -158,10 +218,11 @@ void* TileItem(void* root, int k) {  // the item a tile shows (null: none)
 }
 
 void Sell(void* root) {
-    const Lot lot = Marked();
+    const Lot lot = Marked(Look());
     int sold = 0, gilt = 0;
-    for (const rename::Held& h : lot.items) {  // each one's price and key before it is gone
-        const std::string key = KeyOf(h.item), name = rename::Translate(rename::DisplayName(h.item));
+    for (size_t i = 0; i < lot.items.size(); ++i) {  // each one's price and name before it is gone
+        const rename::Held& h = lot.items[i];
+        const std::string name = rename::Translate(rename::DisplayName(h.item));
         const int price = PriceOf(h.item);
         if (price <= 0 || !cheats::dev::PayGilt(price)) {  // the gilt first: never an item without it
             logger::Info("Junk: {} ({} gilt) could not be paid for; kept, stopped", name, price);
@@ -173,9 +234,10 @@ void Sell(void* root) {
         }
         ++sold;
         gilt += price;
-        g_marks.Remove(key);
+        g_marks.Remove(lot.entries[i]);
         logger::Info("Junk: sold {} for {} gilt", name, price);
     }
+    g_seen.clear();
     Save();
     Sound(root, sold ? "UI_merchant_transaction" : "UI_error");
     logger::Info("Junk: {} sold for {} gilt ({} % of a merchant's price)", jl::Items(sold), gilt, g_shop ? 100 : jl::kPercent);
@@ -191,13 +253,13 @@ void Sell(void* root) {
     gfx::ForwardInvoke(root, "_root.refreshInformation", nullptr, 0);
 }
 
-void Tags(void* root) {
+void Tags(void* root, const Bag& bag) {
     for (int k = 0; k < kTiles; ++k) {
         double probe = 0;
         const std::string t = Tile(k);
         if (!Num(root, t + "._x", probe)) break;
         void* item = g_marks.Size() ? TileItem(root, k) : nullptr;
-        const bool junk = item && rename::IsEquippable(item) && g_marks.Has(KeyOf(item));
+        const bool junk = item && bag.Junk(item);
         const std::string f = t + ".ds2fixJunk";
         const bool there = Num(root, f + "._x", probe);
         if (!there) {
@@ -211,8 +273,8 @@ void Tags(void* root) {
 }
 
 // "Sell junk (N)" in the bar at the bottom while something is marked.
-void Button() {
-    const size_t n = g_window && (!g_shop || g_shopRoot) && !appearancemenu::CatalogOn() && !rename::Editing() ? Marked().items.size() : 0;
+void Button(const Bag& bag) {
+    const size_t n = g_window && (!g_shop || g_shopRoot) && !appearancemenu::CatalogOn() && !rename::Editing() ? Marked(bag).items.size() : 0;
     navbar::SetExtra(n ? std::format("Sell junk ({})", n) : std::string(), "K", 'K');
 }
 
@@ -232,7 +294,7 @@ void Draw(void* root) {
         g_sell = false;
         Sell(root);
     }
-    if (g_press.exchange(false) && !gamestate::OverlayWindowNow() && !Marked().items.empty()) {
+    if (g_press.exchange(false) && !gamestate::OverlayWindowNow() && !Marked(Look()).items.empty()) {
         double popup = 0, feed = 0;
         if (!g_shop) {
             Num(root, kInv + ".m_SelectionPopup._visible", popup);
@@ -248,8 +310,9 @@ void Draw(void* root) {
     }
     if (sell || g_retag || ++g_frame % 8 == 0) {
         g_retag = false;
-        if (!g_shop) Tags(root);
-        Button();
+        const Bag bag = Look();
+        if (!g_shop) Tags(root, bag);
+        Button(bag);
     }
 }
 
@@ -286,6 +349,7 @@ void Tick() {
         g_shop = shop;
         g_shopRoot = nullptr;
         if (!window) navbar::SetExtra({}, "", 0);
+        else if (!shop) Check();
     }
 }
 
@@ -308,7 +372,7 @@ void OnPad(DWORD user, WORD& buttons) {
 }
 
 void AskSell() {
-    const Lot lot = Marked();
+    const Lot lot = Marked(Look());
     if (lot.items.empty()) return;
     const std::string text = jl::Question(static_cast<int>(lot.items.size()), lot.gilt);
     if (!(g_shop ? ::menu::native::AskInShop : ::menu::native::AskInInventory)("Sell junk", text, [] { g_sell = true; }))
@@ -330,7 +394,7 @@ std::vector<PopupRow> PopupRows(void* item, bool canDrop) {
     if (!item || !g_window) return rows;
     if (canDrop && rename::IsEquippable(item) && !Equipped(item)) {
         g_popupItem = item;
-        rows.push_back({g_marks.Has(KeyOf(item)) ? "Not junk" : "Mark as junk", "ds2fix_junk"});
+        rows.push_back({Look().Junk(item) ? "Not junk" : "Mark as junk", "ds2fix_junk"});
     }
     return rows;
 }
@@ -338,7 +402,8 @@ std::vector<PopupRow> PopupRows(void* item, bool canDrop) {
 bool OnPopupRow(const char* id) {
     if (std::string_view(id) != "ds2fix_junk") return false;
     if (void* item = std::exchange(g_popupItem, nullptr); item && item == itemhelp::HighlightedItem()) {
-        const bool now = g_marks.Toggle(KeyOf(item));
+        const Bag bag = Look(true);
+        const bool now = g_marks.Toggle(bag.entries, bag.Find(item));
         Save();
         g_retag = true;
         Sound(itemhelp::InventoryRoot(), now ? "UI_info_window_opens" : "UI_info_window_closes");

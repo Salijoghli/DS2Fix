@@ -4995,8 +4995,17 @@ A merchant's price is the item's value (item vtable +0x470, float) times the mer
 script's `getSellItemPriceScalar` (0.2) (0x14024CAE0). Junk pays 40 % of that (junklogic.h, kPercent): checked against Vulgrim's Sell page (8640, 5020,
 12320 -> 3456, 2008, 4928 at 40 %). Selling pays first (Player::addCurrency, past the gilt multiplier), then takes the item out with
 Container::removeItem, one by one, so an item never goes without its gilt. Equipped = EquippableItem +0x330; whether the game
-lets the player drop it = the tile entry's own `canDrop`. Items have no lasting id: a mark is class, name, level and value (class
-and name for one that grows with Death's level), one per line in `DS2Fix_junk.txt` next to the game.
+lets the player drop it = the tile entry's own `canDrop`. Items have no lasting id: a mark is class, name, level, value and a hash of
+all stats (`sacrifice::Stats`), for one that grows with Death's level without the numbers. The number shown for a stat is the attribute modifier's
+vtable +0x58 (float) called with the item modifier's level (its vtable +0x250), as the item panel's helper 0x1402BC560 does.
+`DS2Fix_junk.txt` next to the game has a line per kind, `=<how many>|<key>`; lines of v1.1.0 (no `=`, no stats) are dropped.
+
+**One mark, one item** (`junk::Marks`): v1.1.0 compared class, name, level and value only, so one mark counted for every copy. Now a kind has a
+number of marks, and the items picked are told apart by their address while the game runs; after a restart any exact copy stands for the
+other. A marked item that is gone since the last look at the inventory (dropped, sold by hand, sacrificed) takes its mark along, but only when
+other items are still the same objects (a loaded save makes all of them anew). Checked in the game with three copies of an armor piece: the middle one
+marked, one label, "Sell 1 item", two left; the next one marked and dropped, no mark left. A level 30 save had 173 pieces of equipment of 149
+kinds, 6 kinds with exact copies (one of them the test's), none that only looked alike.
 
 ### How the enemy randomizer works
 
