@@ -41,6 +41,7 @@
 #include "fixes/shop.h"
 #include "fixes/stonetable.h"
 #include "fixes/junk.h"
+#include "fixes/lookset.h"
 #include "fixes/rematch.h"
 #include "fixes/mazebook.h"
 #include "fixes/possessedframe.h"
@@ -211,6 +212,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::appearance::Install();
     fixes::possessedarmor::Install();  // after appearance (slots)
     fixes::appearancemenu::Install();  // after itemhelp and appearance
+    fixes::lookset::Install();  // after appearance
     fixes::inventorygrid::Install();   // after appearancemenu: pads the grid list after the catalog filled it
     fixes::rename::Install();  // after itemhelp, sacrifice and appearancemenu (popup rows): possessed weapon names
     fixes::dollrotate::Install();      // turn Death in the inventory (drag / right stick)

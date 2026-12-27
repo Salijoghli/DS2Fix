@@ -73,6 +73,7 @@
 #include "buildcheck.h"
 #include "inlinehook.h"
 
+#include "fixes/appearancemenu.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
@@ -452,6 +453,7 @@ struct PanelState {
     Rect row[9];            // m_ItemStat1..8 (index 1..8), measured once
     bool rowOk[9] = {};
     int shownSerial = -1;
+    std::string tile;       // a tile of the looks page: the text shown for it ("": an item)
     int shownRows = -1;     // visible row count the field was laid out for
     int textSerial = -1;    // menutext::Serial() it was laid out at (the text size)
     bool visible = false;
@@ -660,6 +662,11 @@ bool CreatePanelField(void* root) {
         size = 14;
         SetNum(root, std::string(kFmt) + ".size", size);
     }
+    // The inventory opened on the looks page: no row has had a text yet, so its format has no font (small boxes instead of letters).
+    if (font.empty()) {
+        gfx::SetString(root, (std::string(kFmt) + ".font").c_str(), "$MenuFontSmall");
+        gfx::GetString(root, (std::string(kFmt) + ".font").c_str(), font);
+    }
     gfx::SetString(root, (std::string(kFmt) + ".align").c_str(), "left");
     color = kBodyRgb;
     SetNum(root, std::string(kFmt) + ".color", color);  // body in the value colour; SetHelpText colours the rest
@@ -699,6 +706,7 @@ void FillPanelField(void* root, const std::string& text, int rows) {
     bool column = false;
     double base = g_ps.baseSize * menutext::TextScale();  // Accessibility > Text: [MenuText] Size
     double size = base, h = 0;
+    if (!g_ps.tile.empty() && areas.size() > 1 && areas[0].column) areas.erase(areas.begin());  // a looks tile: the whole width
     for (const auto& area : areas) {  // the first area the text fits in, at full size or stepped down to 75 %
         a = area.box;
         column = area.column;
@@ -742,8 +750,10 @@ int VisibleRows(void* root) {
 
 void UpdatePanel(void* root) {
     if (g_ps.failed) return;
+    char tile[420];
+    const bool onTile = appearancemenu::TileText(root, tile, sizeof tile);
     if (!g_ps.created) {
-        if (!g_panelHas) return;  // create on first use
+        if (!g_panelHas && !onTile) return;  // create on first use
         g_ps.created = CreatePanelField(root);
         if (!g_ps.created) {
             g_ps.failed = true;
@@ -754,14 +764,15 @@ void UpdatePanel(void* root) {
     int rows = VisibleRows(root);
     for (int i = 1; i <= rows; ++i)
         if (g_ps.rowOk[i]) GoldAbilityValue(root, Row(i));
-    if (g_panelHas && rows > 0 &&
-        (g_ps.shownSerial != g_panelSerial || g_ps.shownRows != rows || g_ps.textSerial != menutext::Serial())) {
+    const bool has = onTile || (g_panelHas && rows > 0);
+    if (has && (g_ps.shownSerial != g_panelSerial || g_ps.shownRows != rows || g_ps.textSerial != menutext::Serial() || g_ps.tile != tile)) {
+        g_ps.tile = tile;
         g_ps.textSerial = menutext::Serial();
         g_ps.shownSerial = g_panelSerial;
         g_ps.shownRows = rows;
-        FillPanelField(root, g_panelText, rows);
+        FillPanelField(root, onTile ? g_ps.tile : g_panelText, rows);
     }
-    bool want = g_panelHas && rows > 0 && !moreInfo && Visible(root, kSel);
+    bool want = has && !moreInfo && Visible(root, kSel);
     if (want != g_ps.visible) {
         g_ps.visible = want;
         SetBool(root, std::string(kField) + "._visible", want);

@@ -5010,6 +5010,19 @@ other items are still the same objects (a loaded save makes all of them anew). C
 marked, one label, "Sell 1 item", two left; the next one marked and dropped, no mark left. A level 30 save had 173 pieces of equipment of 149
 kinds, 6 kinds with exact copies (one of them the test's), none that only looked alike.
 
+### How the look sets work
+
+`src/fixes/lookset.cpp`, rules in `src/looksetlogic.h` (`test_lookset`). A set is six look names in one ini line. Saving takes what Death shows: the
+slot's look where it fits the equipped item, else the item's own (`Shown`). Choosing writes the six `[Appearance]` keys and calls
+`appearance::Reload`, so everything after that is the appearance override above. Looks that no choice has are written to `Unsaved` before another
+one replaces them. The tiles are entries of the looks page like the looks themselves (`FillCatalog`, container `ds2fix_look`, containerIndex from
+-9 down), with the set's look for that page as the picture and its number in the corner (the entry's `text`), followed by an E for the one Death wears. The panel's help
+text field (`ds2Ability`, see The inventory movie) shows the highlighted tile's `description` under its name, over the whole width
+(`appearancemenu::TileText`): before, it was only behind More Info. The field copies its format from the first property row; when the inventory
+opens on the looks page that row has had no text yet and its format has no font, so the font's name is set (else: small boxes). The bar's Delete is the prompt,
+key and question of the junk sale (junk.cpp), which that page doesn't use. LB + D-pad up / down uses the gear buttons' rule
+(`gearcombo::Step`): the press is hidden from the game from its first read on, and only while the Wrath button is held.
+
 ### How the enemy randomizer works
 
 Every enemy comes from a spawn point (`spawnpoint` objects in `worlds.bin`, with a `ClassToSpawn` such as

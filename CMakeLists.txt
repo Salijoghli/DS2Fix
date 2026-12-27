@@ -190,6 +190,7 @@ add_library(DS2Fix SHARED
     src/fixes/shop.cpp
     src/fixes/stonetable.cpp
     src/fixes/junk.cpp
+    src/fixes/lookset.cpp
     src/fixes/rematch.cpp
     src/fixes/mazebook.cpp
     src/fixes/sacrificescript.cpp
@@ -325,6 +326,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_shopnames.cpp
         tests/test_stonetable.cpp
         tests/test_junk.cpp
+        tests/test_lookset.cpp
         tests/test_rematch.cpp
         tests/test_mazebook.cpp
         tests/test_savebackup.cpp
