@@ -366,6 +366,30 @@ TEST_CASE("darken: a step in the shaded half only (Vulgrim, 2026-12-12)") {
     CHECK(n == 0);
 }
 
+TEST_CASE("darken: the camera jumping past a pillar is not a light") {
+    // DLC2_Rm10: the shaded half 8.2 -> 16.1 at once; the camera moved 58 units in one frame, `lead` frames before the picture shows it.
+    auto run = [](float jump, int lead, float walk) {
+        Detector d;
+        d.run = kSettleSamples;
+        Event e;
+        int n = 0;
+        for (uint64_t f = 1; f < 200; ++f) {
+            Sample s = P(f, [&](int x, int y) { return Vulgrim(x, y, f >= 40 ? 16.1 : 8.2); }, 127, -1,
+                         7063 + walk * f + (f + lead >= 40 ? jump : 0));
+            SetShade(s);
+            n += d.Add(s, f / 60.0, e);
+        }
+        return n;
+    };
+    CHECK(run(0, 0, 2) == 1);  // the same step with the camera steady: a light
+    for (int lead : {0, 1, 2}) CHECK(run(58, lead, 2) == 0);
+    CHECK(run(58, 20, 2) == 1);   // a jump long before
+    CHECK(run(25, 1, 2) == 1);    // a small one doesn't change the view that much
+    CHECK(run(30, 1, 15) == 1);   // a gallop's uneven frame (15 -> 45)
+    CHECK(Snapped(3, 58));
+    CHECK_FALSE(Snapped(20, 58));
+}
+
 TEST_CASE("darken: the shaded half with no lighting change") {
     // Strafing slides the picture a tile a frame; the shade stays: nothing. Also the door sweep with SetShade.
     Detector d;
