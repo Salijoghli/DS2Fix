@@ -18,6 +18,7 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 | ![World map](images/world-map.jpg) | ![Item panel](images/item-panel.jpg) |
 | ![Boss rematch list](images/boss-rematch.jpg) | ![Possessed armor in the inventory](images/possessed-armor.jpg) |
 | ![Blackroot's stones with the list of combinations](images/blackroot-stones.jpg)<br>The letters on the stones are a setting: **Letters on stones** | ![Directions in the Soul Arbiter's Maze book](images/maze-directions.jpg) |
+| ![The gear icon and the four gears the mouse wheel steps through](images/gear-wheel.jpg) | ![The world map with the mouse: right-click sets a waypoint, double-click travels](images/map-mouse.jpg) |
 | ![The inventory with the mouse: click the bar, scroll with the wheel, drag Death to turn him](images/menu-mouse.jpg) | ![A Lost Relic in Ostegoth's shop](images/ostegoth-relic.jpg) |
 | ![Camera editor](images/camera-editor.jpg) | ![Salvation on Earth](images/salvation.jpg) |
 
