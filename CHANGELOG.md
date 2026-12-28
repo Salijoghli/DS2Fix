@@ -42,6 +42,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   same prompt again.
 - **Junk marks one item, not all that look alike**: marking an item also marked every other one with the same type, name, level and value, exact
   copies too, and Sell junk sold them all. Now a mark is for the one item you chose, with all its stats. Marks made with v1.1.0 have to be set again.
+- **Small window at the start with Windows display scaling** (150 %, 200 %, ...): the game opened in a window that covered only part of the screen until
+  you changed the resolution. It now fills the screen from the start.
 - **Red spot on ultrawide screens** while you sacrifice items: it was a level label that the game keeps just outside a 16:9 picture.
 - **Level Up box on ultrawide screens** (possessed items): its pale veil covered only the middle 16:9 part, with darker strips at both sides. Now it
   reaches the screen's edges.

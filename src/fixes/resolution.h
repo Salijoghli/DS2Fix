@@ -5,6 +5,8 @@ namespace fixes::resolution {
 // DllMain: reads the Video Resolution from the game's options file and hooks the game's SteamAPI_Init import, from
 // where the startup hook is installed (see resolution.cpp). Not tied to [Borderless]: the game ignores the option at
 // startup in exclusive fullscreen too.
+// First of all (DllMain): Windows tells the game real pixels, whatever its display scaling.
+void RealPixels();
 void InstallEarly(const std::wstring& gameDir);
 // The options file the game reads (Steam's folder for the app and the signed-in account, else Documents), "" if none.
 // Registry and file lookups only (DllMain-safe). For the log header and the problem report.

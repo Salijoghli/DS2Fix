@@ -237,6 +237,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         logger::Init(g_dir + L"DS2Fix.log");
         config::Init(g_dir + L"DS2Fix.ini");
         logger::SetVerbose(config::GetBool(L"Debug", L"VerboseLog", false));
+        fixes::resolution::RealPixels();  // before anything asks for a screen size (the header does)
         diag::WriteHeader(g_dir);  // version, PC, game, settings: the top of the log
         logger::Info("DS2Fix loaded");
         // A launch the test driver gave up on (tools/session/drv.py: Steam started the game only after its wait): quit
