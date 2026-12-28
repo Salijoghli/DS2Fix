@@ -16,6 +16,7 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 |---|---|
 | ![Mod Settings page](images/mod-settings.jpg) | ![Photo mode](images/photo-mode.jpg) |
 | ![World map](images/world-map.jpg) | ![Item panel](images/item-panel.jpg) |
+| ![Random enemies: an ice skeleton in the Forge Lands](images/random-enemies.jpg) | ![More enemies: a crowd of random ones](images/more-enemies.jpg) |
 | ![Boss rematch list](images/boss-rematch.jpg) | ![Possessed armor in the inventory](images/possessed-armor.jpg) |
 | ![Blackroot's stones with the list of combinations](images/blackroot-stones.jpg)<br>The letters on the stones are a setting: **Letters on stones** | ![Directions in the Soul Arbiter's Maze book](images/maze-directions.jpg) |
 | ![The gear icon and the four gears the mouse wheel steps through](images/gear-wheel.jpg) | ![The world map with the mouse: right-click sets a waypoint, double-click travels](images/map-mouse.jpg) |
@@ -29,6 +30,7 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 |---|---|
 | ![Aiming Redemption](images/aiming.jpg) | ![Pause menu](images/pause-menu.jpg) |
 | ![Key combos on the Key Bindings screen](images/key-combos.jpg) | ![An item marked as junk](images/junk.jpg) |
+| ![Scrolling with the mouse wheel in the inventory, a description, the skills and the stats](images/scrolling.jpg) | |
 
 </details>
 
