@@ -605,7 +605,7 @@ std::vector<Setting> Build() {
              "The catalog of looks: closes the menus and opens the inventory, whose Shoulders, Body Armor, Gauntlets, "
              "Boots, Primary and Secondary tabs then show every look as item icons, with Death next to them. Accept "
              "(or double-click) on a look and Death wears it at once (saved here); the equipped item keeps its stats. "
-             "\"Default look\" goes back to the item's own look, \"Show my items\" back to the inventory. Only looks "
+             "\"Default look\" goes back to the item's own look, Back to your items. Only looks "
              "of items you have unless \"Offer every look\" is on; weapons only of the kind you hold. Also in the "
              "inventory: Accept on an armor piece or weapon, then All looks. Needs a loaded game.",
              K::Action, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearancemenu::OpenCatalogAction,
@@ -633,7 +633,7 @@ std::vector<Setting> Build() {
         }
         {
             Setting x{kApp, L"LookSets", L"NextKey", "Next look set key",
-                      "Changes to the next look set while you play: your items' own looks, then each set you saved (inventory, All looks, Save look).", K::Key, 0, 0, 0, nullptr, L"",
+                      "Changes to the next look set while you play: your items' own looks, then each set you saved (inventory, All looks, Save look in the bar below).", K::Key, 0, 0, 0, nullptr, L"",
                       {}, false, fixes::lookset::Reload};
             x.shortLabel = "Look sets";
             x.tip = "Next look set while you play. Save them in the inventory: All looks, Save look.";

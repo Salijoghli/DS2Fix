@@ -38,13 +38,14 @@ TEST_CASE("look sets: what Death shows is saved") {
 TEST_CASE("look sets: saving and deleting") {
     State s;
     const Looks a = Armor(L"Abyssal"), b = Armor(L"Crow");
-    CHECK(s.Next(kOwn) == -1);
+    CHECK(s.Step(kOwn, 1) == -1);
+    CHECK(s.Step(a, -1) == -1);
     CHECK(s.Save(a) == 1);
     CHECK(s.chosen == 1);
     CHECK(s.Save(b) == 2);
     CHECK(s.Save(a) == 1);  // it is there already
     CHECK(s.Free() == 3);
-    CHECK_FALSE(s.Choose(3, b).has_value());
+    CHECK_FALSE(s.Choose(3).has_value());
     CHECK(s.chosen == 1);
     CHECK(s.Delete(1));
     CHECK(s.chosen == kDefaultLook);
@@ -59,54 +60,49 @@ TEST_CASE("look sets: saving and deleting") {
     CHECK(s.Save(b) == 2);
 }
 
-TEST_CASE("look sets: the key goes round the own looks and the saved sets") {
+TEST_CASE("look sets: going round the own looks and the saved sets") {
     State s;
     const Looks a = Armor(L"Abyssal"), b = Armor(L"Crow");
     s.set[0] = a, s.set[3] = b;
-    Looks want = kOwn;
-    int seen[5];
-    for (int& c : seen) {
-        c = s.Next(want);
-        want = *s.Choose(c, want);
+    for (int dir : {1, -1}) {
+        s.chosen = kDefaultLook;
+        Looks want = kOwn;
+        int seen[4];
+        for (int& c : seen) {
+            c = s.Step(want, dir);
+            want = *s.Choose(c);
+        }
+        CHECK(seen[0] == (dir > 0 ? 1 : 4));
+        CHECK(seen[1] == (dir > 0 ? 4 : 1));
+        CHECK(seen[2] == kDefaultLook);
+        CHECK(seen[3] == seen[0]);
     }
-    CHECK(seen[0] == 1);
-    CHECK(seen[1] == 4);
-    CHECK(seen[2] == kDefaultLook);
-    CHECK(seen[3] == 1);
-    CHECK(seen[4] == 4);
-    CHECK_FALSE(s.unsaved.has_value());
     s.set[1] = a;  // two sets alike: never a press that changes nothing
     s.chosen = 1;
-    CHECK(s.Next(a) == 4);
+    CHECK(s.Step(a, 1) == 4);
+    CHECK(s.Matching(a) == 1);
+    s.chosen = 2;
+    CHECK(s.Matching(a) == 2);
 }
 
-TEST_CASE("look sets: looks picked by hand are never lost") {
+TEST_CASE("look sets: only a save makes a set") {
     State s;
     const Looks a = Armor(L"Abyssal"), b = Armor(L"Crow"), mine = Armor(L"Ghoul");
     s.set[0] = a, s.set[1] = b;
     CHECK(s.Matching(mine) == -1);
-    CHECK(s.Next(mine) == 1);
-    CHECK(s.Choose(1, mine) == a);
-    CHECK(s.unsaved == mine);
-    CHECK(s.Choose(2, a) == b);
-    CHECK(s.Next(b) == kUnsaved);
-    CHECK(s.Choose(kUnsaved, b) == mine);
-    CHECK(s.Next(mine) == kDefaultLook);
-    // A set changed by hand: the next one comes after it, the changed looks stay as the unsaved ones.
-    s.Choose(1, mine);
+    CHECK(s.Step(mine, 1) == 1);
+    CHECK(s.Choose(1) == a);
+    for (int c = 3; c < kChoices; ++c) CHECK_FALSE(s.Of(c).has_value());
+    // A set changed by hand is none any more; the next one comes after it, a save makes a new set and leaves the old one alone.
     Looks tweaked = a;
     tweaked[al::kBoots] = L(L"Ghoul");
-    CHECK(s.Next(tweaked) == 2);
-    CHECK(s.Choose(2, tweaked) == b);
-    CHECK(s.unsaved == tweaked);
-    CHECK(s.Of(1) == a);
+    CHECK(s.Matching(tweaked) == -1);
+    CHECK(s.Step(tweaked, 1) == 2);
     CHECK(s.Save(tweaked) == 3);
-    CHECK_FALSE(s.unsaved.has_value());  // it has a set now
-    // A deleted set that is still on counts as picked by hand.
-    s.Choose(1, tweaked);
-    CHECK(s.Delete(1));
-    CHECK(s.Choose(kDefaultLook, a) == kOwn);
-    CHECK(s.unsaved == a);
-    CHECK(s.Delete(kUnsaved));
-    CHECK_FALSE(s.unsaved.has_value());
+    CHECK(s.Matching(tweaked) == 3);
+    CHECK(s.Of(1) == a);
+    // A deleted set that is still on counts as picked by hand: it can be saved again.
+    CHECK(s.Delete(3));
+    CHECK(s.Matching(tweaked) == -1);
+    CHECK(s.Save(tweaked) == 3);
 }

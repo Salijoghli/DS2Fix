@@ -207,7 +207,7 @@ These are always on and have no settings.
 | Turn Death | **Rotate** under Death in the inventory shows it: hold one of its arrows, drag Death with the left mouse button, or use the right stick. The picture also has room for tall shoulder armor. | Always on |
 | Death after a resolution change | Changing to a small resolution while playing no longer leaves the inventory without Death. | Always on |
 | Appearance | Death can wear the look of another armor set or weapon, and your equipped item keeps its stats. See [Armor and weapon appearance](#armor-and-weapon-appearance). | General > Appearance > **Appearance...** (button)<br>**Offer every look** (off by default) `[Appearance] AnyLook` |
-| Look sets | Five saved looks for armor and weapons, as tiles in the inventory's looks; a key or LB + D-pad goes on to the next one while playing. Your equipped items keep their stats. See [Look sets](#look-sets). | Inventory > **All looks**<br>General > Appearance > **Look sets** (key)<br>Controller > Switching gear > **Look sets** `[LookSets]` |
+| Look sets | Five saved looks for armor and weapons, in the bar below the inventory's looks; a key or LB + D-pad goes on to the next one while playing. Your equipped items keep their stats. See [Look sets](#look-sets). | Inventory > **All looks**<br>General > Appearance > **Look sets** (key)<br>Controller > Switching gear > **Look sets** `[LookSets]` |
 | Hide head piece | Hides the horns that the Abyssal shoulders put on Death's head. The rest of the shoulder piece stays. No other shoulder armor has such a part. | General > Appearance > **Hide head piece** (off by default) `[Appearance] HideHeadPiece` |
 | Name a possessed weapon | Name a fully levelled possessed weapon, as on console. See [Naming a possessed weapon](#naming-a-possessed-weapon). | Always on |
 | Special abilities carry over | A sacrificed weapon can pass its special ability to a possessed weapon, and legendaries can be sacrificed too. See [Sacrificing weapons with special abilities](#sacrificing-weapons-with-special-abilities). | Always on |
@@ -472,8 +472,7 @@ changes: stats, name and level are still those of the equipped item, and the sav
 
 - **Appearance...** (General > Appearance) opens the inventory with every look as an icon. Accept or double-click a
   look, and Death wears it at once.
-- **Default look** (first tile) goes back to the item's own look. **Show my items** (last tile) goes back to your
-  items.
+- **Default look** (first tile) goes back to the item's own look. **Back** goes back to your items.
 - In the normal inventory, press Accept on an armor piece or weapon. The popup has **All looks**, and **Use this look**
   on items you aren't wearing.
 - You can pick the looks of items you have. **Offer every look** adds every armor set and weapon in the game.
@@ -485,15 +484,14 @@ and `Secondary` (`Default` is the item's own look).
 ### Look sets
 
 A look set keeps the looks of all six slots together, as Death shows them when you save it. It remembers looks, not items, so you can sell or
-replace anything you wear. In the inventory, press Accept on an armor piece or weapon and choose **All looks**. After **Default look** you find:
+replace anything you wear. In the inventory, press Accept on an armor piece or weapon and choose **All looks**. The bar at the bottom has:
 
-- **Save look** (+): keeps everything Death wears now, armor and weapons, as the next free set, up to five.
-- **Set 1** to **Set 5**: Accept puts the whole set on at once. **Delete** in the bar below (K, right stick click or a mouse click) takes the
-  highlighted one away, after a question.
-- **Default look, everything**: every armor piece and weapon shows its own look again. (**Default look** does that for this one piece.)
-- **Unsaved look**: what you had picked by hand before you changed to a set.
+- **Save look** (K, right stick click): keeps everything Death wears now, armor and weapons, as the next free set, up to five.
+- **Default**, **Set 1**, **Set 2**, ...: there once you have saved something. Keys 0 to 5, D-pad left and right, or a click put a whole set on.
+  **Default** is the items' own looks. The one Death wears is bright.
+- **Delete Set 1** stands in the place of Save look while Death wears a set. It asks first, and he keeps wearing it until you change.
 
-The text under a tile's name says what Accept does there, and an E marks the set Death wears.
+Only what you save is kept: looks you picked piece by piece are gone when you put on a set.
 
 To change while you play, choose a key (General > Appearance > **Look sets**) or a button (Controller > Switching gear > **Look sets**: hold LB,
 the Wrath button, and press D-pad up or down; the game doesn't get that press). A weapon look is only used on a weapon of its kind; with another

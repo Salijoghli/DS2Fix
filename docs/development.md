@@ -5026,14 +5026,18 @@ kinds, 6 kinds with exact copies (one of them the test's), none that only looked
 
 `src/fixes/lookset.cpp`, rules in `src/looksetlogic.h` (`test_lookset`). A set is six look names in one ini line. Saving takes what Death shows: the
 slot's look where it fits the equipped item, else the item's own (`Shown`). Choosing writes the six `[Appearance]` keys and calls
-`appearance::Reload`, so everything after that is the appearance override above. Looks that no choice has are written to `Unsaved` before another
-one replaces them. The tiles are entries of the looks page like the looks themselves (`FillCatalog`, container `ds2fix_look`, containerIndex from
--9 down), with the set's look for that page as the picture and its number in the corner (the entry's `text`), followed by an E for the one Death wears. The panel's help
-text field (`ds2Ability`, see The inventory movie) shows the highlighted tile's `description` under its name, over the whole width
+`appearance::Reload`, so everything after that is the appearance override above.
+
+On the looks page the bar at the bottom is DS2Fix's own (`navbar::SetPrompts`): Accept, Back, Save look or Delete, and the sets in the places of
+prompts that page doesn't need (`select` to `context2`). A prompt can have a picture of DS2Fix's own (`Prompt::key`, `pad`: the game's blank key
+with a character on it, or a picture of the pad package in memory) and a fainter label (`dim`). The question before deleting is the game's
+Yes / No box, asked from inside a call the movie makes, as for the junk sale. D-pad left / right are hidden from the game there. LB + D-pad up / down
+while playing uses the gear buttons' rule (`gearcombo::Step`): the press is hidden from its first read on, and only while the Wrath button is held.
+
+Back on that page: the movie calls `parent.onExit`, which closes the inventory; the call is dropped once and the grid filled with the items again.
+The panel's help text field (`ds2Ability`, see The inventory movie) shows the highlighted tile's `description` under its name, over the whole width
 (`appearancemenu::TileText`): before, it was only behind More Info. The field copies its format from the first property row; when the inventory
-opens on the looks page that row has had no text yet and its format has no font, so the font's name is set (else: small boxes). The bar's Delete is the prompt,
-key and question of the junk sale (junk.cpp), which that page doesn't use. LB + D-pad up / down uses the gear buttons' rule
-(`gearcombo::Step`): the press is hidden from the game from its first read on, and only while the Wrath button is held.
+opens on the looks page that row has had no text yet and its format has no font, so the font's name is set (else: small boxes).
 
 ### How the enemy randomizer works
 

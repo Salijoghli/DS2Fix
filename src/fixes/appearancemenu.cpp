@@ -33,10 +33,10 @@
 //                    name; looks of items the player doesn't hold have a grey name and say so in the description
 //                    (More Info). Only looks of held items unless [Appearance] AnyLook ("Offer every look") is on;
 //                    weapons only of the equipped weapon's class. The look the slot shows has the "E" corner mark;
-//   the look sets    after "Default look" (fixes/lookset.cpp): "Default look, everything", Set 1 to 5, Unsaved look, Save look;
-//   "Show my items"  last: back to the inventory's own items.
 // Accept (pad A, Enter, Space) or a double click on a tile applies it at once, saved like the popup rows; there is no
-// popup and no preview step. The catalog ends when the inventory closes (or with "Show my items").
+// popup and no preview step. The text under a tile's name says what it is (TileText, shown by itemhelp.cpp). Back goes to the inventory's own
+// items (the movie's parent.onExit call is dropped once); the catalog also ends when the inventory closes. The bar at the bottom has the look
+// sets there (fixes/lookset.cpp).
 // Ways in: the popup row "All looks"; the "Appearance..." button (Mod Settings, General tab, Appearance
 // section, OpenCatalog): it closes the menus as the camera editor does (menu/menuclose.h: the Mod Settings page and the
 // pause menu get their own Back, called in the movies, and the pause menu coming back is never drawn; always on (the probe
@@ -60,7 +60,7 @@
 // in frame 2) and the game answers with Invoke(CallbackUpdateInventoryItems, array of item entries built by the item list
 // entry builder: { image, name, description, rarity, container, containerIndex, equipped, isEquipment, canEquip, ... }).
 // While the catalog is on, DS2Fix's Invoke filter empties that array (ObjectInterface SetArraySize, GFx 4.1 slot 0x58) and
-// fills it with its own entries (container "ds2fix_look", containerIndex = look index, -1 Default, -2 Show my items), so
+// fills it with its own entries (container "ds2fix_look", containerIndex = look index, -1 Default), so
 // the movie draws them like items. The calls the movie makes for an entry (getItemDetails / updateStats with that
 // container on a highlight, doItemAction from a popup) are kept from the game: getItemDetails is answered with no rows
 // (CallbackItemDetails() hides them) and the level requirement line is hidden, updateStats goes to the game as "no
@@ -101,7 +101,6 @@
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
 #include "fixes/junk.h"
-#include "fixes/lookset.h"
 #include "fixes/keybinds.h"
 #include "gfx.h"
 #include "input.h"
@@ -129,8 +128,7 @@ constexpr const char* kRenderer = DS2_INV ".m_InventoryListRenderer";  // + 1..N
 constexpr const char* kLevelReq = "_root.m_PageMC.m_ItemSelection.m_LevelRequirement._visible";
 constexpr const char* kIdUse = "ds2fix_use", *kIdDefault = "ds2fix_default", *kIdCatalog = "ds2fix_catalog";
 constexpr const char* kCatalog = "ds2fix_look";  // container of the catalog's entries
-constexpr int kBackIndex = -2, kDefaultIndex = -1;
-constexpr int kSetIndex = -10;  // a look set's tile: kSetIndex - its choice (Save look, -1: -9)
+constexpr int kDefaultIndex = -1;
 constexpr unsigned kPopupRows = 5;  // InventorySelectionPopupMC has five InventoryPopupListItemRenderer clips
 constexpr double kDim = 0xA0A0A0;   // name colour of looks the player doesn't hold
 
@@ -421,7 +419,7 @@ int SlotOfItemType(const char* type) {
 
 // One inventory entry for a catalog tile (fields as the item list entry builder sets them).
 bool MakeEntry(void* root, Value& out, const char* name, const char* desc, const char* image, int index, int rarity,
-               bool current, bool dim, const char* mark = "") {
+               bool current, bool dim) {
     if (!CreateObject(root, out)) return false;
     SetMember(out, "name", Value::String(name));
     SetMember(out, "description", Value::String(desc));
@@ -436,7 +434,7 @@ bool MakeEntry(void* root, Value& out, const char* name, const char* desc, const
     SetMember(out, "canDrop", Value::Bool(false));
     SetMember(out, "canFeed", Value::Bool(false));
     SetMember(out, "equipped", Value::Bool(current));
-    if (current || *mark) SetMember(out, "text", Value::String(*mark ? mark : "E"));  // the corner mark (E: as itemhelp marks equipped items)
+    if (current) SetMember(out, "text", Value::String("E"));  // the corner mark, as itemhelp marks equipped items
     if (dim) SetMember(out, "color", Value::Number(kDim));
     return true;
 }
@@ -451,8 +449,6 @@ bool Offered(int slot, int look, int wanted) {
 // on failure. SEH: no C++ objects here.
 int FillCatalog(void* root, const Value& arr, int slot) {
     int count = -1;
-    static lookset::Tile sets[lookset::kMaxTiles];
-    const int setCount = lookset::Tiles(slot, sets);
     __try {
         char ownImage[128] = "", ownName[96] = "";
         double ownRarity = 0;
@@ -481,12 +477,6 @@ int FillCatalog(void* root, const Value& arr, int slot) {
             PushBack(arr, e))
             ++count;
         Release(e);
-        for (int i = 0; i < setCount; ++i) {
-            const lookset::Tile& t = sets[i];
-            const char* image = t.look >= 0 && Icon(t.look, slot).icon[0] ? Icon(t.look, slot).icon : defImage;
-            if (MakeEntry(root, e, t.name, t.desc, image, kSetIndex - t.choice, 0, t.current, false, t.mark) && PushBack(arr, e)) ++count;
-            Release(e);
-        }
         for (int look = 0; look < al::kLookCount; ++look) {
             if (!Offered(slot, look, wanted)) continue;
             bool owned = appearance::Owned(slot, look);
@@ -499,12 +489,6 @@ int FillCatalog(void* root, const Value& arr, int slot) {
                 ++count;
             Release(e);
         }
-        const char* backImage = appearanceicons::kSlotIcons[slot][0] ? appearanceicons::kSlotIcons[slot] : defImage;
-        if (MakeEntry(root, e, "Show my items", "Back to your items. The looks stay on.",
-                      backImage, kBackIndex, 0, false, false) &&
-            PushBack(arr, e))
-            ++count;
-        Release(e);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         count = -1;
     }
@@ -550,19 +534,7 @@ void CatalogOff(const char* why) {
 void PickCatalog(int index) {
     int slot = g_shownSlot;
     ++g_catalogPicks;
-    if (index == kBackIndex) {
-        CatalogOff("Show my items");
-        g_refresh = true;
-        Sound("UI_pause_inventory_item_cancel");
-        return;
-    }
     if (slot < 0) return;
-    if (index <= kSetIndex + 1) {
-        const bool done = lookset::Pick(kSetIndex - index);
-        g_refresh = done;
-        Sound(done ? "UI_inventory_item_activation" : "UI_error");
-        return;
-    }
     if (index == kDefaultIndex) {
         logger::Info("AppearanceMenu: catalog: {}: Default look picked", al::kSlots[slot].label);
         Store(slot, al::kDefault);
@@ -671,6 +643,10 @@ bool OnExternal(void* root, const char* method, Value* args, unsigned n) {
             if (IsStr(args[i], kCatalog)) return CatalogEntryCall(root, args, n);
     }
     if (root != itemhelp::InventoryRoot()) return false;
+    if (g_on && g_shownSlot >= 0 && IsStr(args[0], "parent") && IsStr(args[1], "onExit")) {  // Back: from the looks to the items first
+        ShowItems();
+        return true;
+    }
     if (IsStr(args[0], "Platform") && IsStr(args[1], "isJapaneseBuild")) {
         double recent = 0, visible = 1;
         if (gfx::GetNumber(root, "_root.g_SelectionPopupRecentlyOpened", recent) && recent != 0 &&
@@ -1098,21 +1074,16 @@ bool CatalogShown(int& slot) {
 }
 
 bool CatalogOn() { return g_on; }
-
-int SelectedSet() {
-    int index = 0;
-    void* root = itemhelp::InventoryRoot();
-    if (!g_on || !root || !SelectedCatalogEntry(root, index) || index >= kSetIndex) return 0;
-    return lookset::CanDelete(kSetIndex - index) ? kSetIndex - index : 0;
+void Refresh() { g_refresh = true; }
+void ShowItems() {
+    CatalogOff("Back");
+    Refresh();
 }
+
 bool TileText(void* root, char* out, size_t size) {
     int index = 0;
     out[0] = 0;
     return g_on && root && SelectedCatalogEntry(root, index, out, size) && out[0];
-}
-void DeleteSet(int choice) {
-    lookset::Delete(choice);
-    g_refresh = true;
 }
 
 int CatalogPicks() { return g_catalogPicks; }
