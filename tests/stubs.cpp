@@ -45,6 +45,7 @@ namespace fixes::appearancemenu { void OpenCatalogAction() {} bool CatalogAvaila
 // The longest texts the rows can show.
 namespace fixes::lookset { void Reload() {} const char* PadText(const wchar_t* c) { return c && *c == L'W' ? "LB+D-pad down" : "Off"; } }
 namespace fixes::modversion { void Reload() {} }
+namespace fixes::warhunt { void Reload() {} }
 namespace fixes::subtitles { void Reload() {} bool BackgroundOn() { return true; } }
 namespace fixes::menutext { void Reload() {} }
 namespace fixes::stonetable { void Reload() {} }

@@ -53,6 +53,7 @@
 #include "fixes/postfx.h"
 #include "fixes/savebackup.h"
 #include "fixes/shop.h"
+#include "fixes/warhunt.h"
 #include "fixes/stonetable.h"
 #include "fixes/subtitles.h"
 #include "fixes/randomizer.h"
@@ -628,6 +629,11 @@ std::vector<Setting> Build() {
              "bosses. Costs frame rate. Applies to enemies that spawn from now on.",
              K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"1.5x", L"2x", L"3x"}, false, Reload, Available,
              "Coming in a later update"});
+        add({"General/Enemies and bosses", L"WarHunt", L"HowOften", "War hunts you",
+             "War, the rider from the fight at the Crowfather's, comes after you while you roam the open world. He follows your trail and loses it when "
+             "you get far away or enter a dungeon, a town or a Tree of Life. Beating him gives gilt and XP. Rarely: after 25 to 45 minutes outdoors, "
+             "Sometimes: 12 to 22, Often: 4 to 8.",
+             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"Rarely", L"Sometimes", L"Often"}, false, fixes::warhunt::Reload});
     }
 
     // ---- Enemy level scaling

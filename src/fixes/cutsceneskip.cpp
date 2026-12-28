@@ -2014,6 +2014,13 @@ Current Now() {
     return c;
 }
 
+std::string MoveState(void* chr) {
+    char state[96] = "";
+    if (chr) MoveStateName(chr, state, sizeof state);
+    return state;
+}
+bool FreeCharacter(void* chr, const char* state) { return chr && SetMoveState(chr, state ? state : cutscenelogic::kFreeState); }
+bool GiveControl() { return SetControl(); }
 void RequestSkip() { g_skipRequest = true; }
 void SkipGameScenes(bool on) { g_skipGame = on; }
 

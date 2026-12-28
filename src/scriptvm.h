@@ -29,6 +29,8 @@ std::string MemberText(void* obj, const char* name);
 // Calls a script function without arguments; its result as text into *result (may be nullptr). 0 = ran, 1 = no such
 // function, 2 = it takes arguments, 3 = the VM refused, -1 = exception.
 int Call0(void* obj, const char* function, std::string* result);
+// obj.function(target.getter()): one argument, what another function without arguments returns. The same codes.
+int CallWith(void* obj, const char* function, void* target, const char* getter);
 // The game's intrusive reference count at +8.
 void AddRef(void* p);
 void Release(void* p);

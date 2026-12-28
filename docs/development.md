@@ -5013,6 +5013,27 @@ the camera editor).
 4. The guard goes off only after a load was taken by the game (`native::SaveLoads`) and Death is back in gameplay, or without a player for
    5 s (the title). The game does autosave when a boss dies: that write went to the temp folder, the slot file kept its hash.
 
+### How War hunts Death
+
+`src/fixes/warhunt.cpp`, rules in `src/warhuntlogic.h` (`test_warhunt`). A clock runs while Death is outdoors (the game's map area ends in `_OS`, the level
+region is no Tree of Life and no town). War comes along the way Death walked (his last 48 places, 150 units apart): the newest one 900 to 3500 units away and
+about as high as Death is. The nearest spawn point of the area makes him (`randomizer::SpawnAs`: `ClassToSpawn` changed for one call), then he is put there.
+His model is asked for once (`respackage`, package `dark_war`).
+
+His script `dark_war/dark_war`, read from its bytecode (8-byte name hashes, `24` string, `23` int, `38` call, `10` jump if false): `onInit` starts two timers
+(`onInitTimer` -> state `Emerge`, `onTutorialTimer` -> a hint). `Emerge`, `Stage2Trans` (below 60 % health in stage 1) and `Death` (a blow that would kill him, or a hit
+with `WType` 31, a fall) are moves he shares with Death (`interactiveByName`), made for his arena. Seen outdoors: `Emerge` carries both 700 units along at one
+height; where the ground is lower they fall, and the fall starts `Death`. Broken off from outside it leaves War without collision, and he sinks through the
+ground. So the timers that appeared with him are put off (the world's timer list, `kTimerTick`), and what the end of `Emerge` does is called: `registerBoss`,
+`setCurrentTarget(getPlayer())` (without it he walks up and down where he is), `setBehaviorCombat`, then `onStage2`. At `Death` both are freed.
+He only walks, 48 units a second (it is in his animation; `SpeedScale` changes nothing), and Death runs ten times as fast: more than 1700 units
+behind for 5 s, he is put on the trail again, 900 units or more away, if the camera faces away from both places. He walks straight at Death: in the
+Kingdom of the Dead something held him up 700 units away. After 5 s on one spot he is put on the trail too, 450 units or more away.
+
+The bosses share one table of health and damage by level (level 30: 51148 and 739) and differ by the multipliers of their class: War has 0.8 and 0.3, Argul
+2 and 1.5, the Tormentor 0.875 for damage. So the hunter was weak: `levelscaling::Toughen` puts him at Death's level at least, with his class's multipliers
+2.5 and 3 times as high for the one recompute of his attributes. At level 30 his health went from 61377 to 153444, as much as Argul has.
+
 ### How the junk sale works
 
 `src/fixes/junk.cpp`, `src/junklogic.h`. The item menu gets its row with the look rows (`appearancemenu::OnPopupBuilt`); the movie's list has five row clips
