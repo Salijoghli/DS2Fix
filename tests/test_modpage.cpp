@@ -718,6 +718,17 @@ TEST_CASE("Mod Settings: the Controller tab's icons are bigger than before, rows
         }
 }
 
+TEST_CASE("Mod Settings: the title names the open tab, its band makes room for the longest one") {
+    CHECK(TitleOf("Mod Settings", "Cheats") == "Mod Settings: Cheats");
+    CHECK(TitleOf("Mod Settings", "") == "Mod Settings");
+    CHECK(BandShift(306) == 0.0);  // "Mod Settings" alone: the band stays as the game has it
+    for (double r : {400.0, 515.0, 560.0}) {
+        CAPTURE(r);
+        CHECK(kBandClear + BandShift(r) == doctest::Approx(r + kBandGap));
+        CHECK(kBandEnd + BandShift(r) < 1280 - kMargin - 320);  // left of a development build's version line
+    }
+}
+
 TEST_CASE("Mod Settings: the version line sits in the top right corner, on screen, clear of the page") {
     for (bool cropped : {false, true})
         for (auto [w, h] : {std::pair{2560.0, 1440.0}, {1920.0, 1200.0}, {3440.0, 1440.0}, {1024.0, 768.0}}) {
