@@ -1750,6 +1750,13 @@ inline constexpr PatchSpec kCharInteractiveByName{
     "40 57 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 50 48 89 74 24 58 49 8B F0 48 8B DA 48 8B F9 E8 ?? ?? ?? ?? "
     "4C 8B C3 48 8D 54 24 20 48 8B C8 E8 ?? ?? ?? ?? 90 48 8B D0 48 8D 4C 24 68 E8",
     0, 0x53F48C, 0};
+// Actor::playAnimationByName(actor, const Name* animation) -> bool (0x1406A3BFC, script playAnimationByName, found the same way): the animation of its
+// list with that name, over what its move state plays; ...ByNameEx (0x1406A3B54) with the default speed. Called, not hooked.
+inline constexpr PatchSpec kPlayAnimationByName{
+    "cutsceneskip.playAnimationByName",
+    "F3 0F 10 15 ?? ?? ?? ?? E9 ?? ?? ?? ?? CC CC CC 48 8B C4 48 89 50 10 57 48 83 EC 30 48 C7 40 E8 FE FF FF FF 48 89 58 08 "
+    "48 89 70 18 48 8B F2 48 8B D9 48 8B 12 48 85 D2 74 7D 48 83 79 58 00",
+    0, 0x6A3BFC, 0};
 // Game.setEnableCharacterControl(bool) (0x14014351C, the script binding enablecharactercontrolmodule calls; ignores
 // rcx): stores dl in the game object's +0x1E0 (1 = the player controls Death). The game object is the `mov rax,
 // [rip+X]` at +6 (X = 0x141EEC2C0, as in kGetPlayer); its getter (0x140143548) reads the same byte.
@@ -2521,7 +2528,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kCineModuleInput,
                                  kCineUpdate, kCineStop, kCineSkippable, kVideoPrompt, kUiCancelPicture, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
-                                 kCharStateByName, kSetCharacterControl, kCharInteractiveByName,
+                                 kCharStateByName, kSetCharacterControl, kCharInteractiveByName, kPlayAnimationByName,
                                  kBirdFlightUpdate,
                                  kPlayerInputBuilt, kPadStateBuild, kButtonTextIcon, kButtonPicture, kMashUpdate, kPoleInputBuilt, kPoleStick, kAnimWindowSample, kAnimWindowFire,
                                  kSpawnPointSpawn, kSpawnPointTick, kPackageId, kPackageLoadUse,

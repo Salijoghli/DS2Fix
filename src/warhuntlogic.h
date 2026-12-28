@@ -64,6 +64,9 @@ private:
     bool any_ = false;
 };
 
+// His end is the one from the scene at the Crowfather's, without its camera: he falls, burns in the dark, and while that hides him he is taken out.
+inline constexpr double kBurns = 0.7, kGone = 3.8;  // seconds after the last blow
+
 // What lies below the edges takes 100000 health at once, also after a short drop. No blow of Death's is that exact.
 inline bool Pit(double before, double now) { return std::fabs(before - now - 100000) < 1; }
 

@@ -10,8 +10,8 @@
 //   Emerge       one frame after he is made (`onInitTimer`): the timers his `onInit` starts are put off for good, and what the end of the move does
 //                is done here (`registerBoss`, `setCurrentTarget`, `setBehaviorCombat`).
 //   Stage2Trans  below 60 % health while `Stage` is 1: `onStage2` puts him into stage 2 before that.
-//   Death        his last health, or a fall (`WType` 31): there the Crowfather would finish the fight. Here he is beaten and taken out of the world;
-//                after a fall another one with his health goes on for him. Mostly he is caught before he lands and put back on the trail.
+//   Death        his last health, or a fall (`WType` 31): there the Crowfather would finish the fight. Here he is beaten and dies as in that scene
+//                (Die); after a fall another one with his health goes on for him. Mostly he is caught before he lands and put back on the trail.
 // He only walks; left behind, he turns up on the trail again where the camera doesn't look. When Death gets far away or goes somewhere he
 // doesn't follow, he loses the trail and comes back another time. Nothing of him is saved.
 #include "fixes/warhunt.h"
@@ -65,6 +65,7 @@ double g_roamed = 0, g_next = 0, g_last = 0, g_came = 0, g_away = 0, g_retry = 0
 int g_most = 0;  // his full health
 float g_health = 0;       // before he fell
 double g_keepHealth = 0;  // until then it stays
+double g_dying = 0;       // seconds since the last blow; 0: he fights
 std::string g_state;
 std::minstd_rand g_random{std::random_device{}()};
 
@@ -107,6 +108,8 @@ double Random() { return std::uniform_real_distribution<double>(0, 1)(g_random);
 void Hold(void* war) {
     if (war) levelscaling::test::AddRef(war);
     if (void* old = std::exchange(g_war, war)) levelscaling::test::Release(old);
+    g_dying = 0;
+    cheats::Untouchable(nullptr);
 }
 void Again() {
     g_roamed = 0;
@@ -181,6 +184,17 @@ bool Unseen(const wl::Point& p) {
     return camera::RenderedCamera(at, yaw, pitch) && camera::RenderedAxes(right, forward) && !wl::InView({at[0], at[1], at[2]}, {forward[0], forward[1], forward[2]}, p);
 }
 
+void Die(double dt) {
+    const double was = std::exchange(g_dying, g_dying + dt);
+    if (was < wl::kBurns && g_dying >= wl::kBurns) cutsceneskip::PlayAnimation(g_war, "DarkWar_Transform");
+    const bool there = devtools::InWorld(g_war);
+    if (there && g_dying < wl::kGone) return;
+    if (there) devtools::TakeOut(g_war);
+    logger::Info("WarHunt: gone {:.1f} s after the last blow{}", g_dying, there ? "" : " (by himself)");
+    Hold(nullptr);
+    Again();
+}
+
 void Hunt(const wl::Point& death, bool follows, double now, double dt) {
     wl::Seen s;
     float at[4] = {};
@@ -236,7 +250,9 @@ void Hunt(const wl::Point& death, bool follows, double now, double dt) {
     const wl::End end = wl::Over(s);
     if (end == wl::End::None) return;
     logger::Info("WarHunt: {} after {:.0f} s", end == wl::End::Beaten ? "beaten" : "he lost the trail", now - g_came);
-    if (s.there) devtools::TakeOut(g_war);
+    const bool dies = end == wl::End::Beaten && state == "Death" && s.there && cutsceneskip::FreeCharacter(g_war, "Death") &&
+                      cutsceneskip::PlayAnimation(g_war, "DarkWar_Dead");
+    if (s.there && !dies) devtools::TakeOut(g_war);
     if (end == wl::End::Beaten) {
         const int level = std::max(1, cheats::dev::Level()), gilt = wl::Gilt(level), xp = wl::Xp(level);
         cheats::dev::PayGilt(gilt);
@@ -244,6 +260,11 @@ void Hunt(const wl::Point& death, bool follows, double now, double dt) {
         ::menu::Notify("You beat War: " + std::to_string(gilt) + " gilt, " + std::to_string(xp) + " XP.", 6);
     } else {
         ::menu::Notify("War has lost your trail.", 4);
+    }
+    if (dies) {
+        g_dying = 0.001;
+        cheats::Untouchable(g_war);
+        return;
     }
     Hold(nullptr);
     Again();
@@ -266,6 +287,7 @@ void OnTick() {
     void* player = cheats::dev::Player();
     float p[4] = {};
     if (!player || !gamestate::InGameplay() || !devtools::Position(player, p)) return;
+    if (g_war && g_dying > 0) return Die(dt);
     const wl::Point death{p[0], p[1], p[2]};
     static std::string area, region;  // once a second: the table search is not for every frame
     static double lookAt = 0;

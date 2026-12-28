@@ -32,6 +32,8 @@ void* PlayerDataObject();
 
 // Dev toolkit (src/fixes/devtools.cpp): game thread only, independent of the master switch. Results are logged by the
 // caller.
+void Untouchable(void* creature);  // blows do nothing to it (one at a time; null: none). Game thread.
+
 namespace dev {
 void* Player();                                   // the player character, null with no save loaded
 int GiveItem(const char* classPath, int count);  // items given through Inventory::addItem (-1 = no player / not ready)

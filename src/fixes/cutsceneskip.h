@@ -21,10 +21,10 @@ Current Now();
 
 // Skips the current scene at its next update, exactly as the skip key does.
 void RequestSkip();
-// A character's move state ("" unreadable), out of a scripted one (both ends of a shared move are freed one by one), and control for the player,
-// which such a move switches off. Game thread.
+// A character's move state ("" unreadable), into another one, an animation of its own, and control for the player. Game thread.
 std::string MoveState(void* chr);
 bool FreeCharacter(void* chr, const char* state = nullptr);  // the state he goes on in: null = Death's own
+bool PlayAnimation(void* chr, const char* name);
 bool GiveControl();
 // While on, the game's own Skippable scenes (which RequestSkip leaves alone) are skipped as they start, the way their prompt does
 // it. For the start of a boss rematch. Any thread.

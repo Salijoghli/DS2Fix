@@ -5027,7 +5027,10 @@ height; where the ground is lower they fall, and the fall starts `Death`. Breaki
 the 27.7 s the move lasts, or until War is gone, and Death goes on with his half of the fight, scythes in his hands, on the horse too. So none begins:
 `Character::interactiveByName` (0x14053F48C, hooked) says no when the hunter asks, and only then; the fight at the Crowfather's and the rematch use it as before.
 The timers that appeared with him are put off (the world's timer list, `kTimerTick`), and what the end of `Emerge` does is called: `registerBoss`,
-`setCurrentTarget(getPlayer())` (without it he walks up and down where he is), `setBehaviorCombat`, then `onStage2`. In state `Death` he is beaten and taken out.
+`setCurrentTarget(getPlayer())` (without it he walks up and down where he is), `setBehaviorCombat`, then `onStage2`. In state `Death` he is
+beaten and dies as in the scene at the Crowfather's, without its camera (his move states `Dead` and `Dead_Transform` do that, but the second one has a camera): move state
+`Death`, which plays nothing, with `playAnimationByName` `DarkWar_Dead`, 0.7 s later `DarkWar_Transform` (fire, a dark vortex with crows), and 3.1 s after that, when the dark hides him,
+he is taken out; the smoke goes on without him. Meanwhile blows do nothing to him, each would start his state `Death` again.
 
 Off an edge he is caught 250 units down and put back on the trail with the health he had: the regions below the edges take 100000 at once, more than he may have
 left, and then his script goes to `Death` first. In that case another one with his health goes on for him. The trail has only places where Death stood or rode
