@@ -6,30 +6,31 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 
 ![Ultrawide gameplay at 21:9 with the wider field of view](images/ultrawide.jpg)
 
-*21:9 with the wider field of view. The HUD, menus and map fit wide screens; 16:9 works the same way.*
+*21:9 with the wider field of view. 16:9 works the same way.*
 
 ## Screenshots
-
-**Field of view: the game's own and DS2Fix's default**
 
 ![The same spot with the game's field of view and with DS2Fix's](images/fov.jpg)
 
 | | |
 |---|---|
-| ![Mod Settings page](images/mod-settings.jpg)<br>**Mod Settings**: everything can be changed inside the game | ![Photo mode](images/photo-mode.jpg)<br>**Photo mode**: free camera, filters, PNG screenshots |
-| ![World map](images/world-map.jpg)<br>**World map**: zoom, waypoints and collectibles with counts | ![Item panel](images/item-panel.jpg)<br>**Item panels** explain every special ability |
-| ![Boss rematch list](images/boss-rematch.jpg)<br>**Boss rematch**: twelve bosses, against your own best time | ![Possessed armor in the inventory](images/possessed-armor.jpg)<br>**Possessed armor** levels up like possessed weapons |
-| ![Blackroot's stones with the list of combinations](images/blackroot-stones.jpg)<br>**Blackroot** shows what the stones give, before you trade them (here with **Letters on stones** on) | ![Directions in the Soul Arbiter's Maze book](images/maze-directions.jpg)<br>**The Soul Arbiter's Maze**: the book shows the way for every scroll you have found |
-| ![Camera editor](images/camera-editor.jpg)<br>**Camera editor**: field of view, distance and height, live | ![Salvation on Earth](images/salvation.jpg)<br>**Pickup guns**: no recoil, steady aim |
+| ![Mod Settings page](images/mod-settings.jpg) | ![Photo mode](images/photo-mode.jpg) |
+| ![World map](images/world-map.jpg) | ![Item panel](images/item-panel.jpg) |
+| ![Random enemies: an ice skeleton in the Forge Lands](images/random-enemies.jpg) | ![More enemies: a crowd of random ones](images/more-enemies.jpg) |
+| ![Boss rematch list](images/boss-rematch.jpg) | ![Possessed armor in the inventory](images/possessed-armor.jpg) |
+| ![Blackroot's stones with the list of combinations](images/blackroot-stones.jpg)<br>The letters on the stones are a setting: **Letters on stones** | ![Directions in the Soul Arbiter's Maze book](images/maze-directions.jpg) |
+| ![The gear icon and the four gears the mouse wheel steps through](images/gear-wheel.jpg) | ![The world map with the mouse: right-click sets a waypoint, double-click travels](images/map-mouse.jpg) |
+| ![The inventory with the mouse: click the bar, scroll with the wheel, drag Death to turn him](images/menu-mouse.jpg) | ![A Lost Relic in Ostegoth's shop](images/ostegoth-relic.jpg) |
+| ![Camera editor](images/camera-editor.jpg) | ![Salvation on Earth](images/salvation.jpg) |
 
 <details>
 <summary>More screenshots</summary>
 
 | | |
 |---|---|
-| ![Aiming Redemption](images/aiming.jpg)<br>**Aiming**: the camera stays back, with a small fixed aim circle | ![Pause menu](images/pause-menu.jpg)<br>**Pause menu**: restart from checkpoint, photo mode, Mod Settings |
-| ![Key combos on the Key Bindings screen](images/key-combos.jpg)<br>**Key combos**: Shift, Ctrl or Alt with a key or mouse button | ![An item marked as junk](images/junk.jpg)<br>**Junk**: mark items and sell them all at once |
-| ![A Lost Relic in Ostegoth's shop](images/ostegoth-relic.jpg)<br>**Ostegoth** shows what a Lost Relic gives before you sell it | |
+| ![Aiming Redemption](images/aiming.jpg) | ![Pause menu](images/pause-menu.jpg) |
+| ![Key combos on the Key Bindings screen](images/key-combos.jpg) | ![An item marked as junk](images/junk.jpg) |
+| ![Scrolling with the mouse wheel in the inventory, a description, the skills and the stats](images/scrolling.jpg) | |
 
 </details>
 
@@ -38,10 +39,10 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 
 | | |
 |---|---|
-| ![Camera tab](images/settings-camera.jpg)<br>**Camera** | ![Controller tab](images/settings-controller.jpg)<br>**Controller** |
-| ![Interface tab](images/settings-interface.jpg)<br>**Interface** | ![General tab](images/settings-general.jpg)<br>**General** |
-| ![Accessibility tab](images/accessibility.jpg)<br>**Accessibility** | ![Accessibility tab, lower part](images/settings-accessibility-2.jpg)<br>**Accessibility**, lower part |
-| ![Cheats tab](images/settings-cheats.jpg)<br>**Cheats** | |
+| ![Camera tab](images/settings-camera.jpg) | ![Controller tab](images/settings-controller.jpg) |
+| ![Interface tab](images/settings-interface.jpg) | ![General tab](images/settings-general.jpg) |
+| ![Accessibility tab](images/accessibility.jpg) | ![Accessibility tab, lower part](images/settings-accessibility-2.jpg) |
+| ![Cheats tab](images/settings-cheats.jpg) | |
 
 </details>
 
