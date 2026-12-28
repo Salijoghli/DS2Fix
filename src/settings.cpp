@@ -47,6 +47,7 @@
 #include "fixes/keymove.h"
 #include "fixes/levelscaling.h"
 #include "fixes/menutext.h"
+#include "fixes/modversion.h"
 #include "fixes/lightfade.h"
 #include "fixes/lookset.h"
 #include "fixes/postfx.h"
@@ -245,6 +246,8 @@ std::vector<Setting> Build() {
          nullptr, {}, false, fixes::hud::Reload});
     add({"Interface/HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
          L"H", {}, false, fixes::hud::Reload});
+    add({"Interface/HUD pop-ups", L"HUD", L"ShowVersion", "DS2Fix version", "The small DS2Fix version at the top right of the screen while you play.",
+         K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::modversion::Reload});
     // One row per HUD part (hudhidelogic.h): Auto (the game's behaviour) / Always (only the parts the game fades out on
     // a timer) / Hidden. Always shown, they apply with every HUD layout preset. The older Hide* / AlwaysShow* keys are
     // read while a part's key is missing (Read) and dropped when it is written (Write).
