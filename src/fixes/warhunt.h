@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 
-// War hunts Death while he roams the open world ([WarHunt] HowOften). See warhunt.cpp.
+// War hunts Death while he roams the open world ([WarHunt] Enabled). See warhunt.cpp.
 namespace fixes::warhunt {
 void Install();  // after randomizer
 void Reload();

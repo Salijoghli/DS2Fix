@@ -42,17 +42,33 @@ private:
     size_t at_ = 0, n_ = 0;
 };
 
-// How often: minutes of roaming outdoors before he comes (again).
-struct Minutes {
-    double from = 0, to = 0;  // 0: never
+// Only ground Death walked or rode on is on the trail: put into the air or on a wall he climbed, War would fall.
+inline bool OnGround(std::string_view moveState) { return moveState == "Idle - Move" || moveState.starts_with("Mounted"); }
+
+// He is caught on the way down when he falls off an edge: this far below where he was within the
+// last second. Walking he can't get that low.
+inline constexpr double kFell = 250;
+class Drop {
+public:
+    bool Add(double z, double dt) {
+        if (!any_ || z >= top_) top_ = z, since_ = 0, any_ = true;
+        else if ((since_ += dt) > 1) top_ = z, since_ = 0;
+        deep_ = top_ - z;
+        return deep_ > kFell;
+    }
+    bool Falling() const { return any_ && deep_ > 100; }
+    void Clear() { any_ = false, deep_ = 0; }
+
+private:
+    double top_ = 0, since_ = 0, deep_ = 0;
+    bool any_ = false;
 };
-inline Minutes HowOften(std::wstring_view choice) {
-    if (choice == L"Rarely") return {25, 45};
-    if (choice == L"Sometimes") return {12, 22};
-    if (choice == L"Often") return {4, 8};
-    return {};
-}
-inline double Wait(const Minutes& m, double random) { return (m.from + (m.to - m.from) * random) * 60; }  // random: 0 to 1
+
+// What lies below the edges takes 100000 health at once, also after a short drop. No blow of Death's is that exact.
+inline bool Pit(double before, double now) { return std::fabs(before - now - 100000) < 1; }
+
+// Seconds of roaming outdoors before he comes (again): 10 to 20 minutes. random: 0 to 1.
+inline double Wait(double random) { return (10 + 10 * random) * 60; }
 
 // Outdoors (the game's map area: Z1_OS, Z2_OS, ...) and not at a Tree of Life or in Tri-Stone (the level region).
 inline bool Hunted(std::string_view area, std::string_view region) {
@@ -93,11 +109,9 @@ struct Seen {
 };
 // His script never lets his health reach 0: at a blow that would, his last state begins. The health he has left then can still be a big blow's worth.
 inline constexpr double kLast = 0.35;
-// A move two characters share ("Interactive_Emerge", "Interactive_Death", ...).
-inline bool Shared(std::string_view moveState) { return moveState.starts_with("Interactive_"); }
 inline End Over(const Seen& s) {
-    if (!s.there || s.health <= 0 || s.beaten) return End::Beaten;
-    return s.away > kLostAfter ? End::Lost : End::None;
+    if (s.health <= 0 || s.beaten) return End::Beaten;
+    return !s.there || s.away > kLostAfter ? End::Lost : End::None;  // not there: gone with his area
 }
 
 // The bosses share one table of health and damage by level and differ by their class's multipliers. War's are those of a fight at the start of the

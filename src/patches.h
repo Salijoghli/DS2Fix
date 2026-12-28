@@ -1743,6 +1743,13 @@ inline constexpr PatchSpec kCharStateByName{
     "?? ?? ?? ?? 4C 8B C6 48 8D 54 24 78 48 8B C8 E8 ?? ?? ?? ?? 90 48 8B 4C 24 78 48 85 C9 0F 84 ?? ?? ?? ?? 48 83 BB "
     "B0 03 00 00 00",
     0, 0x5437E4, 0};
+// Character::interactiveByName(character, const Name* move, Character* other) -> bool (0x14053F48C, script interactiveByName; its address is what the
+// script binding of that name registers, as for stateByName): starts a move the two share. Inline hook (src/fixes/warhunt.cpp).
+inline constexpr PatchSpec kCharInteractiveByName{
+    "warhunt.interactiveByName",
+    "40 57 48 83 EC 40 48 C7 44 24 30 FE FF FF FF 48 89 5C 24 50 48 89 74 24 58 49 8B F0 48 8B DA 48 8B F9 E8 ?? ?? ?? ?? "
+    "4C 8B C3 48 8D 54 24 20 48 8B C8 E8 ?? ?? ?? ?? 90 48 8B D0 48 8D 4C 24 68 E8",
+    0, 0x53F48C, 0};
 // Game.setEnableCharacterControl(bool) (0x14014351C, the script binding enablecharactercontrolmodule calls; ignores
 // rcx): stores dl in the game object's +0x1E0 (1 = the player controls Death). The game object is the `mov rax,
 // [rip+X]` at +6 (X = 0x141EEC2C0, as in kGetPlayer); its getter (0x140143548) reads the same byte.
@@ -2514,7 +2521,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kCineModuleInput,
                                  kCineUpdate, kCineStop, kCineSkippable, kVideoPrompt, kUiCancelPicture, kCineTrigger, kCinePlayed, kCineModuleDone, kModuleFireOutput,
                                  kCineManagerUpdate, kDelayInput, kTimerTick,
-                                 kCharStateByName, kSetCharacterControl,
+                                 kCharStateByName, kSetCharacterControl, kCharInteractiveByName,
                                  kBirdFlightUpdate,
                                  kPlayerInputBuilt, kPadStateBuild, kButtonTextIcon, kButtonPicture, kMashUpdate, kPoleInputBuilt, kPoleStick, kAnimWindowSample, kAnimWindowFire,
                                  kSpawnPointSpawn, kSpawnPointTick, kPackageId, kPackageLoadUse,

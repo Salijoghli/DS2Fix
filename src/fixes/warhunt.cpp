@@ -1,21 +1,23 @@
-// War hunts Death ([WarHunt] HowOften; off by default).
+// War hunts Death ([WarHunt] Enabled; off by default).
 //
 // While Death roams outdoors a clock runs; when it is up, War comes along the way Death walked (warhuntlogic.h, Trail), so he stands on a floor and
 // can reach him. He is the game's own War from the fight at the Crowfather's (`dark_war/dark_war`), made by a spawn point of the area
 // (randomizer::SpawnAs) and put on the trail in the same moment; his model is loaded in the background as the randomizer's are (respackage).
 //
-// His script (read from its bytecode) has three moves he shares with Death, all made for his arena: they put both of them somewhere, over edges too.
-//   Emerge       one frame after he is made (`onInitTimer`), 10 s. Broken off, it leaves him without a body: he sinks through the ground. So it
-//                never begins: the two timers his `onInit` starts (the other one is a tutorial hint) are put off for good, and what the end of
-//                the move does is done here (`registerBoss`, `setCurrentTarget`, `setBehaviorCombat`).
+// His script (read from its bytecode) has three moves he shares with Death (Emerge, Stage2Trans, Death), all made for his arena: they put both of
+// them somewhere, over edges too, with a camera of their own and Death's weapons in his hands, and none can be broken off cleanly. So none begins:
+// the game starts them with `interactiveByName`, which says no when the hunter asks (SharedMove). What is left of his states:
+//   Emerge       one frame after he is made (`onInitTimer`): the timers his `onInit` starts are put off for good, and what the end of the move does
+//                is done here (`registerBoss`, `setCurrentTarget`, `setBehaviorCombat`).
 //   Stage2Trans  below 60 % health while `Stage` is 1: `onStage2` puts him into stage 2 before that.
-//   Death        his last health, or a fall (`WType` 31): there the Crowfather would finish the fight. After a fall he fights on; else he is beaten:
-//                both are freed and he is taken out of the world.
+//   Death        his last health, or a fall (`WType` 31): there the Crowfather would finish the fight. Here he is beaten and taken out of the world;
+//                after a fall another one with his health goes on for him. Mostly he is caught before he lands and put back on the trail.
 // He only walks; left behind, he turns up on the trail again where the camera doesn't look. When Death gets far away or goes somewhere he
 // doesn't follow, he loses the trail and comes back another time. Nothing of him is saved.
 #include "fixes/warhunt.h"
 
 #include <windows.h>
+#include <safetyhook.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -35,8 +37,11 @@
 #include "fixes/randomizer.h"
 #include "fixes/rematch.h"
 #include "fixes/respackage.h"
+#include "inlinehook.h"
 #include "log.h"
+#include "memory.h"
 #include "menu/menu.h"
+#include "patches.h"
 #include "scriptvm.h"
 #include "timing.h"
 #include "warhuntlogic.h"
@@ -47,8 +52,7 @@ namespace {
 namespace wl = warhuntlogic;
 constexpr const char* kWar = "dark_war/dark_war";
 
-std::atomic<int> g_from{0}, g_to{0};  // minutes, 0: off
-std::atomic<bool> g_changed{false}, g_now{false};
+std::atomic<bool> g_on{false}, g_changed{false}, g_now{false};
 // Game thread.
 wl::Trail g_trail;
 void* g_war = nullptr;      // a reference is held
@@ -56,9 +60,11 @@ void* g_package = nullptr;  // the request for his model
 bool g_asked = false;
 double g_behind = 0;  // seconds left behind
 wl::Still g_still;
+wl::Drop g_drop;
 double g_roamed = 0, g_next = 0, g_last = 0, g_came = 0, g_away = 0, g_retry = 0;
 int g_most = 0;  // his full health
-wl::Point g_his, g_deaths;  // where the two stood in the last frame before a shared move
+float g_health = 0;       // before he fell
+double g_keepHealth = 0;  // until then it stays
 std::string g_state;
 std::minstd_rand g_random{std::random_device{}()};
 
@@ -104,20 +110,19 @@ void Hold(void* war) {
 }
 void Again() {
     g_roamed = 0;
-    g_next = wl::Wait({static_cast<double>(g_from), static_cast<double>(g_to)}, Random());
+    g_next = wl::Wait(Random());
     g_away = 0;
     g_state.clear();
 }
 
-// Out of a move they share, and on with the fight.
-void Free(void* player, const char* why) {
-    const std::string his = cutsceneskip::MoveState(g_war), deaths = cutsceneskip::MoveState(player);
-    const bool war = cutsceneskip::FreeCharacter(g_war, "Idle"), death = wl::Shared(deaths) && cutsceneskip::FreeCharacter(player);
-    cutsceneskip::GiveControl();
-    devtools::MoveObject(g_war, &g_his.x);  // the move has pulled them together already
-    if (death) devtools::MoveObject(player, &g_deaths.x);
-    logger::Info("WarHunt: {}: he was in '{}' ({}), Death in '{}' ({})", why, his, war ? "freed" : "NOT freed", deaths, death ? "freed" : "left");
+// Character::interactiveByName: no move with Death for the hunter (everybody else's go on as usual).
+SafetyHookInline g_sharedHook;
+bool __fastcall SharedMove(void* self, const uint64_t* name, void* other) {
+    if (!g_war || self != g_war) return g_sharedHook.call<bool>(self, name, other);
+    logger::Info("WarHunt: a move he shares with Death doesn't begin");
+    return false;
 }
+
 void Fight() {
     scriptvm::Call0(g_war, "registerBoss", nullptr);
     const int target = scriptvm::CallWith(g_war, "setCurrentTarget", g_war, "getPlayer");
@@ -126,14 +131,24 @@ void Fight() {
     scriptvm::Call0(g_war, "onStage2", nullptr);
 }
 
+// On the trail again, at `to`.
+void TurnUp(const wl::Point& to, const wl::Point& death, const char* why, double dist) {
+    const float at[3] = {to.x, to.y, to.z + 10};
+    devtools::MoveObject(g_war, at);
+    g_behind = 0;
+    g_still.Clear();
+    g_drop.Clear();
+    logger::Info("WarHunt: {} ({:.0f} units), he turns up {:.0f} units away", why, dist, wl::Dist(to, death));
+}
+
 void Strong(void* war) {
     levelscaling::Toughen(war, cheats::dev::Level(), wl::kHealth, wl::kDamage);
     g_most = levelscaling::test::MaxHealth(war);
 }
 
-bool Come(const wl::Point& death) {
+bool Come(const wl::Point& death, double nearest = wl::kNear) {
     wl::Point at;
-    if (!g_trail.Pick(death, &at)) return false;
+    if (!g_trail.Pick(death, &at, nearest)) return false;
     void* world = WorldOf(cheats::dev::Player());
     static void* before[8192];
     static void* after[8192];
@@ -152,7 +167,9 @@ bool Come(const wl::Point& death) {
     Again();
     g_came = timing::Seconds();
     g_behind = 0;
-    g_his = {to[0], to[1], to[2]}, g_deaths = death;
+    g_still.Clear();
+    g_drop.Clear();
+    g_health = levelscaling::test::Health(war), g_keepHealth = 0;
     Fight();
     logger::Info("WarHunt: he comes, {:.0f} units away{}, health {:.0f}, {} of his timers put off ({} -> {} in the world)", wl::Dist(at, death), moved ? "" : " (NOT moved)",
                  levelscaling::test::Health(war), off, had, has);
@@ -164,12 +181,13 @@ bool Unseen(const wl::Point& p) {
     return camera::RenderedCamera(at, yaw, pitch) && camera::RenderedAxes(right, forward) && !wl::InView({at[0], at[1], at[2]}, {forward[0], forward[1], forward[2]}, p);
 }
 
-void Hunt(void* player, const wl::Point& death, bool follows, double now, double dt) {
+void Hunt(const wl::Point& death, bool follows, double now, double dt) {
     wl::Seen s;
     float at[4] = {};
     s.there = devtools::InWorld(g_war) && devtools::Position(g_war, at);
     if (s.there && levelscaling::test::MaxHealth(g_war) < g_most * 0.9) Strong(g_war);  // the game computed his attributes again
     s.health = levelscaling::test::Health(g_war);
+    if (s.there && now < g_keepHealth && s.health < g_health) levelscaling::SetHealth(g_war, g_health), s.health = g_health;
     s.dist = wl::Dist({at[0], at[1], at[2]}, death);
     std::string state;
     if (s.there) scriptvm::Call0(g_war, "getScriptState", &state);
@@ -177,27 +195,44 @@ void Hunt(void* player, const wl::Point& death, bool follows, double now, double
         logger::Info("WarHunt: {} -> {} ({:.0f} units, health {:.0f})", g_state.empty() ? "-" : g_state, state, s.dist, s.health);
         g_state = state;
     }
-    if (state == "Emerge") Free(player, "his entrance"), Fight();
-    if (state == "Death" && s.there) {
-        s.beaten = s.health <= wl::kLast * g_most;
-        Free(player, s.beaten ? "his end" : "a fall");
-        if (!s.beaten) Fight();
-    } else if (s.there && state != "Emerge") {
-        g_his = {at[0], at[1], at[2]}, g_deaths = death;
+    bool nowhere = false;
+    if (s.there && (state == "Death" || state == "Emerge")) {
+        s.beaten = state == "Death" && !g_drop.Falling() && s.health <= wl::kLast * g_most;
+        cutsceneskip::GiveControl();  // these states take it away
+        if (!s.beaten) {
+            logger::Info("WarHunt: a fall, another one goes on for him");
+            const float health = g_health;
+            const double came = g_came;
+            devtools::TakeOut(g_war);
+            if (state == "Death" && Come(death, wl::kStuckNear)) {
+                levelscaling::SetHealth(g_war, health);
+                g_health = health, g_came = came;
+                return;
+            }
+            nowhere = true;
+        }
+    } else if (s.there) {
+        if (const bool fell = g_drop.Add(at[2], dt); fell || wl::Pit(g_health, s.health)) {  // off an edge
+            wl::Point place;
+            nowhere = !g_trail.Pick(death, &place, wl::kStuckNear);
+            if (!nowhere) {
+                TurnUp(place, death, "fell", s.dist);
+                levelscaling::SetHealth(g_war, g_health);
+                s.health = g_health;
+                g_keepHealth = now + 1;
+            }
+        } else if (!g_drop.Falling()) {
+            g_health = static_cast<float>(s.health);
+        }
     }
     g_behind = s.dist > wl::kBehind && follows ? g_behind + dt : 0;
     const bool stuck = g_still.Add({at[0], at[1], at[2]}, dt) > wl::kStuckFor && s.dist > wl::kStuckAt && follows;
     if (wl::Point place; (stuck || g_behind > wl::kBehindFor) && g_trail.Pick(death, &place, stuck ? wl::kStuckNear : wl::kNear) &&
                          wl::Dist(place, death) < s.dist && Unseen({at[0], at[1], at[2]}) && Unseen(place)) {
-        const float to[3] = {place.x, place.y, place.z + 10};
-        devtools::MoveObject(g_war, to);
-        g_his = place;
-        g_behind = 0;
-        g_still.Clear();
-        logger::Info("WarHunt: {} ({:.0f} units), he turns up {:.0f} units away", stuck ? "held up" : "left behind", s.dist, wl::Dist(place, death));
+        TurnUp(place, death, stuck ? "held up" : "left behind", s.dist);
     }
     g_away = s.dist > wl::kLostAt || !follows ? g_away + dt : 0;
-    s.away = g_away;
+    s.away = nowhere ? wl::kLostAfter + 1 : g_away;
     const wl::End end = wl::Over(s);
     if (end == wl::End::None) return;
     logger::Info("WarHunt: {} after {:.0f} s", end == wl::End::Beaten ? "beaten" : "he lost the trail", now - g_came);
@@ -217,8 +252,8 @@ void Hunt(void* player, const wl::Point& death, bool follows, double now, double
 void OnTick() {
     const double now = timing::Seconds(), dt = std::min(now - std::exchange(g_last, now), 0.25);
     if (g_changed.exchange(false)) Again();
-    const bool on = g_to > 0 || g_now;
-    randomizer::KeepPoints(on);
+    const bool on = g_on || g_now;
+    randomizer::KeepPoints(on || g_war);  // after a fall another one comes
     if (framelimiter::Loading() || (!on && !g_war)) {
         if (g_war) {
             logger::Info("WarHunt: the area is gone, and he with it");
@@ -242,11 +277,11 @@ void OnTick() {
         region = spot.region >= 0 ? devplaces::kRegions[spot.region].name : "";
     }
     const bool outside = wl::Hunted(area, region);
-    if (outside) g_trail.Add(death);
-    if (g_war) return Hunt(player, death, outside, now, dt);
+    if (outside && wl::OnGround(cutsceneskip::MoveState(player))) g_trail.Add(death);
+    if (g_war) return Hunt(death, outside, now, dt);
     if (!g_asked && on) {
         g_asked = true;
-        const int id = respackage::Available() ? respackage::Id("dark_war") : -1;
+        const int id = g_sharedHook && respackage::Available() ? respackage::Id("dark_war") : -1;
         if (id >= 0 && respackage::Load({id})) g_package = respackage::LastRequest();
         logger::Info("WarHunt: his model {}", g_package ? "is being loaded" : "can't be loaded; he won't come");
     }
@@ -268,13 +303,15 @@ std::string ComeNow() {
 }
 
 void Reload() {
-    const wl::Minutes m = wl::HowOften(config::GetString(L"WarHunt", L"HowOften"));
-    if (g_from.exchange(static_cast<int>(m.from)) != static_cast<int>(m.from)) g_changed = true;
-    g_to = static_cast<int>(m.to);
+    const bool on = config::GetBool(L"WarHunt", L"Enabled", false);
+    if (g_on.exchange(on) != on) g_changed = true;
 }
 
 void Install() {
     Reload();
+    if (const uintptr_t at = memory::Resolve(patches::kCharInteractiveByName))
+        hooks::Inline(g_sharedHook, reinterpret_cast<void*>(at), reinterpret_cast<void*>(&SharedMove));
+    logger::Info("WarHunt: {}", g_sharedHook ? "ready" : "NOT available");
     framelimiter::AddTickListener(&OnTick);
 }
 }  // namespace fixes::warhunt

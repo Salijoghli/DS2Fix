@@ -24,12 +24,8 @@ TEST_CASE("war hunt: he comes along the way Death came") {
 }
 
 TEST_CASE("war hunt: how often and where") {
-    CHECK(HowOften(L"Off").to == 0);
-    CHECK(HowOften(L"").to == 0);
-    CHECK(Wait(HowOften(L"Often"), 0) == 240);
-    CHECK(Wait(HowOften(L"Often"), 1) == 480);
-    CHECK(HowOften(L"Sometimes").from > HowOften(L"Often").to);
-    CHECK(HowOften(L"Rarely").from > HowOften(L"Sometimes").to);
+    CHECK(Wait(0) == 600);
+    CHECK(Wait(1) == 1200);
     CHECK(Hunted("Z1_OS", "Z1_OS_08_01"));
     CHECK(Hunted("Z2_OS", ""));
     CHECK_FALSE(Hunted("Z2_OS", "Z2_OS_Tree"));
@@ -65,14 +61,43 @@ TEST_CASE("War hunts: held up by something on the way, he turns up closer") {
     CHECK(kBehind < kLostAt);
 }
 
+TEST_CASE("War hunts: he is caught when he falls, not when he walks") {
+    Drop d;
+    bool fell = false;
+    for (int i = 0; i < 600; ++i) fell |= d.Add(1000 - i * 0.8, 1 / 60.0);  // 48 units a second straight down a slope
+    CHECK_FALSE(fell);
+    d.Clear();
+    double z = 1000, v = 0;
+    int frames = 0;
+    for (; frames < 120 && !fell; ++frames) v += 1000 / 60.0, z -= v / 60, fell = d.Add(z, 1 / 60.0);
+    CHECK(fell);
+    CHECK(d.Falling());
+    CHECK(frames < 50);
+    d.Clear();
+    CHECK_FALSE(d.Falling());
+    CHECK_FALSE(d.Add(z - 5000, 1 / 60.0));  // put somewhere else
+    CHECK_FALSE(d.Add(z + 5000, 1 / 60.0));
+}
+
+TEST_CASE("War hunts: a pit's damage is told from a blow") {
+    CHECK(Pit(153444, 53444));
+    CHECK_FALSE(Pit(153444, 153444));
+    CHECK_FALSE(Pit(153444, 140250));
+    CHECK_FALSE(Pit(153444, 900));
+}
+
+TEST_CASE("War hunts: only ground Death stood on is on the trail") {
+    CHECK(OnGround("Idle - Move"));
+    CHECK(OnGround("Mounted - Normal"));
+    for (const char* s : {"Fall", "Interactive_Death", "KillRegion - Respawn", "zTraversal Climb Wall - IdleR", ""}) CHECK_FALSE(OnGround(s));
+}
+
 TEST_CASE("war hunt: when it is over") {
     CHECK(Over({true, 5000, 800, 0}) == End::None);
     CHECK(Over({true, 0, 800, 0}) == End::Beaten);
-    CHECK(Over({false, 5000, 800, 0}) == End::Beaten);
+    CHECK(Over({false, 5000, 800, 0}) == End::Lost);  // Death travelled away
+    CHECK(Over({false, 0, 800, 0}) == End::Beaten);
     CHECK(Over({true, 5000, 800, 0, true}) == End::Beaten);  // his script keeps his health above 0
     CHECK(Over({true, 5000, 9000, 5}) == End::None);
     CHECK(Over({true, 5000, 9000, 9}) == End::Lost);
-    CHECK(Shared("Interactive_Emerge"));
-    CHECK_FALSE(Shared("Idle - Move"));
-    CHECK_FALSE(Shared(""));
 }

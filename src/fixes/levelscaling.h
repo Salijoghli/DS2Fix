@@ -21,6 +21,7 @@ bool Enabled();           // [LevelScaling] Enabled (menu: the other rows are gr
 // One enemy to `level` (never lowered), its health and damage times these factors on top of what the level gives. Its health is full afterwards if it
 // was, else it keeps its share. Whatever makes the game compute its attributes again undoes the factors. Game thread.
 bool Toughen(void* enemy, int level, float health, float damage);
+void SetHealth(void* enemy, float health);  // game thread
 
 // In-game check (an in-game check, flag file DS2Fix_scalingtest). Not used otherwise. Game thread.
 namespace test {

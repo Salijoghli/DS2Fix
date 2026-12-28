@@ -5022,10 +5022,17 @@ His model is asked for once (`respackage`, package `dark_war`).
 
 His script `dark_war/dark_war`, read from its bytecode (8-byte name hashes, `24` string, `23` int, `38` call, `10` jump if false): `onInit` starts two timers
 (`onInitTimer` -> state `Emerge`, `onTutorialTimer` -> a hint). `Emerge`, `Stage2Trans` (below 60 % health in stage 1) and `Death` (a blow that would kill him, or a hit
-with `WType` 31, a fall) are moves he shares with Death (`interactiveByName`), made for his arena. Seen outdoors: `Emerge` carries both 700 units along at one
-height; where the ground is lower they fall, and the fall starts `Death`. Broken off from outside it leaves War without collision, and he sinks through the
-ground. So the timers that appeared with him are put off (the world's timer list, `kTimerTick`), and what the end of `Emerge` does is called: `registerBoss`,
-`setCurrentTarget(getPlayer())` (without it he walks up and down where he is), `setBehaviorCombat`, then `onStage2`. At `Death` both are freed.
+with `WType` 31, a fall) start moves he shares with Death (`interactiveByName`), made for his arena. Seen outdoors: `Emerge` carries both 700 units along at one
+height; where the ground is lower they fall, and the fall starts `Death`. Breaking such a move off doesn't work well either: its camera (`AnimCameraState`) stays for
+the 27.7 s the move lasts, or until War is gone, and Death goes on with his half of the fight, scythes in his hands, on the horse too. So none begins:
+`Character::interactiveByName` (0x14053F48C, hooked) says no when the hunter asks, and only then; the fight at the Crowfather's and the rematch use it as before.
+The timers that appeared with him are put off (the world's timer list, `kTimerTick`), and what the end of `Emerge` does is called: `registerBoss`,
+`setCurrentTarget(getPlayer())` (without it he walks up and down where he is), `setBehaviorCombat`, then `onStage2`. In state `Death` he is beaten and taken out.
+
+Off an edge he is caught 250 units down and put back on the trail with the health he had: the regions below the edges take 100000 at once, more than he may have
+left, and then his script goes to `Death` first. In that case another one with his health goes on for him. The trail has only places where Death stood or rode
+(move state `Idle - Move` or `Mounted ...`), none in the air or on a wall. Without a place on it he gives up.
+
 He only walks, 48 units a second (it is in his animation; `SpeedScale` changes nothing), and Death runs ten times as fast: more than 1700 units
 behind for 5 s, he is put on the trail again, 900 units or more away, if the camera faces away from both places. He walks straight at Death: in the
 Kingdom of the Dead something held him up 700 units away. After 5 s on one spot he is put on the trail too, 450 units or more away.

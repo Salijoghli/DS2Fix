@@ -578,6 +578,8 @@ bool Multiply(void* desc, int offset, float by) {
 }
 }  // namespace
 
+void SetHealth(void* enemy, float health) { WriteHealth(enemy, health); }
+
 bool Toughen(void* enemy, int level, float health, float damage) {
     void* desc = CallDesc(enemy);
     if (!desc) return false;
