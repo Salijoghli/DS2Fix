@@ -1484,6 +1484,29 @@ void WidenTitleBand(const std::string& header, const std::string& text) {
     logger::Info("Mod Settings: title band {:.0f} px longer (the longest title ends at x {:.0f})", by, right);
 }
 
+// The tab's name in the title, characters from .. to, in the chosen tab icon's blue. Returns the colour the field has there
+// afterwards (-1: not read).
+double ColourTabName(size_t from, size_t to) {
+    const char* kFmt = "_root.ds2fixTitleFmt";
+    gfx::Value fmt;
+    gfx::Value args[3] = {gfx::Value::Number(static_cast<double>(from)), gfx::Value::Number(static_cast<double>(to)),
+                          gfx::Value{}};
+    if (gfx::InvokeResult(g_root, (g_titleText + ".getTextFormat").c_str(), args, 2, fmt) && IsObject(fmt) &&
+        gfx::SetValue(g_root, kFmt, fmt)) {
+        SetNum(std::string(kFmt) + ".color", ml::kTabNameRgb);
+        if (gfx::GetValue(g_root, kFmt, args[2])) gfx::Invoke(g_root, (g_titleText + ".setTextFormat").c_str(), args, 3);
+        gfx::ReleaseValue(args[2]);
+    }
+    gfx::ReleaseValue(fmt);
+    double rgb = -1;
+    gfx::Value now;
+    if (gfx::InvokeResult(g_root, (g_titleText + ".getTextFormat").c_str(), args, 2, now) && IsObject(now) &&
+        gfx::SetValue(g_root, kFmt, now))
+        Num(std::string(kFmt) + ".color", rgb);
+    gfx::ReleaseValue(now);
+    return rgb;
+}
+
 void TitleTick() {
     const int k = CurrentTab();
     if (g_titleText.empty() || k < 0 || k == g_titledTab) return;
@@ -1492,7 +1515,10 @@ void TitleTick() {
     std::string shown;
     SetStr(g_titleText + ".text", want);
     gfx::GetString(g_root, (g_titleText + ".text").c_str(), shown);
-    logger::Info("Mod Settings: title '{}'{}", shown, shown == want ? "" : " NOT as wanted");
+    const size_t from = ml::TabNameStart(kTitle, g_tabs[k].name);
+    const double rgb = from < want.size() ? ColourTabName(from, want.size()) : -1;
+    logger::Info("Mod Settings: title '{}'{}, tab name colour {:#x}{}", shown, shown == want ? "" : " NOT as wanted",
+                 static_cast<int>(rgb), rgb == ml::kTabNameRgb ? "" : " NOT as wanted");
 }
 
 // The screen's header text ("Options": a text field inside the unnamed clip at depth 5 of m_PageMC).

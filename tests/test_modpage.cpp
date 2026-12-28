@@ -721,6 +721,8 @@ TEST_CASE("Mod Settings: the Controller tab's icons are bigger than before, rows
 TEST_CASE("Mod Settings: the title names the open tab, its band makes room for the longest one") {
     CHECK(TitleOf("Mod Settings", "Cheats") == "Mod Settings: Cheats");
     CHECK(TitleOf("Mod Settings", "") == "Mod Settings");
+    CHECK(TitleOf("Mod Settings", "Cheats").substr(TabNameStart("Mod Settings", "Cheats")) == "Cheats");  // the blue part
+    CHECK(TabNameStart("Mod Settings", "") == TitleOf("Mod Settings", "").size());                      // nothing to colour
     CHECK(BandShift(306) == 0.0);  // "Mod Settings" alone: the band stays as the game has it
     for (double r : {400.0, 515.0, 560.0}) {
         CAPTURE(r);

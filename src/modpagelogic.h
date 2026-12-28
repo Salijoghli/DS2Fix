@@ -603,6 +603,8 @@ inline Rect VersionPlace(const Rect& vis, double w, double h) {
 constexpr double kBandClear = 394, kBandGap = 10, kBandEnd = 584;
 inline double BandShift(double titleR) { return std::max(0.0, titleR + kBandGap - kBandClear); }
 inline std::string TitleOf(const char* title, const std::string& tab) { return tab.empty() ? title : std::string(title) + ": " + tab; }
+constexpr int kTabNameRgb = 0x69B4FF;  // the tab's name in the title: the blue of the chosen tab icon
+inline size_t TabNameStart(const char* title, const std::string& tab) { return TitleOf(title, tab).size() - tab.size(); }
 
 // Where a row's tooltip may go: the visible stage down to the list area's bottom (below it the page's bottom band,
 // with the nav prompts, draws over the tooltip; review in game 2026-12-08: the last row's went under it).
