@@ -33,6 +33,7 @@
 #include <cstring>
 #include <deque>
 #include <format>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -446,6 +447,8 @@ int OwnLevel(void* sp, const std::string& cls, const Name* name) {
 Seen* AnyType(std::string_view cls) {
     const rl::ClassEntry* e = rl::Find(cls);
     const char* listed = e ? e->cls : rl::FindBoss(cls);
+    static std::set<std::string> others;  // dev rndwhole only: +<class>, a type that is in no list
+    if (!listed && cls.starts_with('+')) listed = others.emplace(cls.substr(1)).first->c_str();
     if (!listed) return nullptr;
     if (!g_nameCtor) g_nameCtor = reinterpret_cast<NameCtor_t>(memory::Resolve(patches::kNameCtor));
     if (!g_nameCtor) return nullptr;
@@ -696,7 +699,7 @@ std::string SetTestWhole(int mode, const std::string& force) {
     for (size_t at = 0; at < force.size();) {
         size_t comma = std::min(force.find(',', at), force.size());
         types.push_back(force.substr(at, comma - at));
-        if (!rl::Find(types.back()) && !rl::FindBoss(types.back())) return "not a listed type: " + types.back();
+        if (types.back()[0] != '+' && !rl::Find(types.back()) && !rl::FindBoss(types.back())) return "not a listed type: " + types.back();
         at = comma + 1;
     }
     g_whole = mode;
