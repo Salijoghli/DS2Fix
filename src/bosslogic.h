@@ -15,6 +15,13 @@ inline double StartWait(const devplaces::Boss& b) {
     std::string k = b.kind;
     return k == "call" ? 0.0 : k == "load" ? 30.0 : 12.0;
 }
+// Gameplay seconds without him before his spawn point is asked itself (after a call the level script's own intro comes first, after an event its
+// delays: Wicked K. comes 25 s after his call, asked for as well by then there were two).
+inline double SpawnWait(const devplaces::Boss& b) {
+    const std::string kind = b.kind;
+    return kind == "call" ? 35.0 : kind == "event" ? 12.0 : 6.0;
+}
+inline constexpr double kWakeWait = 2.5;   // ... with him there, but not registered, before he is woken
 inline constexpr double kCallWait = 45;    // gameplay seconds after the external call
 inline constexpr double kTimeout = 600;    // real seconds from the start: scenes and videos included
 

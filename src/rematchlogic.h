@@ -20,6 +20,13 @@ inline std::string Clock(double seconds) {
     return b;
 }
 
+// The first row of the list on screen: `top` as it is, moved only as far as the selected row needs.
+inline int FirstShown(int top, int sel, int shown, int rows) {
+    if (sel < top) top = sel;
+    if (sel >= top + shown) top = sel - shown + 1;
+    return std::max(0, std::min(top, rows - shown));
+}
+
 // Best times by boss key; a text file, one "key=seconds" per line.
 class Times {
 public:

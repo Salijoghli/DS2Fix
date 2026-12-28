@@ -35,7 +35,13 @@ struct Spawn {
 void SetTestListener(void (*fn)(const Spawn&));
 // Every AI spawn, bosses included, right after it was made: its class and the object (nullptr if nothing was made). Game
 // thread; one listener (fixes/rematch.cpp).
-void SetSpawnWatch(void (*fn)(const char* cls, void* monster));
+void AddSpawnWatch(void (*fn)(const char* cls, void* monster));
+// The spawn point brings its own enemy now, whatever its level script waits for (a boss whose fight can't be started otherwise). Game thread.
+bool SpawnNow(void* spawnPoint);
+// The spawn point of the area nearest to `near3` makes one of the class `cls` (it needn't be a listed type); its own enemy stays its own. A
+// reference comes with it; null: none. Needs KeepPoints(true) for a while before, or the randomizer on. Game thread.
+void* SpawnAs(const char* cls, const float* near3);
+void KeepPoints(bool on);
 int Swaps();  // swaps since the game started
 // Test only (dev rndwhole / rndforce / classload): draw from every listed type of the game (2: also for enemies with an
 // NPCName; force: these types in turn, comma-separated), load one type as the spawn would and time it, and the list of types.

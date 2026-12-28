@@ -37,6 +37,8 @@ std::atomic<bool> g_request{false}, g_eat{false};
 // Present thread.
 std::vector<fixes::rematch::Row> g_rows;
 int g_sel = 0, g_last = 0;  // the row; the one of the last fight
+int g_top = 0;              // the first row shown
+constexpr int kShown = 16;  // rows at once
 bool g_pad = false;
 unsigned g_held = ~0u;  // keys down in the last frame
 double g_t0 = 0, g_repeat = 0, g_padRetry = 0;
@@ -108,13 +110,14 @@ void HandleKeys(double now) {
         g_mx = std::clamp(g_mx + m.dx * speed, 0.0f, g_dw - 1);
         g_my = std::clamp(g_my + m.dy * speed, 0.0f, g_dh - 1);
         g_pointer = true;
-        for (size_t i = 0; i < g_rowAreas.size() && i < g_rows.size(); ++i)
-            if (g_rowAreas[i].Has(g_mx, g_my)) g_sel = static_cast<int>(i);
+        for (size_t i = 0; i < g_rowAreas.size(); ++i)
+            if (g_rowAreas[i].Has(g_mx, g_my)) g_sel = std::min(g_top + static_cast<int>(i), n - 1);
     }
     const bool click = m.buttons[0] && !g_button;
     g_button = m.buttons[0];
     if (click && g_pointer) {
-        const bool row = g_sel < static_cast<int>(g_rowAreas.size()) && g_rowAreas[g_sel].Has(g_mx, g_my);
+        const int at = g_sel - g_top;
+        const bool row = at >= 0 && at < static_cast<int>(g_rowAreas.size()) && g_rowAreas[at].Has(g_mx, g_my);
         if (row || g_okArea.Has(g_mx, g_my)) hit |= kOk;
         else if (g_backArea.Has(g_mx, g_my)) hit |= kBack;
     }
@@ -279,7 +282,10 @@ void Draw() {
         }
         ImGui::Dummy(ImVec2(w, 10 * s));
         const float px = 26 * s, bar = 38 * s, gap = 5 * s;  // each row a black bar with a lighter edge, as the game's buttons
-        for (int i = 0; i < static_cast<int>(g_rows.size()); ++i) {
+        const int n = static_cast<int>(g_rows.size());
+        g_top = rematchlogic::FirstShown(g_top, g_sel, kShown, n);
+        const ImVec2 list = ImGui::GetCursorScreenPos();
+        for (int i = g_top; i < std::min(n, g_top + kShown); ++i) {
             const bool sel = i == g_sel;
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const Area a{p.x - 12 * s, p.y, p.x + w + 12 * s, p.y + bar};
@@ -295,6 +301,11 @@ void Draw() {
                 GlowText(dl, ImVec2(p.x + w - 4 * s - tw, y), px, t.c_str(), sel, col);
             }
             ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + bar + gap));
+        }
+        if (n > kShown) {  // where the rows shown are in the list
+            const float x = list.x + w + 20 * s, h2 = kShown * (bar + gap) - gap;
+            dl->AddRectFilled(ImVec2(x, list.y), ImVec2(x + 5 * s, list.y + h2), IM_COL32(40, 40, 44, 255), 2 * s);
+            dl->AddRectFilled(ImVec2(x, list.y + h2 * g_top / n), ImVec2(x + 5 * s, list.y + h2 * (g_top + kShown) / n), IM_COL32(120, 116, 200, 255), 2 * s);
         }
         ImGui::Dummy(ImVec2(w, 6 * s));
         size(21);

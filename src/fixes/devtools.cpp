@@ -52,6 +52,8 @@
 #include "fixes/bloodless.h"
 #include "fixes/leveldefer.h"
 #include "fixes/lightfade.h"
+#include "fixes/levelscaling.h"
+#include "scriptvm.h"
 #include "fixes/randomizer.h"
 #include "fixes/respackage.h"
 #include "fixes/rolleyball.h"
@@ -190,10 +192,16 @@ struct Run {
     // BossWait: kBosses index, scenes skipped, gameplay seconds since the start / since the external call
     int boss = -1;
     bool bossSkip = false, bossCalled = false, bossSceneSeen = false;
-    double bossPlayed = 0, bossCallPlayed = 0;
+    double bossPlayed = 0, bossCallPlayed = 0, bossThere = 0;
+    bool bossSpawned = false, bossWoken = false;  // done by the toolkit itself
+    void* bossPackage = nullptr;                  // the request for his resource package
+    double bossPackageAt = 0;
     unsigned bossSkipSerial = 0;
 };
 Run g_run;
+void* g_bossObj = nullptr;  // the newest monster of the wanted boss's class since the command started (a reference is held)
+std::string g_bossClass;
+bool g_bossSpawnNow = false;  // BossSpawnNow
 void* g_bossBefore = nullptr;  // the live boss registered when the last boss command started (it doesn't count)
 
 // ---- small text helpers
@@ -721,6 +729,14 @@ void BossCall(const devplaces::Boss& b, const std::string& label) {
 
 // stage 0: boss=, flags and travel; 1: boss! after the travel, flags again and the start (a trigger: a walk into it);
 // 2: boss!! after that walk, the wait.
+void HoldBoss(void* obj) {
+    if (obj) levelscaling::test::AddRef(obj);
+    if (void* old = std::exchange(g_bossObj, obj)) levelscaling::test::Release(old);
+}
+void OnSpawn(const char* cls, void* monster) {
+    if (monster && !g_bossClass.empty() && g_bossClass == cls) HoldBoss(monster);
+}
+
 void StartBoss(void* movie, const std::string& arg, int stage) {
     if (IEq(arg, "list")) {
         for (auto& l : bosslogic::ListLines()) Note("boss " + l);
@@ -739,6 +755,9 @@ void StartBoss(void* movie, const std::string& arg, int stage) {
         std::string bossName;
         enemyinfo::RegisteredBoss(boss, alive, bossName);
         g_bossBefore = alive ? boss : nullptr;
+        HoldBoss(nullptr);
+        g_bossClass = Lower(b.cls);
+        g_bossSpawnNow = false;
         Note(label + ": " + b.label + " (" + b.cls + "); start: " + BossStart(b));
         LogBossObjectives(bi, label);
         WriteBossFlags(bi, label, true);
@@ -951,6 +970,12 @@ void Execute(void* movie, const std::string& raw) {
         Guard("event");
         int r = FireRaw(obj, p[1].c_str());
         return r < 0 ? Fail("executeEvent " + arg) : Note("executeEvent(" + p[0] + ", " + p[1] + ") -> " + (r ? "true" : "false"));
+    }
+    if (cmd == "spawnat") {  // test only: spawnat=<spawn point>: its own enemy now
+        void* world = PlayerWorld();
+        void* sp = world ? FindRaw(world, arg.c_str()) : nullptr;
+        if (!sp) return Fail("spawnat " + arg + ": no such object in " + WorldName(world));
+        return randomizer::SpawnNow(sp) ? Note("spawnat " + arg + ": spawned") : Fail("spawnat " + arg + ": nothing came");
     }
     if (cmd == "objpos") {  // test only: objpos=<object>/<x>,<y>,<z>: the game's setPosition on an object of Death's world
         auto p = Split(arg, '/');
@@ -1595,6 +1620,26 @@ void Step(void* movie, double dt) {
             bool alive = false;
             std::string name;
             enemyinfo::RegisteredBoss(boss, alive, name);
+            const bool there = g_bossObj && levelscaling::test::Health(g_bossObj) > 0;
+            // The level script brought nobody (a save past this fight): his spawn point, itself.
+            if (!there && !g_run.bossSpawned && (g_run.bossPlayed > bosslogic::SpawnWait(b) || g_bossSpawnNow)) {
+                // His model and animations first: made without them, Gnashor's skull was at the world's zero point after 0.3 s.
+                if (!g_run.bossPackage) {
+                    const int id = respackage::Available() ? respackage::Id(g_bossClass.substr(0, g_bossClass.find('/'))) : -1;
+                    g_run.bossPackage = id >= 0 && respackage::Load({id}) ? respackage::LastRequest() : &g_run;  // &g_run: none to wait for
+                    g_run.bossPackageAt = now;
+                }
+                if (g_run.bossPackage != &g_run && !respackage::Done(g_run.bossPackage) && now - g_run.bossPackageAt < 15) return;
+                g_run.bossSpawned = true;
+                void* world = PlayerWorld();
+                void* sp = world ? FindRaw(world, b.spawn) : nullptr;
+                Note(g_run.what + ": spawn point " + b.spawn + (!sp ? " isn't loaded" : randomizer::SpawnNow(sp) ? " asked: he is there" : " asked: nobody came"));
+            }
+            if (there && gameplay) g_run.bossThere += dt;
+            if (there && !g_run.bossWoken && g_run.bossThere > bosslogic::kWakeWait && !(alive && boss != g_bossBefore)) {
+                g_run.bossWoken = true;
+                Note(g_run.what + ": he stands there; setBehaviorCombat -> " + std::to_string(scriptvm::Call0(g_bossObj, "setBehaviorCombat", nullptr)));
+            }
             bosslogic::Progress pr;
             pr.bossNew = alive && boss != g_bossBefore;
             pr.played = g_run.bossPlayed;
@@ -1907,6 +1952,7 @@ void InstallEarly(const std::wstring& gameDir) {
 
 void Install(const std::wstring& gameDir) {
     g_dir = gameDir;
+    randomizer::AddSpawnWatch(&OnSpawn);
     auto call = [](uintptr_t insn) -> uintptr_t {
         return insn && *reinterpret_cast<const uint8_t*>(insn) == 0xE8 ? memory::RelTarget(insn, 1, 5) : 0;
     };
@@ -1979,9 +2025,17 @@ size_t Pending() {
 }
 
 bool BossWaiting() { return g_run.phase == Phase::BossWait; }
+void BossSpawnNow() { g_bossSpawnNow = true; }
 void BossCallNow() {
     if (BossWaiting() && !g_run.bossCalled) g_run.bossPlayed = 60;
 }
+bool Position(void* obj, float out[4]) { return obj && GetPos(obj, out); }
+bool MoveObject(void* obj, const float to[3]) {
+    alignas(16) const float in[4] = {to[0], to[1], to[2], 0.f};
+    return obj && SetPosRaw(obj, in);
+}
+bool InWorld(void* obj) { return obj && WorldOf(obj) != nullptr; }
+bool TakeOut(void* obj) { return scriptvm::Call0(obj, "removeObjectFromWorld", nullptr) == 0; }
 bool PlaceDeath(const float at[3]) {
     std::string moved;
     const bool ok = SetPlayerPos(at, moved);
