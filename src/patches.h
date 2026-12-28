@@ -1236,6 +1236,12 @@ inline constexpr PatchSpec kGetPlayer{
     "?? ?? 48 8B 4C 24 38 48 8B 18 48 85 C9 74 18 F0 FF 49 08 75 12 C7 41 08 AD DE AD DE 4C 8B 01 BA 01 00 00 00 41 FF "
     "10 48 8B C3 48 83 C4 20 5B C3 CC CC 40 55",
     0, 0x51E81C, 0};
+// Player isInCombat (0x1401E7D70, the script binding "isInCombat"): bit 7 of the player's +0x9F0. The player's update
+// (0x1404A06D8) sets it while the countdown at +0xB60 runs. Called by the HUD that shows only in fights, not hooked.
+inline constexpr PatchSpec kIsInCombat{
+    "hud.isInCombat",
+    "8B 81 F0 09 00 00 C1 E8 07 24 01 C3",
+    0, 0x1E7D70, 0};
 // Consumable::use (0x14066784C): `add [quantity], ebx` with ebx = -1. Mid hook on the load before it.
 inline constexpr PatchSpec kConsumableTake{
     "cheats.consumableTake",
@@ -2521,7 +2527,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kCharContactFilter, kCharContactHandler, kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kRolleyballBody, kBodySetPosition, kBodySetLinearVelocity, kBodySetAngularVelocity, kLeaderboardExitWait, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
                                  kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath, kAddReaper,
                                  kLevelUpCheck,
-                                 kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
+                                 kAddHealth, kGetPlayer, kIsInCombat, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameCtor, kNameAssign, kFindObjectByName, kScriptExternalA, kScriptCallArgs, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef, kLevelFindObject, kSubLevelGet, kContainerFind, kScriptGetProperty, kScriptMembersWalk, kContainerByClass, kLevelByClass, kComponentByClass, kLightPushA, kLightPushB, kLightPushC,
                                  kArenaSpawnStep, kArenaMonsterClassRef, kMonsterWarp,
                                  kFeedItems, kFeedItemDetails, kModifierCreate, kPossessedLevelUp, kPossessItem, kPossessionRoll, kPossessedName, kPossessedPickup, kSacrificeCStrCall, kSacrificeDescCall, kCanFeed, kPassiveIncreases, kEventRaise, kEnhancementApply, kItemCanAddTo, kStackCanAddTo,

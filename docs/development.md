@@ -2486,6 +2486,21 @@ registry reads the older `Hide<Part>` / `AlwaysShow<Part>` keys (`hudhide::Resol
 removes them. Dev toolkit for tests: `hudcall=_root.wrathmenu.gotoAndStop(on)` forces the wrath menu on,
 `hudget=_root.wrathmenu._visible` reads it back.
 
+#### HUD only in fights
+
+`[HUD] ShowWhen = Fights` (`hudhide::FightView`, `UpdateFightView` in `src/fixes/hud.cpp`). The game fades the health bars, potion slots and gilt counter
+by itself, so only the gear icon (with its pips) and the minimap are hidden, through the same paths as their Hidden setting. What counts as a fight:
+
+- `isInCombat` (`kIsInCombat`): bit 7 of the player's +0x9F0. The player's update (`0x1404A06D8`) sets it while the countdown at +0xB60 runs, which
+  counts down with the time, so it ends by itself when Death gets away.
+- a registered boss that is alive (`enemyinfo::RegisteredBoss`), and a lock-on (`enemyinfo::LockedTarget`)
+- an enemy that notices Death or starts an attack on him: the AI hooks of the sound captions (`captions::WatchThreats` / `LastThreat`), also with the
+  captions off. The game's flag is still off when an enemy has only noticed him.
+
+It stays for 5 seconds after the last sign and after entering the world (the layout is worked out from the parts as drawn). A gear change or aiming shows the
+gear icon for 3 seconds; under 30 % health the bars and potions are kept up through the always-show path. A part set to Always is left alone.
+Checked in the game: exploring, a gear change, the minimap set to Always, an enemy noticing Death, a fight, a lock-on, leaving, low health.
+
 ### How the boss name works
 
 The game shows an enemy's name, level and health only on the lock-on reticle (HUD control `HudFocusTargetID`, movie

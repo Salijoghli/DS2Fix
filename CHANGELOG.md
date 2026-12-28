@@ -33,6 +33,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the way you came, loses the trail when you get far away or go indoors, and beating him gives gilt and XP.
 - **Boss rematch: 31 bosses** instead of 12, the list scrolls. New: War, Karkinos, the Construct Hulk, the Corrupted Custodian, the Guardian, Gnashor, Phariseer,
   the Tormentor, the Bone Giant, the Wailing Host, the Noss, the Archon, Thane, Ghorn, Argul, the Frost Juggernaut, the Mad Smith, the Forge and Wicked K.
+- **HUD only in fights** (Interface > HUD layout > Show HUD, default Always): the gear icon and the minimap are away while you explore and come back when an enemy
+  notices you, you lock on or a fight starts. The gear icon also shows while you aim or change gear, the health bars while your health is low. A part set to Always
+  shown stays.
 - **DS2Fix version** (Interface > HUD pop-ups): turns off the small version text at the top right of the screen while you play.
 - **Rotate** under Death in the inventory: hold an arrow, drag him, or use the right stick. Turning him worked before, but nothing showed it.
 - **Explanations in Mod Settings with a controller**: stay on a row for a second and its short explanation shows, as with the mouse. It goes away

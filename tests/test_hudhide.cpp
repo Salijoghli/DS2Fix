@@ -86,8 +86,9 @@ TEST_CASE("hudhide: part keys and values") {
     CHECK(ParseMode(L"Always", false) == -1);  // not offered for event-only parts
     CHECK(ParseMode(L"", true) == -1);
     CHECK(ParseMode(L"1", true) == -1);
-    // Always is offered exactly for the parts the game fades out on a timer.
-    for (int i = 0; i < kPartCount; ++i) CHECK(kParts[i].canAlways == (i == kHealthBars || i == kPotions || i == kGilt));
+    // Always is offered exactly for the parts that go away when nothing happens: the game's timers, ShowWhen = Fights.
+    for (int i = 0; i < kPartCount; ++i)
+        CHECK(kParts[i].canAlways == (i == kHealthBars || i == kPotions || i == kGilt || i == kGearIcon || i == kMinimap));
 }
 
 TEST_CASE("hudhide: older keys are read while the new key is missing") {
@@ -117,6 +118,81 @@ TEST_CASE("hudhide: older keys are read while the new key is missing") {
     CHECK(ResolveMode(minimap, L"Auto", L"1", L"") == kAuto);
     CHECK(ResolveMode(health, L"Hidden", L"", L"1") == kHidden);
     CHECK(ResolveMode(health, L"bogus", L"", L"1") == kAlways);
-    CHECK(ResolveMode(minimap, L"Always", L"1", L"") == kHidden);
-    CHECK(ResolveMode(minimap, L"Always", L"", L"") == kAuto);
+    CHECK(ResolveMode(minimap, L"Always", L"1", L"") == kAlways);  // offered since ShowWhen
+    CHECK(ResolveMode(minimap, L"Always", L"", L"") == kAlways);
+    CHECK(ResolveMode(kParts[kReticle], L"Always", L"", L"") == kAuto);  // not offered: its default
+}
+
+TEST_CASE("hudhide: only in fights") {
+    FightView v;
+    Signs s;
+    s.gear = 0, s.health = 1.0f;
+    v.Enter(100);
+    v.Update(s, 100);
+    CHECK(v.Fight(104.9));  // just arrived: everything shows for a moment
+    CHECK_FALSE(v.Fight(105.1));
+    CHECK_FALSE(v.Gear(105.1));
+    CHECK_FALSE(v.Bars(105.1));
+    SUBCASE("the game's combat flag, then 5 seconds") {
+        s.combat = true;
+        v.Update(s, 200);
+        s.combat = false;
+        v.Update(s, 201);
+        CHECK(v.Fight(204.9));
+        CHECK(v.Gear(204.9));
+        CHECK(v.Bars(204.9));
+        CHECK_FALSE(v.Fight(205.1));
+    }
+    SUBCASE("a living boss keeps it up") {
+        s.boss = true;
+        for (double t = 200; t < 260; t += 1) {
+            v.Update(s, t);
+            CHECK(v.Fight(t));
+        }
+    }
+    SUBCASE("locked on to an enemy") {
+        s.locked = true;
+        v.Update(s, 200);
+        s.locked = false;
+        v.Update(s, 201);
+        CHECK(v.Fight(204.9));
+        CHECK_FALSE(v.Fight(205.1));
+    }
+    SUBCASE("an enemy noticed him") {
+        s.threat = 300;
+        v.Update(s, 300.1);
+        CHECK(v.Fight(304.9));
+        v.Update(s, 306);  // the same old threat doesn't bring it back
+        CHECK_FALSE(v.Fight(306));
+    }
+    SUBCASE("a gear change or aiming shows the gear icon alone") {
+        s.gear = 1;
+        v.Update(s, 200);
+        CHECK(v.Gear(202.9));
+        CHECK_FALSE(v.Fight(202.9));
+        CHECK_FALSE(v.Gear(203.1));
+        s.gear = -2;  // not known for a moment (a menu): no change
+        v.Update(s, 210);
+        s.gear = 1;
+        v.Update(s, 211);
+        CHECK_FALSE(v.Gear(211));
+        s.aiming = true;
+        v.Update(s, 220);
+        CHECK(v.Gear(222));
+    }
+    SUBCASE("low health keeps the bars up, not the rest") {
+        s.health = 0.29f;
+        v.Update(s, 200);
+        CHECK(v.Bars(200));
+        CHECK_FALSE(v.Fight(200));
+        s.health = 0.33f;  // still low until over 35 %
+        v.Update(s, 201);
+        CHECK(v.Bars(201));
+        s.health = -1;  // not readable: as before
+        v.Update(s, 202);
+        CHECK(v.Bars(202));
+        s.health = 0.36f;
+        v.Update(s, 203);
+        CHECK_FALSE(v.Bars(203));
+    }
 }

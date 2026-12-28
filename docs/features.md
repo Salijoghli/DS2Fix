@@ -186,6 +186,7 @@ These are always on and have no settings.
 |---|---|---|
 | Hide the HUD | One key hides the whole HUD and shows it again. Menus and key pop-ups stay. | Interface > HUD > **HUD key** (default H) `[HUD] ToggleKey`<br>**Hide the whole HUD** (off by default) `[HUD] HideAll` |
 | DS2Fix version | The small version text at the top right while you play can be turned off. | Interface > HUD pop-ups > **DS2Fix version** (on by default) `[HUD] ShowVersion` |
+| HUD only in fights | The gear icon and the minimap are away while you explore and come back when an enemy notices you, you lock on or a fight starts, until 5 seconds after it. The game already fades the health bars, potions and gilt out by itself. The gear icon also shows while you aim or change gear, the health bars and potions while your health is under 30 %. Button prompts always show. | Interface > HUD layout > **Show HUD** (Always or Only in fights; default Always) `[HUD] ShowWhen` |
 | HUD parts | Keep single parts on screen, or hide them. See [HUD parts](#hud-parts). | Interface > HUD, one row for each part |
 | HUD layout | Presets for the place and size of the HUD, or your own layout. See [HUD layout](#hud-layout). | Interface > HUD layout > **HUD preset** (Original, Compact, Centered or Large; default Compact) `[HUDLayout] Preset`<br>**HUD corner** (Top left, Top right, Bottom left or Bottom right; default Top left) `[HUDLayout] HealthSide` |
 | Boss name | Shows the name of the boss you are fighting at the top of the screen, which the game never does. **Game** means no name. | Interface > HUD pop-ups > **Boss name** (Game or Top; default Top) `[HUD] BossName` |
@@ -411,8 +412,8 @@ Each part has its own row in Interface > HUD or Interface > HUD pop-ups. They wo
 | Health bars | **Auto** (default), Always shown, Hidden | `HealthBars` |
 | Potions | **Auto** (default), Always shown, Hidden | `Potions` |
 | Gilt, coins (gilt and Boatman coins, with their pop-ups) | **Auto** (default), Always shown, Hidden | `Gilt` |
-| Gear icon (with the ammo, overheat meter and Soul Splitter prompt) | **Auto** (default), Hidden | `GearIcon` |
-| Minimap (with its markers) | **Auto** (default), Hidden | `Minimap` |
+| Gear icon (with the ammo, overheat meter and Soul Splitter prompt) | **Auto** (default), Always shown, Hidden | `GearIcon` |
+| Minimap (with its markers) | **Auto** (default), Always shown, Hidden | `Minimap` |
 | Button prompts | **Auto** (default), Hidden | `ButtonPrompts` |
 | Boss health (with the boss name) | **Auto** (default), Hidden | `BossHealth` |
 | Combo counter | **Auto** (default), Hidden | `ComboCounter` |
@@ -423,6 +424,8 @@ Each part has its own row in Interface > HUD or Interface > HUD pop-ups. They wo
 - **Auto** is the game's own behaviour. It fades some parts out when nothing happens.
 - **Always shown** (`Always` in `DS2Fix.ini`) keeps a part up while you play. Cutscenes, dialogue and menus still hide
   it.
+- For the gear icon and the minimap, **Always shown** matters only with **Show HUD** set to **Only in fights**: they then
+  stay while you explore too.
 - **Hidden** never shows it. The HUD key (H) hides every part, also the ones set to Always shown.
 
 ### HUD layout

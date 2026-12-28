@@ -14,6 +14,12 @@ inline bool Available() { return kAvailable; }
 void Install();  // after fixes::audio::Install (its sound event hook)
 void Reload();   // re-read [Captions] (menus)
 
+// For the HUD that shows only in fights: `player` = Death while an enemy that notices or attacks him is to be noted,
+// nullptr = off. LastThreat: when that last happened (timing::Seconds; far in the past if never). With or without
+// [Captions] on. Any thread.
+void WatchThreats(void* player);
+double LastThreat();
+
 // The area the lines take on screen (pixels, on a bufferWidth x bufferHeight screen) as last placed, and when
 // (timing::Ms). False before the first line. Game thread (fixes/hud.cpp keeps the button prompts off it).
 bool LinesOnScreen(double& l, double& t, double& r, double& b, int& bufferWidth, int& bufferHeight, uint64_t& ms);
