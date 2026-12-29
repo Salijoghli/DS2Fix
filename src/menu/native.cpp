@@ -101,7 +101,9 @@
 #include "fixes/loadtimes.h"
 #include "fixes/rematch.h"
 #include "fixes/renderer.h"
+#include "fixes/runsummary.h"
 #include "gfx.h"
+#include "gfxdraw.h"
 #include "input.h"
 #include "log.h"
 #include "memory.h"
@@ -115,6 +117,7 @@
 #include "d3d9hook.h"
 #include "popuplogic.h"
 #include "probeskiplogic.h"
+#include "rematchlogic.h"
 #include "timing.h"
 
 namespace menu::native {
@@ -1057,6 +1060,138 @@ void RedrawRowsAfterReset(void* root) {
     if (step == 1 && n) logger::Info("Native menu: {} added pause menu row(s) drawn again after a device reset", n);
 }
 
+// ---- Boss list (menu/bosslist.cpp, fixes/rematch.cpp): the pause menu's list with the bosses in it. The movie's list scrolls by
+// itself when it has more entries than rows, so the frame and the rows stay as the pause menu has them. Ours: the best times
+// right of the names, a bar that says where in the list the rows are, and the note under the frame, in one clip. The game knows
+// nothing of it: a chosen boss hands it its Resume row, and Back puts the pause menu's own rows back.
+constexpr const char* kBossMark = "_root.ds2fixBossList";
+const std::string kBossClip = "_root.m_PageMC.ds2fixBosses";
+constexpr double kBossTimeX = 752, kBossTimeW = 120, kBossTimeSize = 20, kBossBarX = 884, kBossBarW = 4;
+constexpr double kBossMid = 642, kBossNoteW = 480;  // the frame's art ends 28 above its bitmap
+std::atomic<bool> g_bossWanted{false}, g_bossUp{false};
+std::vector<fixes::rematch::Row> g_bosses;
+int g_bossLast = 0;       // the one fought last
+int g_bossScroll = -1;    // the first boss shown, as last drawn
+bool g_bossBack = false;  // Back was pressed: the pause menu's rows at the next draw
+
+bool BossList(void* root) {
+    double v = 0;
+    return gfx::GetNumber(root, kBossMark, v) && v != 0;
+}
+double BossRows(void* root) {
+    double rows = 0;
+    gfx::GetNumber(root, "_root.m_PageMC.m_List.renderers.length", rows);
+    return std::max(1.0, rows);
+}
+
+void ShowBosses(void* root) {
+    g_bosses = fixes::rematch::Rows();
+    const int n = static_cast<int>(g_bosses.size());
+    const double rows = BossRows(root), step = RowStep(static_cast<int>(rows)), listH = step * rows;
+    gfx::SetNumber(root, kBossMark, 1);
+    g_quiet = true;
+    gfx::SetString(root, "_root.m_PageMC.m_List.wrapping", "wrap");
+    Call(root, "_root.Callback_SetTitleText", {gfx::Value::String("Boss rematch")});
+    Call(root, "_root.Callback_SetButtonCount", {gfx::Value::Number(n)});
+    for (int i = 0; i < n; ++i) SetText(root, i, g_bosses[i].name.c_str());
+    Call(root, "_root.Callback_ShowDialog", {});
+    SettleList(root, "the boss list");
+    Call(root, "_root.Callback_SetDefaultButton", {gfx::Value::Number(std::clamp(g_bossLast, 0, n - 1))});
+    g_quiet = false;
+
+    using namespace gfxdraw;
+    const std::string model = "_root.m_PageMC.m_TitleText";
+    constexpr const char* font = "$MenuFontLarge";
+    Clip(root, "_root.m_PageMC", "ds2fixBosses", 1100);
+    bool ok = Field(root, model, kBossClip, "head", 1, kBossTimeX, kFirstRowY - 24, kBossTimeW, font, 15, 0x999999, "right");
+    gfx::SetString(root, (kBossClip + ".head.text").c_str(), "Best time");
+    for (int i = 0; i < static_cast<int>(rows); ++i)
+        ok &= Field(root, model, kBossClip, "time" + std::to_string(i), 10 + i, kBossTimeX, kFirstRowY + step * i + 4, kBossTimeW, font,
+                    kBossTimeSize, 0xCCCCCC, "right");
+    const char* note[] = {"Nothing of a rematch is saved. Afterwards your last save is loaded:",
+                          "what you did since then is lost, so save before you start."};
+    Clip(root, kBossClip, "plate", 39);
+    Fill(root, kBossClip + ".plate", kBossNoteW, 52, 0, 75, true);
+    Set(root, kBossClip + ".plate._x", kBossMid - kBossNoteW / 2);
+    Set(root, kBossClip + ".plate._y", g_frameBottom - 16);
+    for (int i = 0; i < 2; ++i) {
+        const std::string f = "note" + std::to_string(i);
+        ok &= Field(root, model, kBossClip, f, 40 + i, kBossMid - kBossNoteW / 2, g_frameBottom - 13 + 22 * i, kBossNoteW, font, 16, 0xBBBBBB, "center");
+        gfx::SetString(root, (kBossClip + "." + f + ".text").c_str(), note[i]);
+    }
+    Clip(root, kBossClip, "track", 50);
+    Fill(root, kBossClip + ".track", kBossBarW, listH, 0x333338, 100, false);
+    Clip(root, kBossClip, "thumb", 51);
+    Fill(root, kBossClip + ".thumb", kBossBarW, listH * std::min(1.0, rows / n), 0x9C94D0, 100, false);
+    for (const char* c : {".track", ".thumb"}) Set(root, kBossClip + c + "._x", kBossBarX), Set(root, kBossClip + c + "._y", kFirstRowY);
+    g_bossScroll = -1;
+    g_bossBack = false;
+    logger::Info("BossList: open ({} rows, {:.0f} at once{})", n, rows, ok ? "" : "; its own texts could not be made");
+}
+
+void HideBosses(void* root) {
+    gfx::Call(root, kBossClip + ".removeMovieClip");
+    gfx::SetNumber(root, kBossMark, 0);
+    gfx::SetString(root, "_root.m_PageMC.m_List.wrapping", "normal");
+    Call(root, "_root.Callback_SetTitleText", {gfx::Value::String(g_dlg.title.c_str())});
+    OnShowDialog(root);
+    Call(root, "_root.Callback_ShowDialog", {});
+    SettleList(root, "the pause menu again");
+    logger::Info("BossList: closed, back to the pause menu");
+}
+
+// Every draw of a list, after its rows were seen to.
+void BossDraw(void* root) {
+    double shown = 0;
+    if (!BossList(root)) {
+        if (g_bossWanted && root == g_pauseRoot && !g_rows.empty() && gfx::GetNumber(root, "_root.ds2fixListShown", shown) && shown != 0) {
+            ShowBosses(root);
+            g_bossWanted = false;
+            g_bossUp = true;
+        } else {
+            return;
+        }
+    }
+    if (std::exchange(g_bossBack, false)) return HideBosses(root);
+    double scroll = 0;
+    if (!gfx::GetNumber(root, "_root.m_PageMC.m_List.scrollPosition", scroll) || static_cast<int>(scroll) == g_bossScroll) return;
+    g_bossScroll = static_cast<int>(scroll);
+    const int rows = static_cast<int>(BossRows(root)), n = static_cast<int>(g_bosses.size());
+    for (int i = 0; i < rows; ++i) {
+        const int b = g_bossScroll + i;
+        gfx::SetString(root, (kBossClip + ".time" + std::to_string(i) + ".text").c_str(),
+                       b < n ? rematchlogic::Clock(g_bosses[b].best).c_str() : "");
+    }
+    gfx::SetNumber(root, (kBossClip + ".thumb._y").c_str(), kFirstRowY + RowStep(rows) * rows * g_bossScroll / std::max(1, n));
+}
+
+// The list's calls to the game while it has the bosses. True: the game doesn't get this one.
+bool OnBossExternal(const char* fn, gfx::Value* a, unsigned n) {
+    if (std::strcmp(fn, "returnCancel") == 0) {
+        if (!menu::IsOpen() && !input::Blocked()) g_bossBack = true;
+        return true;
+    }
+    const bool select = std::strcmp(fn, "returnSelection") == 0;
+    if (!select && std::strcmp(fn, "onSelectionChanged") != 0) return false;
+    double d = 0;
+    if (g_quiet || n < 3 || !a[2].Num(d)) return true;
+    const int i = static_cast<int>(d);
+    if (!select) {
+        SetNum(a[2], i & 1);  // another of the game's rows each time: its cursor sound
+        return false;
+    }
+    const int resume = GameIndexOf("$UI.PauseMenu.Resume");
+    if (i < 0 || i >= static_cast<int>(g_bosses.size()) || resume < 0) return true;
+    logger::Info("BossList: {}", g_bosses[i].key);
+    g_bossLast = i;
+    fixes::rematch::Start(g_bosses[i].key);
+    SetNum(a[2], resume);
+    g_pauseRoot = nullptr;
+    g_rows.clear();
+    g_dlg = Dialog{};
+    return false;
+}
+
 // Every draw of a genericselection movie (game thread, before the movie is drawn).
 void SelectionDraw(void* root) {
     if (root == g_pauseRoot) RedrawRowsAfterReset(root);
@@ -1147,7 +1282,14 @@ bool OnInvoke(void* root, const char* path, const gfx::Value* a, unsigned n) {
     if (g_confirm && OnConfirmInvoke(root, fn, a, n)) return true;
     if (std::strcmp(fn, "ShowDialog") == 0 && g_ask.yes && root == g_ask.root)
         Call(root, "_root.Callback_SetSelectionMode", {gfx::Value::Number(1)});  // Yes / No; the sacrifice has Accept / Cancel
-    if (std::strcmp(fn, "ShowDialog") == 0 && IsPopup(root)) OnPopupShow(root);
+    if (std::strcmp(fn, "ShowDialog") == 0 && IsPopup(root)) {
+        bool summary = fixes::runsummary::Wanted();  // the first box after the credits
+        if (summary) {
+            RestorePopup(root);
+            summary = fixes::runsummary::Show(root);
+        }
+        if (!summary) OnPopupShow(root);
+    }
     const bool askTitle = std::strcmp(fn, "SetTitleText") == 0;
     if (g_ask.yes && (askTitle || std::strcmp(fn, "SetDescriptionText") == 0) && (!g_ask.root || root == g_ask.root)) {
         // The first box that gets its texts after the question was asked is ours: it comes up inside that very call.
@@ -1419,7 +1561,15 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
             return true;  // on Yes the game would sacrifice the item, or sell the one the list is on
         }
     }
+    if (fixes::runsummary::ShownIn(root) && std::strncmp(fn, "return", 6) == 0) {  // no answer to the question under it
+        if (fixes::runsummary::MayClose()) {
+            fixes::runsummary::Hide(root);
+            OnPopupShow(root);
+        }
+        return true;
+    }
     if (g_confirm) return OnConfirmExternal(root, fn);
+    if (BossList(root)) return OnBossExternal(fn, a, n);
     if (root != g_pauseRoot || g_rows.empty()) return false;
     // Back while the settings are open, or from the Esc / B that closed them, must not close the pause menu.
     if (std::strcmp(fn, "returnCancel") == 0) return menu::IsOpen() || input::Blocked();
@@ -1554,7 +1704,7 @@ void DirectCloseDraw(void* root, int kind) {
     bool ready = kind == 1 && gfx::GetNumber(root, "_root.ds2fixListShown", shown) && shown != 0 &&
                  gfx::GetNumber(root, "_root.g_AllowSound", allow) && allow != 0;
     bool sent = false;
-    if (mc == MC::HideAndBack && ready && ::menuclose::BackDue(timing::Seconds(), g_edBackAt)) {
+    if (mc == MC::HideAndBack && ready && !g_bossWanted && !g_bossUp && ::menuclose::BackDue(timing::Seconds(), g_edBackAt)) {
         g_edBackAt = timing::Seconds();
         logger::Info("Native menu: {} closes the menus: the list's own Back (its Cancel release, no key)",
                      menu::menuclose::Who());
@@ -1571,7 +1721,10 @@ void DrawBody(void* root) {
     if (skip && !g_otherMovies.Probe(root, fixes::framelimiter::Frame())) return;
     int kind = MovieKind(root);
     if (skip) g_otherMovies.Result(root, kind != 0);
-    if (kind == 1) SelectionDraw(root);
+    if (kind == 1) {
+        SelectionDraw(root);
+        BossDraw(root);
+    }
     else if (kind == 2) TitleDraw(root);
     if (kind == 1 && root == g_pauseRoot && !g_rows.empty() && g_choosePhoto.exchange(false))
         ChooseRow(root, kRowPhoto, kPhotoLabel);
@@ -1668,6 +1821,12 @@ bool ReloadLastSave(void* movie) {
 }
 unsigned SaveLoads() { return g_saveLoads; }
 void NoteSaveLoad() { ++g_saveLoads; }
+
+void WantBossList(bool on) {
+    g_bossUp = false;
+    g_bossWanted = on;
+}
+bool BossListUp() { return g_bossUp; }
 
 uintptr_t ActiveSaveSlotFunction() { return g_activeSlotFn; }
 

@@ -44,6 +44,9 @@ bool AskInShop(const std::string& title, const std::string& text, void (*yes)())
 // getActiveSaveSlot (int(void*), `this` unused: the active save slot), taken from Save.loadContinueGame before
 // Restart from checkpoint hooks it; 0 if not found. For fixes/title, which must not resolve that hooked pattern again.
 uintptr_t ActiveSaveSlotFunction();
+// menu/bosslist.cpp: the next pause menu drawn (or the one that is up) becomes the list of bosses to fight again. Any thread.
+void WantBossList(bool on);
+bool BossListUp();  // it did, since WantBossList(true)
 // Reloads the active save slot as "Restart from checkpoint" does, through `movie` (a movie of the game that is up, e.g.
 // the HUD's in its update). Game thread. False if the game refused.
 bool ReloadLastSave(void* movie);
