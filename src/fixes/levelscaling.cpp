@@ -36,10 +36,13 @@
 
 #include "config.h"
 #include "fixes/framelimiter.h"
+#include "fixes/ngplus.h"
 #include "log.h"
 #include "memory.h"
+#include "ngpluslogic.h"
 #include "patches.h"
 #include "scalinglogic.h"
+#include "timing.h"
 
 namespace fixes::levelscaling {
 namespace {
@@ -92,7 +95,7 @@ using Value_t = float(__fastcall*)(void*, float, int);
 using ColumnAttr_t = int(__fastcall*)(const GameName*);
 using RegisterBoss_t = uintptr_t(__fastcall*)(void*);
 
-SafetyHookMid g_initHook;
+SafetyHookMid g_initHook, g_attributesHook;
 SafetyHookInline g_bossHook;
 void** g_monsterClass = nullptr;
 void** g_playerClass = nullptr;
@@ -449,7 +452,103 @@ uintptr_t __fastcall RegisterBossDetour(void* self) {
     return g_bossHook.call<uintptr_t>(self);
 }
 
+// ---- later New Game Plus runs (ngplus::Step): more health and damage for enemies, bosses too
+
+// Computed while a save loads, before Death is there: the save's run or his faction may not be known yet. Looked at again once he is.
+struct Early {
+    int step = 0;      // what it was computed with
+    double since = 0;  // when Death was there first
+};
+std::unordered_map<void*, Early> g_early;  // referenced
+constexpr double kEarlySeconds = 10;       // one that isn't alive by then is let go
+int g_stepLogged = -1;
+
+bool Multiplied(void* obj, int step) {
+    __try {
+        auto* stats = *reinterpret_cast<char**>(static_cast<char*>(obj) + kStats);
+        if (!stats) return false;
+        auto at = [stats](int attr) { return reinterpret_cast<int*>(stats + 0x14 + 4 * attr); };
+        *at(0x1E) = static_cast<int>(static_cast<float>(*at(0x1E)) * ngpluslogic::Health(step));
+        *at(0x07) = static_cast<int>(static_cast<float>(*at(0x07)) * ngpluslogic::Damage(step));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool DeathThere() {  // and his faction read
+    void* player = framelimiter::Loading() ? nullptr : CallGetPlayer();
+    if (!player || !IsA(player, g_playerClass)) return false;
+    const int faction = CallFaction(player);
+    if (faction == scalinglogic::kFactionNone) return false;
+    g_playerFaction = faction;
+    return true;
+}
+
+int StepFor(void* obj) {
+    const int step = ngplus::Step();
+    return step && scalinglogic::Hostile(CallFaction(obj), g_playerFaction) ? step : 0;
+}
+
+void AttributesDetour(SafetyHookContext& ctx) {
+    void* obj = reinterpret_cast<void*>(ctx.rdi);
+    if (!IsA(obj, g_monsterClass)) return;
+    const bool sure = DeathThere();
+    int step = StepFor(obj);
+    if (step && !Multiplied(obj, step)) step = 0;
+    Lock l;
+    if (auto it = g_early.find(obj); it != g_early.end())
+        it->second.step = step;
+    else if (!sure && g_early.size() < kMaxPending) {
+        AddRefRaw(obj);
+        g_early.emplace(obj, Early{step, 0});
+    }
+}
+
+void AfterLoading() {
+    if (!Player().valid || !DeathThere()) return;
+    const int now = ngplus::Step();
+    if (now != g_stepLogged) {
+        g_stepLogged = now;
+        logger::Info("NewGamePlus: enemies' health x{:.2f}, damage x{:.2f}, XP and gilt x{:.2f}", ngpluslogic::Health(now),
+                     ngpluslogic::Damage(now), ngpluslogic::Reward(now));
+    }
+    std::vector<void*> alive, gone;
+    {
+        Lock l;
+        if (g_early.empty()) return;
+        const double time = timing::Seconds();
+        for (auto& [obj, e] : g_early) {
+            if (!e.since) e.since = time;
+            if (ReadHealth(obj) > 0.f) alive.push_back(obj);
+            else if (time - e.since > kEarlySeconds) gone.push_back(obj);
+        }
+        for (void* obj : gone) g_early.erase(obj);
+    }
+    int again = 0;
+    for (void* obj : alive) {
+        int used = 0;
+        {
+            Lock l;
+            used = g_early[obj].step;
+            g_early.erase(obj);
+        }
+        if (StepFor(obj) != used) {
+            const float health = ReadHealth(obj);
+            const int oldMax = CallMaxHealth(obj);
+            if (CallRecompute(obj)) {
+                WriteHealth(obj, scalinglogic::RescaleHealth(health, static_cast<float>(oldMax), static_cast<float>(CallMaxHealth(obj))));
+                ++again;
+            }
+        }
+        ReleaseRaw(obj);
+    }
+    for (void* obj : gone) ReleaseRaw(obj);
+    if (again) logger::Info("NewGamePlus: {} of {} enemies that came with the save got this run's strength", again, alive.size());
+}
+
 void OnTick() {
+    if (g_attributesHook) AfterLoading();
     bool loading = framelimiter::Loading();
     bool active = g_enabled || g_testForce;
     std::vector<void*> todo;
@@ -560,6 +659,9 @@ void Install(const std::wstring& gameDir) {
     if (uintptr_t boss = memory::Resolve(patches::kRegisterBoss))
         hooks::Inline(g_bossHook, reinterpret_cast<void*>(boss), reinterpret_cast<void*>(&RegisterBossDetour));
     if (!g_bossHook) logger::Write("LevelScaling: registerBoss hook not installed; bosses scaled at spawn stay scaled");
+    if (uintptr_t done = memory::Resolve(patches::kAttributesDone))
+        g_attributesHook = safetyhook::create_mid(reinterpret_cast<void*>(done), &AttributesDetour);
+    if (!g_attributesHook) logger::Write("NewGamePlus: later runs don't get harder (hook not installed)");
     g_installed = true;
     framelimiter::AddTickListener(OnTick);
     Reload();

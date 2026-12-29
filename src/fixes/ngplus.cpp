@@ -31,6 +31,7 @@
 // data alone: NG+ is one flag and one scale step (ScaleLevelInNewGamePlus: MaxPlayerLevel -> MaxNGPPlayerLevel).
 #include "fixes/ngplus.h"
 
+#include <windows.h>
 #include <atomic>
 #include <cstdint>
 
@@ -38,11 +39,13 @@
 
 #include "inlinehook.h"
 
+#include "fixes/cheats.h"
 #include "fixes/gamestate.h"
 #include "log.h"
 #include "memory.h"
 #include "ngpluslogic.h"
 #include "patches.h"
+#include "runsummarylogic.h"
 
 namespace fixes::ngplus {
 namespace {
@@ -67,7 +70,26 @@ bool __fastcall IsNewGamePlusDetour() {
     }
     return answer;
 }
+
+std::atomic<int> g_forcedRun{0};
+
+int Finished() {  // runs finished with this save, -1 = no save loaded
+    auto* data = static_cast<char*>(cheats::PlayerDataObject());
+    if (!data) return -1;
+    __try {
+        const char* tracker = *reinterpret_cast<char**>(data + runsummarylogic::kTracker);
+        return tracker ? *reinterpret_cast<const int*>(tracker + runsummarylogic::kFinished) : -1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
 }  // namespace
+
+int Step() {
+    if (const int run = g_forcedRun) return ngpluslogic::Step(true, run - 1);
+    return g_hook ? ngpluslogic::Step(g_hook.call<bool>(), Finished()) : 0;
+}
+void ForceRun(int run) { g_forcedRun = run; }
 
 bool Enabled() { return g_enabled.load(std::memory_order_relaxed); }
 void SetEnabled(bool on) {

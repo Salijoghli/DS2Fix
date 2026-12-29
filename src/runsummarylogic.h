@@ -16,6 +16,7 @@
 namespace runsummarylogic {
 inline constexpr int kTracker = 0x50;  // player data -> PlayerStatTracker
 inline constexpr size_t kTrackerBytes = 0xA0;
+inline constexpr int kFinished = 0x7C;  // TotalCompletions
 
 struct Run {
     int kills = 0, multiKill = 0, deaths = 0, combo = 0, chests = 0, seconds = 0;
@@ -33,7 +34,7 @@ inline Run Read(const uint8_t* d) {
     r.kills = at(0x14) + at(0x20);  // riding + on foot: every kill is one of the two. NumberOfKills (+0x10) counts all runs
     r.multiKill = at(0x34);         // MostNumberOfKillsInSingleAttack
     r.deaths = at(0x38);            // NumberOfDeaths
-    r.finished = at(0x7C);          // TotalCompletions
+    r.finished = at(kFinished);
     r.seconds = at(0x88);           // TotalGameTime, one a second
     r.combo = at(0x90);             // HighestComboCount
     r.chests = at(0x9C);            // NumberOfChestsOpened
