@@ -409,7 +409,6 @@ inline constexpr Spot kSpots[] = {
     {kChest, kIconChest, 5, 18, -2, 393, 1, 55, 301, 26755.3f, -11570.2f, -3873.5f},  // Z2_OS_08_03 Z2_OS_08_N_KeyChest_01
     {kChest, kIconChest, 5, 18, -2, 393, 1, 61, 301, 27680.0f, -10176.0f, -3968.0f},  // Z2_OS_08_03 Z2_OS_08_03_Chest_Large_02
     {kChest, kIconChest, 5, 18, -2, 393, 1, 62, 301, 27808.0f, -10176.0f, -3968.0f},  // Z2_OS_08_03 Z2_OS_08_03_Chest_Large_01
-    {kChest, kIconChest, 5, 18, 1, 391, 1, 142, 106, 26149.3f, -23171.4f, -3192.3f},  // Z2_OS_08_04 chest_level_SL_Reward
     {kChest, kIconChest, 5, 18, -1, 394, 1, 37, 500, 28540.1f, -9486.5f, -2813.7f},  // Z2_OS_08_05 Z2_OS_08_05_Chest_02
     {kChest, kIconChest, 5, 18, -1, 394, 1, 38, 500, 28549.1f, -9363.5f, -2817.7f},  // Z2_OS_08_05 Z2_OS_08_05_Chest_01
     {kChest, kIconChest, 5, 19, 1, 330, 1, 2, 102, -23966.6f, 33238.1f, -7211.5f},  // Z2_Cat_Rm02 Z2_Cat_Rm02_Chest_Nrml_Loot_Large

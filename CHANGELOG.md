@@ -55,6 +55,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   the boss that had no place yet, and the lock-on camera then searched forever for a view with both of them.
 - **Collectibles in the Forge Lands**: many had no icon on the map, although you had explored the place they are in.
 - **Collectibles at the dock below the Gilded Arena**: they had no icon on the Kingdom's map while you were somewhere else, although you had explored the dock.
+- **Chest that can't be opened in the Psychameron**: the map showed a chest in the middle of the last boss's arena and counted 7 / 8. The game's makers left
+  it below the floor and switched it off. It has no icon any more and doesn't count, so all chests there are 7 / 7.
 - **Clicking the prompts below a menu**: after a click on a prompt, a quick click somewhere else (for example on another page's icon) could press the
   same prompt again.
 - **Junk marks one item, not all that look alike**: marking an item also marked every other one with the same type, name, level and value, exact
