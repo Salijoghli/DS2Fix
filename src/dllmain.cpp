@@ -88,6 +88,7 @@
 #include "fixes/shadows.h"
 #include "fixes/lightfade.h"
 #include "fixes/actorlight.h"
+#include "fixes/focusfreeze.h"
 #include "fixes/tpslash.h"
 #include "fixes/splitstore.h"
 #include "fixes/stringtable.h"
@@ -158,6 +159,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::subtitles::Install();  // after audio (voice events) and hud (draw listener)
     fixes::lightfade::Install();
     fixes::actorlight::Install();  // an actor's omni light released twice (exit crash)
+    fixes::focusfreeze::Install();  // final boss freeze: the lock-on camera's endless search
     fixes::tpslash::Install();  // Teleport Slash on the lock-on target
     fixes::splitstore::Install();  // Soul Splitter: Death's data copied once per split
     fixes::stringtable::Install();  // the interned-string table with more buckets
