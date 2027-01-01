@@ -204,9 +204,10 @@ These are always on and have no settings.
 | Feature | What it does | Setting |
 |---|---|---|
 | Bigger inventory | Each gear category holds 42 items instead of 21. The save also loads without DS2Fix, but then a category with more than 21 items takes nothing new until you sell some. | Always on |
-| Turn Death | Drag Death with the left mouse button, or use the right stick, to turn him in the inventory. The picture also has room for tall shoulder armor. | Always on |
+| Turn Death | **Rotate** under Death in the inventory shows it: hold one of its arrows, drag Death with the left mouse button, or use the right stick. The picture also has room for tall shoulder armor. | Always on |
 | Death after a resolution change | Changing to a small resolution while playing no longer leaves the inventory without Death. | Always on |
 | Appearance | Death can wear the look of another armor set or weapon, and your equipped item keeps its stats. See [Armor and weapon appearance](#armor-and-weapon-appearance). | General > Appearance > **Appearance...** (button)<br>**Offer every look** (off by default) `[Appearance] AnyLook` |
+| Look sets | Five saved looks for armor and weapons, as tiles in the inventory's looks; a key or LB + D-pad goes on to the next one while playing. Your equipped items keep their stats. See [Look sets](#look-sets). | Inventory > **All looks**<br>General > Appearance > **Look sets** (key)<br>Controller > Switching gear > **Look sets** `[LookSets]` |
 | Hide head piece | Hides the horns that the Abyssal shoulders put on Death's head. The rest of the shoulder piece stays. No other shoulder armor has such a part. | General > Appearance > **Hide head piece** (off by default) `[Appearance] HideHeadPiece` |
 | Name a possessed weapon | Name a fully levelled possessed weapon, as on console. See [Naming a possessed weapon](#naming-a-possessed-weapon). | Always on |
 | Special abilities carry over | A sacrificed weapon can pass its special ability to a possessed weapon, and legendaries can be sacrificed too. See [Sacrificing weapons with special abilities](#sacrificing-weapons-with-special-abilities). | Always on |
@@ -480,6 +481,23 @@ changes: stats, name and level are still those of the equipped item, and the sav
 
 The chosen looks are saved under `[Appearance]` in `DS2Fix.ini`, as `Shoulders`, `Chest`, `Gloves`, `Boots`, `Primary`
 and `Secondary` (`Default` is the item's own look).
+
+### Look sets
+
+A look set keeps the looks of all six slots together, as Death shows them when you save it. It remembers looks, not items, so you can sell or
+replace anything you wear. In the inventory, press Accept on an armor piece or weapon and choose **All looks**. After **Default look** you find:
+
+- **Save look** (+): keeps everything Death wears now, armor and weapons, as the next free set, up to five.
+- **Set 1** to **Set 5**: Accept puts the whole set on at once. **Delete** in the bar below (K, right stick click or a mouse click) takes the
+  highlighted one away, after a question.
+- **Default look, everything**: every armor piece and weapon shows its own look again. (**Default look** does that for this one piece.)
+- **Unsaved look**: what you had picked by hand before you changed to a set.
+
+The text under a tile's name says what Accept does there, and an E marks the set Death wears.
+
+To change while you play, choose a key (General > Appearance > **Look sets**) or a button (Controller > Switching gear > **Look sets**: hold LB,
+the Wrath button, and press D-pad up or down; the game doesn't get that press). A weapon look is only used on a weapon of its kind; with another
+one in hand, that weapon shows its own look. The sets are lines under `[LookSets]` in `DS2Fix.ini`.
 
 ### Naming a possessed weapon
 

@@ -28,6 +28,11 @@ struct CatalogEntry {
     char name[64] = {};
 };
 bool CatalogOn();
+// The look set (fixes/lookset.h) whose tile is highlighted and can be deleted, 0: none. DeleteSet: takes it away. Game thread.
+int SelectedSet();
+// What Accept does on the highlighted tile of the looks page, for the text under its name (itemhelp.cpp). False: no such tile.
+bool TileText(void* root, char* out, size_t size);
+void DeleteSet(int choice);
 // The grid shows the catalog of `slot` (the inventory is in front).
 bool CatalogShown(int& slot);
 // The grid's entries (up to max; not the empty tiles after them); `catalog`: they are catalog tiles. -1 if the grid isn't

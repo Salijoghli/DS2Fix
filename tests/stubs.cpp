@@ -42,6 +42,8 @@ namespace fixes::cheats { void Reload() {} void AddGilt100k() {} void AddSkillPo
 namespace fixes::levelscaling { void Reload() {} bool Enabled() { return false; } }
 namespace fixes::appearance { void Reload() {} bool ChoiceAvailable(const wchar_t*, const wchar_t*) { return true; } const char* StatusShoulders() { return ""; } const char* StatusChest() { return ""; } const char* StatusGloves() { return ""; } const char* StatusBoots() { return ""; } const char* StatusPrimary() { return ""; } const char* StatusSecondary() { return ""; } }
 namespace fixes::appearancemenu { void OpenCatalogAction() {} bool CatalogAvailable() { return true; } }
+// The longest texts the rows can show.
+namespace fixes::lookset { void Reload() {} const char* PadText(const wchar_t* c) { return c && *c == L'W' ? "LB+D-pad down" : "Off"; } }
 namespace fixes::subtitles { void Reload() {} bool BackgroundOn() { return true; } }
 namespace fixes::menutext { void Reload() {} }
 namespace fixes::stonetable { void Reload() {} }

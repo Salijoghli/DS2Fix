@@ -92,6 +92,7 @@ struct SettingLink {
 };
 inline constexpr SettingLink kSettingLinks[] = {
     {L"Appearance", nullptr, Feature::Appearance},
+    {L"LookSets", nullptr, Feature::Appearance},
     {L"CutsceneSkip", nullptr, Feature::CutsceneSkip},
     {L"Gear", L"Controller", Feature::GearScroll},
     {L"Cheats", L"Collect", Feature::Collectibles},

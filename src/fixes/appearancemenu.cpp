@@ -33,6 +33,7 @@
 //                    name; looks of items the player doesn't hold have a grey name and say so in the description
 //                    (More Info). Only looks of held items unless [Appearance] AnyLook ("Offer every look") is on;
 //                    weapons only of the equipped weapon's class. The look the slot shows has the "E" corner mark;
+//   the look sets    after "Default look" (fixes/lookset.cpp): "Default look, everything", Set 1 to 5, Unsaved look, Save look;
 //   "Show my items"  last: back to the inventory's own items.
 // Accept (pad A, Enter, Space) or a double click on a tile applies it at once, saved like the popup rows; there is no
 // popup and no preview step. The catalog ends when the inventory closes (or with "Show my items").
@@ -100,6 +101,7 @@
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
 #include "fixes/junk.h"
+#include "fixes/lookset.h"
 #include "fixes/keybinds.h"
 #include "gfx.h"
 #include "input.h"
@@ -128,6 +130,7 @@ constexpr const char* kLevelReq = "_root.m_PageMC.m_ItemSelection.m_LevelRequire
 constexpr const char* kIdUse = "ds2fix_use", *kIdDefault = "ds2fix_default", *kIdCatalog = "ds2fix_catalog";
 constexpr const char* kCatalog = "ds2fix_look";  // container of the catalog's entries
 constexpr int kBackIndex = -2, kDefaultIndex = -1;
+constexpr int kSetIndex = -10;  // a look set's tile: kSetIndex - its choice (Save look, -1: -9)
 constexpr unsigned kPopupRows = 5;  // InventorySelectionPopupMC has five InventoryPopupListItemRenderer clips
 constexpr double kDim = 0xA0A0A0;   // name colour of looks the player doesn't hold
 
@@ -418,7 +421,7 @@ int SlotOfItemType(const char* type) {
 
 // One inventory entry for a catalog tile (fields as the item list entry builder sets them).
 bool MakeEntry(void* root, Value& out, const char* name, const char* desc, const char* image, int index, int rarity,
-               bool current, bool dim) {
+               bool current, bool dim, const char* mark = "") {
     if (!CreateObject(root, out)) return false;
     SetMember(out, "name", Value::String(name));
     SetMember(out, "description", Value::String(desc));
@@ -433,7 +436,7 @@ bool MakeEntry(void* root, Value& out, const char* name, const char* desc, const
     SetMember(out, "canDrop", Value::Bool(false));
     SetMember(out, "canFeed", Value::Bool(false));
     SetMember(out, "equipped", Value::Bool(current));
-    if (current) SetMember(out, "text", Value::String("E"));  // the corner mark itemhelp gives equipped items
+    if (current || *mark) SetMember(out, "text", Value::String(*mark ? mark : "E"));  // the corner mark (E: as itemhelp marks equipped items)
     if (dim) SetMember(out, "color", Value::Number(kDim));
     return true;
 }
@@ -448,6 +451,8 @@ bool Offered(int slot, int look, int wanted) {
 // on failure. SEH: no C++ objects here.
 int FillCatalog(void* root, const Value& arr, int slot) {
     int count = -1;
+    static lookset::Tile sets[lookset::kMaxTiles];
+    const int setCount = lookset::Tiles(slot, sets);
     __try {
         char ownImage[128] = "", ownName[96] = "";
         double ownRarity = 0;
@@ -469,30 +474,33 @@ int FillCatalog(void* root, const Value& arr, int slot) {
         count = 0;
         Value e;
         std::snprintf(desc, sizeof desc,
-                      "Death's %s shows the equipped item's own look%s%s. Accept: back to it (saved in DS2Fix.ini).",
-                      slotName, ownName[0] ? ": " : "", ownName);
+                      "%s only: shows the item you wear%s%s.", slotName, ownName[0] ? ", " : "", ownName);
         const char* defImage = ownImage[0] ? ownImage : equipped >= 0 ? Icon(equipped, slot).icon : "";
         if (MakeEntry(root, e, "Default look", desc, defImage, kDefaultIndex, static_cast<int>(ownRarity), wanted < 0,
                       false) &&
             PushBack(arr, e))
             ++count;
         Release(e);
+        for (int i = 0; i < setCount; ++i) {
+            const lookset::Tile& t = sets[i];
+            const char* image = t.look >= 0 && Icon(t.look, slot).icon[0] ? Icon(t.look, slot).icon : defImage;
+            if (MakeEntry(root, e, t.name, t.desc, image, kSetIndex - t.choice, 0, t.current, false, t.mark) && PushBack(arr, e)) ++count;
+            Release(e);
+        }
         for (int look = 0; look < al::kLookCount; ++look) {
             if (!Offered(slot, look, wanted)) continue;
             bool owned = appearance::Owned(slot, look);
             const IconInfo& ic = Icon(look, slot);
             std::snprintf(desc, sizeof desc,
-                          "Look: %s. Accept: Death's %s shows it at once (saved in DS2Fix.ini); the equipped item keeps "
-                          "its stats, name and level.%s",
-                          Label(look), slotName,
-                          owned ? "" : " You don't have this item (shown because \"Offer every look\" is on).");
+                          "%s only: looks like this. The item you wear keeps its stats.%s", slotName,
+                          owned ? "" : " You don't have this one (\"Offer every look\" is on).");
             if (MakeEntry(root, e, Label(look), desc, ic.icon, look, ic.rarity, look == wanted, !owned) &&
                 PushBack(arr, e))
                 ++count;
             Release(e);
         }
         const char* backImage = appearanceicons::kSlotIcons[slot][0] ? appearanceicons::kSlotIcons[slot] : defImage;
-        if (MakeEntry(root, e, "Show my items", "Accept: the inventory shows your items again (the looks stay as set).",
+        if (MakeEntry(root, e, "Show my items", "Back to your items. The looks stay on.",
                       backImage, kBackIndex, 0, false, false) &&
             PushBack(arr, e))
             ++count;
@@ -504,7 +512,7 @@ int FillCatalog(void* root, const Value& arr, int slot) {
 }
 
 // The highlighted grid entry's containerIndex if it is a catalog tile (SEH).
-bool SelectedCatalogEntry(void* root, int& index) {
+bool SelectedCatalogEntry(void* root, int& index, char* desc = nullptr, size_t descSize = 0) {
     double sel = -1;
     if (!gfx::GetNumber(root, kGridIndex, sel) || sel < 0) return false;
     Value arr;
@@ -518,6 +526,7 @@ bool SelectedCatalogEntry(void* root, int& index) {
                 if (GetMember(e, "container", c) && IsStr(c, kCatalog) && MemberNumber(e, "containerIndex", idx)) {
                     ours = true;
                     index = static_cast<int>(idx);
+                    if (desc) MemberText(e, "description", desc, descSize);
                 }
                 Release(c);
             }
@@ -548,6 +557,12 @@ void PickCatalog(int index) {
         return;
     }
     if (slot < 0) return;
+    if (index <= kSetIndex + 1) {
+        const bool done = lookset::Pick(kSetIndex - index);
+        g_refresh = done;
+        Sound(done ? "UI_inventory_item_activation" : "UI_error");
+        return;
+    }
     if (index == kDefaultIndex) {
         logger::Info("AppearanceMenu: catalog: {}: Default look picked", al::kSlots[slot].label);
         Store(slot, al::kDefault);
@@ -1083,6 +1098,22 @@ bool CatalogShown(int& slot) {
 }
 
 bool CatalogOn() { return g_on; }
+
+int SelectedSet() {
+    int index = 0;
+    void* root = itemhelp::InventoryRoot();
+    if (!g_on || !root || !SelectedCatalogEntry(root, index) || index >= kSetIndex) return 0;
+    return lookset::CanDelete(kSetIndex - index) ? kSetIndex - index : 0;
+}
+bool TileText(void* root, char* out, size_t size) {
+    int index = 0;
+    out[0] = 0;
+    return g_on && root && SelectedCatalogEntry(root, index, out, size) && out[0];
+}
+void DeleteSet(int choice) {
+    lookset::Delete(choice);
+    g_refresh = true;
+}
 
 int CatalogPicks() { return g_catalogPicks; }
 

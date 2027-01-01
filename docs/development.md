@@ -3560,6 +3560,10 @@ the per-category counts.
 `src/fixes/dollrotate.cpp`, logic in `src/dollrotatelogic.h` (tests `tests/test_dollrotate.cpp`), hook
 `patches::kPaperDollUpdate`.
 
+The hint under Death (`Hint`): a clip of its own in `m_PageMC` with the word, two drawn arrows and, while the game shows controller prompts, the
+picture of the right stick (`ui_Button_R3` of the pad package in memory; the other packages' pictures come back 1 x 1). A press on an arrow turns
+him at the game's stick speed while it is held; it starts no drag. Hidden while items are sacrificed (`_root.g_FeedMode`).
+
 **The game's own turning.** The inventory's 3D Death is the CharacterMenu's PaperDoll (vtable `0x1415DB718`, made by
 the script native createPaperDoll `0x14019E938`, kept at menu+0x208). createPaperDoll copies the menu's
 `PaperDollInitialZoom` (menu+0x1E0) to doll+0x1D8 and `PaperDollInitialYaw` (menu+0x1E4) to doll+0x1D4. The
@@ -5009,6 +5013,19 @@ other. A marked item that is gone since the last look at the inventory (dropped,
 other items are still the same objects (a loaded save makes all of them anew). Checked in the game with three copies of an armor piece: the middle one
 marked, one label, "Sell 1 item", two left; the next one marked and dropped, no mark left. A level 30 save had 173 pieces of equipment of 149
 kinds, 6 kinds with exact copies (one of them the test's), none that only looked alike.
+
+### How the look sets work
+
+`src/fixes/lookset.cpp`, rules in `src/looksetlogic.h` (`test_lookset`). A set is six look names in one ini line. Saving takes what Death shows: the
+slot's look where it fits the equipped item, else the item's own (`Shown`). Choosing writes the six `[Appearance]` keys and calls
+`appearance::Reload`, so everything after that is the appearance override above. Looks that no choice has are written to `Unsaved` before another
+one replaces them. The tiles are entries of the looks page like the looks themselves (`FillCatalog`, container `ds2fix_look`, containerIndex from
+-9 down), with the set's look for that page as the picture and its number in the corner (the entry's `text`), followed by an E for the one Death wears. The panel's help
+text field (`ds2Ability`, see The inventory movie) shows the highlighted tile's `description` under its name, over the whole width
+(`appearancemenu::TileText`): before, it was only behind More Info. The field copies its format from the first property row; when the inventory
+opens on the looks page that row has had no text yet and its format has no font, so the font's name is set (else: small boxes). The bar's Delete is the prompt,
+key and question of the junk sale (junk.cpp), which that page doesn't use. LB + D-pad up / down uses the gear buttons' rule
+(`gearcombo::Step`): the press is hidden from the game from its first read on, and only while the Wrath button is held.
 
 ### How the enemy randomizer works
 

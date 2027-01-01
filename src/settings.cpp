@@ -48,6 +48,7 @@
 #include "fixes/levelscaling.h"
 #include "fixes/menutext.h"
 #include "fixes/lightfade.h"
+#include "fixes/lookset.h"
 #include "fixes/postfx.h"
 #include "fixes/savebackup.h"
 #include "fixes/shop.h"
@@ -630,6 +631,14 @@ std::vector<Setting> Build() {
             x.page = false;  // looks are picked in the catalog (Appearance...); the lists are DS2Fix.ini lines only
             add(x);
         }
+        {
+            Setting x{kApp, L"LookSets", L"NextKey", "Next look set key",
+                      "Changes to the next look set while you play: your items' own looks, then each set you saved (inventory, All looks, Save look).", K::Key, 0, 0, 0, nullptr, L"",
+                      {}, false, fixes::lookset::Reload};
+            x.shortLabel = "Look sets";
+            x.tip = "Next look set while you play. Save them in the inventory: All looks, Save look.";
+            add(x);
+        }
         add({kApp, L"Appearance", L"AnyLook", "Offer every look",
              "Off = the catalog offers only looks of items you have (equipped or in the inventory). On = every armor set and weapon in the game, including ones you haven't found (weapons "
              "still only of the kind you hold).",
@@ -916,6 +925,16 @@ std::vector<Setting> Build() {
                 return m == pb::GearMode::Hold ? 1 : m == pb::GearMode::Buttons ? 2 : 0;
             };
             x.put = [](int i) { fixes::padbinds::SetGear(kOrder[std::clamp(i, 0, 2)]); };
+            add(x);
+        }
+        {
+            Setting x{"Controller/Switching gear", L"LookSets", L"Controller", "Next look set (controller)",
+                      "Changes to the next look set while you play: hold the Wrath button (LB) and press D-pad up or down. The game doesn't get that "
+                      "press.",
+                      K::Choice, 0, 0, 0, nullptr, L"None", {L"None", L"WrathUp", L"WrathDown"}, false, fixes::lookset::Reload};
+            x.shortLabel = "Look sets";
+            x.choiceText = fixes::lookset::PadText;
+            x.tip = "Hold the Wrath button (LB) and press D-pad up or down for the next look set.";
             add(x);
         }
         // One row per action: the button it is on (its ini key). Greyed out while remapping is off, except the rows
