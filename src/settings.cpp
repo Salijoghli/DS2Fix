@@ -872,6 +872,7 @@ std::vector<Setting> Build() {
             // In order of what it costs: nothing, nothing (the held button), the potions' buttons.
             static constexpr pb::GearMode kOrder[3] = {pb::GearMode::Off, pb::GearMode::Hold, pb::GearMode::Buttons};
             x.shortLabel = "Gear buttons";
+            x.padGear = true;
             x.tipText = [] {
                 const auto m = fixes::padbinds::GearModeNow();
                 return std::string(m == pb::GearMode::Hold ? "Wrath button held + a potion button: switch gear. The potion buttons alone: potions."

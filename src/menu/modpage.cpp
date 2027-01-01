@@ -147,8 +147,8 @@ struct Row : ml::Item {
     int shown = -1;       // -1 unknown, 0 hidden, 1 shown, 2 focus stand-in (visible at alpha 0)
     // Controller button rows (Setting::padButton): the button whose icon each icon clip holds (0 the row's button at the
     // left, 1 the chosen one at the right; -1 none, -2 not made yet) and whether it was fitted to its square yet.
-    int padIcon[2] = {-2, -2};
-    bool padFitted[2] = {false, false};
+    int padIcon[3] = {-2, -2, -2};
+    bool padFitted[3] = {false, false, false};
 };
 
 struct Tab {
@@ -262,6 +262,7 @@ std::string RowText(const Row& r, bool capturing = false) {
         const char* both = ::padbinds::HoldRowText(s.padAction);  // gear with the Wrath button held: both uses
         if (both && fixes::padbinds::GearModeNow() == ::padbinds::GearMode::Hold) return both;
     }
+    if (s.padGear && fixes::padbinds::GearModeNow() != ::padbinds::GearMode::Off) return settings::PageLabel(s) + ":";  // then its icons
     return settings::PageText(s, settings::Read(s), capturing);
 }
 
@@ -283,8 +284,8 @@ void UpdateDisabled(Row& r, bool force) {
     r.disabled = dis;
     SetBool(r.path + ".disabled", dis);
     if (r.slider) SetBool(r.path + ".m_Slider.disabled", dis);
-    if (s.padButton >= 0 || s.padAction >= 0)
-        for (const char* c : {".ds2fixPad0", ".ds2fixPad1"}) SetNum(r.path + c + "._alpha", dis ? kPadDimAlpha : 100);
+    if (s.padButton >= 0 || s.padAction >= 0 || s.padGear)
+        for (const char* c : {".ds2fixPad0", ".ds2fixPad1", ".ds2fixPad2", ".ds2fixPadPlus"}) SetNum(r.path + c + "._alpha", dis ? kPadDimAlpha : 100);
 }
 
 bool Focusable(const Row& r) { return r.setting >= 0 && !r.disabled && !r.hidden; }
@@ -327,7 +328,7 @@ void SetupRow(Row& r, const gfx::Value& rootObj) {
         Listen(r.path, "toggle", "onToggleOptionChange", rootObj);
     }
     // An action row on a gear stepping button names DS2Fix's use from the start, not only after a refresh.
-    SetText(r, s.padAction >= 0 ? RowText(r) : settings::PageText(s, v));
+    SetText(r, s.padAction >= 0 || s.padGear ? RowText(r) : settings::PageText(s, v));
     UpdateDisabled(r, true);
 }
 
@@ -401,8 +402,13 @@ std::string PadClip(const Row& r, int side) { return r.path + ".ds2fixPad" + std
 std::string PadProbe(int i) { return std::string(kPage) + ".ds2fixPadProbe" + std::to_string(i); }
 
 // The button the row's icon `side` shows now (-1: none).
+::padbinds::GearIcons GearIconsNow() {
+    return ::padbinds::IconsOf(fixes::padbinds::GearModeNow(), fixes::padbinds::Current(), fixes::padbinds::GearButtons());
+}
 int PadButtonNow(const Row& r, int side) {
     auto& s = SettingOf(r);
+    if (s.padGear) return GearIconsNow().button[side];
+    if (side > 1) return -1;
     if (s.padAction >= 0) return side == 0 || s.padAction >= ::padbinds::kActions ? -1 : fixes::padbinds::Current().button[s.padAction];
     if (side == 0) return s.padButton;
     if (s.kind != Kind::Choice) return -1;
@@ -469,6 +475,7 @@ void DrawGlyph(const std::string& clip, int b) {
             Rect(clip, m - e, m - a, m + e, m + a, 0x777777, 100);
             const double arms[4][4] = {{m - a, m - e, m + a, m - a}, {m + a, m - a, m + e, m + a},
                                        {m - a, m + a, m + a, m + e}, {m - e, m - a, m - a, m + a}};
+            if (g.arm < 0) break;
             auto& r = arms[g.arm & 3];
             Rect(clip, r[0], r[1], r[2], r[3], 0xFFFFFF, 100);
             break;
@@ -487,14 +494,14 @@ void DrawGlyph(const std::string& clip, int b) {
 void FitPadIcon(Row& r, int side, double w, double h) {
     const ml::Kind kind = r.slider ? ml::Kind::Slider : ml::Kind::Toggle;
     const double sx = ml::ClipScale(kind), sy = ml::ClipScaleY(kind);
-    ml::Rect box = r.slider ? ml::PadIconOf(side == 1) : ml::PadIconOfToggle();
-    double f = ml::kPadIcon / std::max(w, h);  // stage px per image px
-    double sw = w * f, sh = h * f;             // on the stage
+    const auto gear = SettingOf(r).padGear ? GearIconsNow() : ::padbinds::GearIcons{};
+    ml::Rect box = gear.n ? ml::PadIconOfGear(side, gear.plus) : r.slider ? ml::PadIconOf(side == 1) : ml::PadIconOfToggle();
+    ml::Rect at = ml::FitDrawn(box, g_padSource >= 0 ? ml::PadIconDrawn(r.padIcon[side]) : ml::Rect{0, 0, 1, 1}, w, h);
     std::string clip = PadClip(r, side);
-    SetNum(clip + "._xscale", 100 * f / sx);
-    SetNum(clip + "._yscale", 100 * f / sy);
-    SetNum(clip + "._x", ((box.l + box.r) / 2 - sw / 2) / sx);
-    SetNum(clip + "._y", ((box.t + box.b) / 2 - sh / 2) / sy);
+    SetNum(clip + "._xscale", 100 * at.w() / w / sx);
+    SetNum(clip + "._yscale", 100 * at.h() / h / sy);
+    SetNum(clip + "._x", at.l / sx);
+    SetNum(clip + "._y", at.t / sy);
     SetBool(clip + "._visible", true);
     r.padFitted[side] = true;
 }
@@ -514,17 +521,36 @@ void LoadPadIcon(Row& r, int side, int b) {
         FitPadIcon(r, side, kGlyph, kGlyph);
         return;
     }
-    std::string url = std::string("img://") + kPadPackages[g_padSource] + "/" + accessinput::padremap::kIcons[b];
+    std::string url = std::string("img://") + kPadPackages[g_padSource] + "/" + accessinput::padremap::IconName(b);
     gfx::Call(g_root, clip + ".loadMovie", {gfx::Value::String(url.c_str())});
+}
+
+// The + between the held button and the D-pad in the gear row.
+void DrawGearPlus(Row& r) {
+    const auto gear = GearIconsNow();
+    const std::string clip = r.path + ".ds2fixPadPlus";
+    if (Exists(clip)) gfx::Call(g_root, clip + ".removeMovieClip");
+    if (!gear.plus) return;
+    gfx::Call(g_root, r.path + ".createEmptyMovieClip", {gfx::Value::String("ds2fixPadPlus"), gfx::Value::Number(1005)});
+    const double sx = ml::ClipScale(ml::Kind::Slider), sy = ml::ClipScaleY(ml::Kind::Slider);
+    const ml::Rect p = ml::PadPlusOf();
+    const double x = (p.l + p.r) / 2, y = (p.t + p.b) / 2;
+    Rect(clip, p.l / sx, (y - 1) / sy, p.r / sx, (y + 1) / sy, 0xC8C8C8, 100);
+    Rect(clip, (x - 1) / sx, p.t / sy, (x + 1) / sx, p.b / sy, 0xC8C8C8, 100);
+    SetNum(clip + "._alpha", r.disabled ? kPadDimAlpha : 100);
 }
 
 // Row r's icons show its button and the button its value names (after the build and a value change).
 void UpdatePadIcons(Row& r) {
-    if (r.setting < 0 || (SettingOf(r).padButton < 0 && SettingOf(r).padAction < 0)) return;
-    for (int side = 0; side < 2; ++side) {
+    if (r.setting < 0 || (SettingOf(r).padButton < 0 && SettingOf(r).padAction < 0 && !SettingOf(r).padGear)) return;
+    bool changed = false;
+    for (int side = 0; side < 3; ++side) changed |= PadButtonNow(r, side) != r.padIcon[side];
+    if (!changed) return;
+    for (int side = 0; side < 3; ++side) {
         int b = PadButtonNow(r, side);
-        if (b != r.padIcon[side]) LoadPadIcon(r, side, b);
+        if (b != r.padIcon[side] || SettingOf(r).padGear) LoadPadIcon(r, side, b);  // the gear row's places depend on how many
     }
+    if (SettingOf(r).padGear) DrawGearPlus(r);
 }
 
 // At the build: one hidden probe clip per package loads its A icon (PadIconTick reads their sizes).
@@ -576,14 +602,14 @@ void PadIconTick() {
                      sizes);
         for (auto& t : g_tabs)
             for (auto& r : t.rows)
-                for (int side = 0; side < 2; ++side)
+                for (int side = 0; side < 3; ++side)
                     if (r.padIcon[side] >= 0) LoadPadIcon(r, side, r.padIcon[side]);
         return;
     }
     if (g_padSource < 0) return;
     for (auto& t : g_tabs)
         for (auto& r : t.rows)
-            for (int side = 0; side < 2; ++side) {
+            for (int side = 0; side < 3; ++side) {
                 if (r.padIcon[side] < 0 || r.padFitted[side]) continue;
                 double w = 0, h = 0;
                 std::string clip = PadClip(r, side);
@@ -591,8 +617,7 @@ void PadIconTick() {
                 FitPadIcon(r, side, w, h);
                 if (g_test)
                     logger::Info("Mod Settings: controller icon {} ({}) loaded from {}: {:.0f} x {:.0f}",
-                                 accessinput::padremap::kLabels[r.padIcon[side]],
-                                 accessinput::padremap::kIcons[r.padIcon[side]], kPadPackages[g_padSource], w, h);
+                                 side, accessinput::padremap::IconName(r.padIcon[side]), kPadPackages[g_padSource], w, h);
             }
 }
 
@@ -1667,6 +1692,7 @@ void RefreshPadRows() {
                 UpdatePadIcons(r);
                 if (!(g_capturePad && &r == &g_tabs[g_captureTab].rows[g_captureRow])) SetText(r, RowText(r));
             } else if (r.setting >= 0 && SettingOf(r).get) {  // the gear buttons' choice: it names the buttons
+                UpdatePadIcons(r);
                 SetText(r, RowText(r));
                 SetNum(r.path + ".sliderValue", SliderIndex(SettingOf(r), settings::Read(SettingOf(r))));
             }
@@ -1812,7 +1838,7 @@ void OnChange(const char* name, const gfx::Value* value) {
             } else {
                 v.f = settings::StepValue(s, k);
             }
-            SetText(r, settings::PageText(s, v));
+            SetText(r, s.padGear ? RowText(r) : settings::PageText(s, v));
             if (settings::Format(s, v) != settings::Format(s, old) || v.text != old.text) Commit(s, v);
             DrawSwatch(r);
             UpdatePadIcons(r);

@@ -222,6 +222,23 @@ inline const char* ModeText(GearMode m, const Layout& l, const Gear& g) {
     if (m == GearMode::Hold) return potions && l.button[Wrath] == pr::LB ? "LB + D-pad" : "With Wrath";
     return "Off";
 }
+// The gear row's choice as button icons (pr::Button or pr::kDPadAll), in order; `plus`: a + after the first one (held).
+struct GearIcons {
+    int n = 0, button[3] = {-1, -1, -1};
+    bool plus = false;
+};
+inline GearIcons IconsOf(GearMode m, const Layout& l, const Gear& g) {
+    GearIcons o;
+    if (m == GearMode::Off) return o;
+    int prev = l.button[GearLeft], next = l.button[GearRight];
+    if (m == GearMode::Hold) o.button[o.n++] = l.button[Wrath], o.plus = true;
+    else if (g.On()) prev = g.prev, next = g.next;
+    else prev = pr::DLeft, next = pr::DRight;
+    if (prev == pr::DLeft && next == pr::DRight) return o.button[o.n++] = pr::kDPadAll, o;
+    for (int b : {prev, next})
+        if (b >= 0) o.button[o.n++] = b;
+    return o;
+}
 // The tooltips of the three rows in hold mode (at most settings::kTipChars).
 inline std::string HoldTip(const Layout& l, int a) {
     const std::string w = pr::Label(l.button[Wrath]);

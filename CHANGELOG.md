@@ -18,6 +18,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   choice is kept. Never the exact spot, and a dungeon you haven't found yet isn't named.
 - **PlayStation buttons** (Controller > Button icons): the game's menus, prompts and tutorials show the PlayStation shapes and L1 / R1 / L2 /
   R2 / L3 / R3 while a PlayStation controller is plugged in, or always when set to PlayStation. The PC version has no such pictures of its own.
+- **Controller tab**: the button icons are bigger, and Gear buttons shows its buttons as icons too.
 - **Infinite Reaper energy** (Cheats, off by default): Reaper Form is always ready and doesn't run out.
 
 ### Fixes
