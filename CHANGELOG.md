@@ -10,6 +10,19 @@ How this file is kept:
 Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Camera, Controller, Interface,
 General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 
+## Unreleased
+
+### New
+- **The map says where missing collectibles are**: press **Toggle Hints** in the bar below the map (K, right stick click or a mouse click), and
+  each row in the list ends with a short hint, for example `1 in The Drenchfort`, `2 in unexplored areas` or `1 on another floor`. Off at first; your
+  choice is kept. Never the exact spot, and a dungeon you haven't found yet isn't named.
+
+### Fixes
+- **Collectibles in the Forge Lands**: many had no icon on the map, although you had explored the place they are in.
+- **Collectibles at the dock below the Gilded Arena**: they had no icon on the Kingdom's map while you were somewhere else, although you had explored the dock.
+- **Clicking the prompts below a menu**: after a click on a prompt, a quick click somewhere else (for example on another page's icon) could press the
+  same prompt again.
+
 ## v1.1.0
 
 ### New

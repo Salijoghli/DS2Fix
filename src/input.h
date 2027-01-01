@@ -28,12 +28,12 @@ MouseInput TakeMouse();
 void MouseTotal(long& x, long& y);
 // Total mouse wheel movement since startup (120 per notch, positive = away from the user).
 long WheelTotal();
-// Filters run on every raw keyboard event before the game sees it (game window thread; up to 16, in the order they
+// Filters run on every raw keyboard event before the game sees it (game window thread; up to 32, in the order they
 // were added; releases also while the DS2Fix menu is open). A filter can remap the key, or hide it by setting VKey
 // to 0xFF (the game then doesn't see the event at all). The game reads RAWKEYBOARD.Message (key down / up) and VKey; a filter that turns a release into a press
 // must set Message too.
 void AddKeyFilter(void (*fn)(RAWKEYBOARD& k));
-// Filters run on every successful XInputGetState result before the game sees it (may clear buttons; up to 8, in the
+// Filters run on every successful XInputGetState result before the game sees it (may clear buttons; up to 16, in the
 // order they were added; not while input is blocked).
 void AddPadFilter(void (*fn)(DWORD user, WORD& buttons));
 // Filters run on every successful XInputGetState result before the button filters above (up to 4, in the order they

@@ -1867,6 +1867,8 @@ bool InventoryOpen() {
     return false;
 }
 
+const char* Translated(const char* key) { return Translate(key); }
+
 const char* NameString(const void* name) { return g_cstr && name ? g_cstr(name) : nullptr; }
 
 void Install() {

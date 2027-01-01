@@ -107,6 +107,11 @@ std::vector<Setting> Build() {
              "faded, Show = shown like the others.",
              K::Choice, 0, 0, 0, nullptr, L"Hide", {L"Hide", L"Dim", L"Show"}, false, Reload,
              [] { return config::GetBool(L"Collectibles", L"Show", true); }, "Turn on Collectibles on map to use this"});
+        Setting hints{kMap, L"Collectibles", L"Hints", "Hints for missing collectibles",
+                      "The list on the map also says where missing collectibles are. Switched on the map itself (Toggle Hints).",
+                      K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload};
+        hints.page = false;  // its switch is in the map's bar
+        add(hints);
     }
 
     // ---- Camera (FOV keeps its own [FOV] ini section)

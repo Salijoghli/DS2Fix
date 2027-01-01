@@ -167,8 +167,8 @@ using GetRawInputData_t = UINT(WINAPI*)(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
 GetRawInputData_t g_GetRawInputData;
 
 std::atomic<long> g_totalX{0}, g_totalY{0}, g_totalWheel{0};
-void (*g_keyFilters[16])(RAWKEYBOARD&) = {};
-void (*g_padFilters[8])(DWORD, WORD&) = {};
+void (*g_keyFilters[32])(RAWKEYBOARD&) = {};
+void (*g_padFilters[16])(DWORD, WORD&) = {};
 void (*g_padStateFilters[4])(DWORD, XINPUT_GAMEPAD&) = {};
 void (*g_mouseFilters[8])(RAWMOUSE&) = {};
 
@@ -867,6 +867,7 @@ void AddPadFilter(void (*fn)(DWORD user, WORD& buttons)) {
             slot = fn;
             return;
         }
+    logger::Write("Input: pad filter list full, a filter was NOT added");
 }
 void AddPadStateFilter(void (*fn)(DWORD user, XINPUT_GAMEPAD& pad)) {
     for (auto& slot : g_padStateFilters)
@@ -888,6 +889,7 @@ void AddKeyFilter(void (*fn)(RAWKEYBOARD& k)) {
             slot = fn;
             return;
         }
+    logger::Write("Input: key filter list full, a filter was NOT added");
 }
 
 bool CursorPos(POINT& p) { return testinput::CursorPos(p); }

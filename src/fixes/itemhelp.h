@@ -14,6 +14,8 @@ bool FeedListOpen();
 // The game's Name -> C string (0x1400C1BFC), nullptr before Install found it. Other modules use this instead of
 // resolving kItemListEntry again: the hook installed here changes the bytes that pattern matches.
 const char* NameString(const void* name);
+// The game's translation of a localization key ("$Environment...", with or without the "$"; UTF-8), nullptr if it has none.
+const char* Translated(const char* key);
 // The inventory movie's root once found (nullptr until then / after a window switch), and the item whose details the
 // inventory panel last showed (the highlighted item; nullptr outside the inventory). Game thread; the item pointer is
 // only valid while the inventory holds it, so check it against the inventory before using it.

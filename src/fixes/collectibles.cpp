@@ -44,7 +44,7 @@
 // Only what lies in the part of the map that shows: the floor shown, and rooms that are revealed. Each collectible's
 // room (MapTile Room) comes from the table: a chest's own MapTileComponent, else the nearest room sample of its map
 // (pathfinding waypoints, reveal triggers, map icons, chests). The shown region's tiles say which rooms exist and
-// which are revealed (see ReadRooms); a collectible in a room the map doesn't list isn't drawn either. If the tiles
+// which are revealed (see ReadRooms), the save's record for those that aren't loaded (AddSavedRooms); a collectible in a room the map doesn't list isn't drawn either. If the tiles
 // can't be read, only the floor filter applies (logged).
 //
 // Map screen movie (ChronicleMenu_Quest, game thread, hud::AddDrawListener), in _root.m_PageMC.m_MapPreview:
@@ -53,6 +53,10 @@
 //                "<type>  found / total" right aligned with the type's badge at the right end;
 //   ds2ColIco<t> / ds2ColTxt<t>  legend rows bottom left (hidden while the quest list is open): badge and
 //                "<type>  found / total" for the shown map with its dungeons (Relics / Stonebites add "(N of M turned in)").
+//                A row with missing ones that have no icon on the map shown ends in a hint in the game's gold, where they
+//                are ("1 in The Drenchfort", "2 in unexplored areas"; collecthintlogic.h, RefreshHints). Off until the
+//                player turns the hints on: "Toggle Hints" in the bar at the bottom (K, right stick click or a click on
+//                it; navbar::SetExtra), there while the shown rows have hints. The choice is kept ([Collectibles] Hints).
 //   Badges (UiBadge): the map badge drawn in the movie, 22 units: rim and disc as vector circles in the map badge's
 //   colours, the icon (img://<package>/<texture>, the way the inventory loads item icons, smoothed) masked to the
 //   disc. Its sources are tried in order, 2 s each (pickup art, small icon, then the gold quest circle).
@@ -73,14 +77,19 @@
 #include <string>
 #include <vector>
 
+#include "collecthintlogic.h"
 #include "config.h"
 #include "fixes/cheats.h"
 #include "fixes/collectibles_list.h"
+#include "fixes/framelimiter.h"
+#include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
+#include "fixes/navbar.h"
 #include "fixes/waypoint.h"
 #include "fixes/worldmap.h"
 #include "gfx.h"
+#include "input.h"
 #include "legendrowlogic.h"
 #include "log.h"
 #include "mapiconlogic.h"
@@ -98,6 +107,7 @@ static_assert(kTypes == 6, "test::Stats arrays");
 enum FoundMode { kDim, kHide, kShow };
 std::atomic<bool> g_show[kTypes];
 std::atomic<int> g_foundMode{kHide};
+std::atomic<bool> g_hintsOn{false};  // the legend rows end in their hints ([Collectibles] Hints, "Toggle Hints" on the map)
 
 // ---- icons
 // Sources per icon, best first: the item's 256 px pickup art (its PickupIcon; the game looks a PickupIcon without a
@@ -460,14 +470,16 @@ bool IconSquare(int icon) { return IconSmall(icon) || (g_iconSrc[icon] == 0 && k
 // (T**) / +0x28 (int count) array holds that region's MapTile objects, which the layer pass (0x140919684) filters
 // with the map's vtbl[0x138] and draws: the room meshes and the region's icons. MapTile fields (from its property
 // copy functions): +0x90 Name Region, +0x98 int Level, +0xA0 int Room, +0xF4 flags (1 Revealed, 2 Visited). The
-// room meshes are told from icons by class: the vtable with the most entries that have a room.
+// room meshes are told from icons by class: mapiconlogic::RoomMeshTile.
 struct TileInfo {
     const void* vtbl;
     int room, level;
     uint8_t flags;
+    bool icon;
 };
-constexpr int kMaxTiles = 4096;
-int ReadTilesRaw(const uint8_t* map, TileInfo* out, int max) {
+constexpr int kMaxTiles = 4096, kVtIconHud = 0x288;
+// `iconDraw`: the icons' HUD draw (IconDraw), which tells icons from room meshes.
+int ReadTilesRaw(const uint8_t* map, const void* iconDraw, TileInfo* out, int max) {
     __try {
         auto region = At<const uint8_t*>(map, 0x110);
         if (!region) return -1;
@@ -477,12 +489,21 @@ int ReadTilesRaw(const uint8_t* map, TileInfo* out, int max) {
         for (int i = 0; i < a.n && k < max; ++i) {
             const uint8_t* t = a.p[i];
             if (!t) continue;
-            out[k++] = {At<const void*>(t, 0), At<int>(t, 0xA0), At<int>(t, 0x98), t[0xF4]};
+            out[k++] = {At<const void*>(t, 0), At<int>(t, 0xA0), At<int>(t, 0x98), t[0xF4],
+                        iconDraw && At<const void*>(At<const void*>(t, 0), kVtIconHud) == iconDraw};
         }
         return k;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return -1;
     }
+}
+
+// The HUD draw (vtbl[0x288]) of the map's icons, from one of DS2Fix's own (a MapTileIcon). The game's icons are of derived
+// classes (chests and vendors 0x141656FF8, doors 0x14165DFC8) with this function in common; room meshes have another.
+const void* IconDraw() {
+    void* icon = g_badge;
+    for (int i = 0; i < d::kIconCount && !icon; ++i) icon = g_icons[i];
+    return icon ? At<const void*>(At<const void*>(icon, 0), kVtIconHud) : nullptr;
 }
 
 // Room state for the shown map: bit 1 the room has a mesh, bit 2 it is revealed. False if the tiles can't be read
@@ -494,20 +515,15 @@ bool ReadRooms(void* map, int& rooms, int& revealed) {
     g_roomTouched.clear();
     rooms = revealed = 0;
     static TileInfo tiles[kMaxTiles];
-    int n = ReadTilesRaw(static_cast<const uint8_t*>(map), tiles, kMaxTiles);
+    int n = ReadTilesRaw(static_cast<const uint8_t*>(map), IconDraw(), tiles, kMaxTiles);
     if (n <= 0) return false;
-    const void* best = nullptr;
-    int bestCount = 0;
-    for (int i = 0; i < n; ++i) {  // the vtable most entries with a room have (few classes: a short scan)
-        if (tiles[i].room <= 0 || tiles[i].room > 65535 || tiles[i].vtbl == best) continue;
-        int c = 0;
-        for (int j = 0; j < n; ++j) c += tiles[j].vtbl == tiles[i].vtbl && tiles[j].room > 0;
-        if (c > bestCount) {
-            bestCount = c;
-            best = tiles[i].vtbl;
-        }
+    int mesh = mapiconlogic::RoomMeshTile(tiles, n);
+    if (mesh < 0) {  // only icons: the region is there, its rooms aren't loaded
+        for (int i = 0; i < n; ++i)
+            if (tiles[i].icon && tiles[i].room > 0) return true;
+        return false;
     }
-    if (!best) return false;
+    const void* best = tiles[mesh].vtbl;
     for (int i = 0; i < n; ++i) {
         const TileInfo& t = tiles[i];
         if (t.vtbl != best || t.room <= 0 || t.room > 65535) continue;
@@ -521,6 +537,172 @@ bool ReadRooms(void* map, int& rooms, int& revealed) {
         if ((st & 2) && !(was & 2)) ++revealed;
     }
     return rooms > 0;
+}
+
+// ---- where the missing ones are (the legend's hints)
+// RegionInfo +0x28 Name: the object name of the map region's entrance icon on its overworld map (0: it has none). That
+// icon is a tile of the overworld region: MapTileIcon +0x50 Name its object name, +0x180 Name its label's localization
+// key, +0xF4 flag 1 = revealed (the game draws it).
+struct Entrance {
+    uint64_t key;    // in: the icon's object name, 0 = none
+    uint64_t label;  // out
+    bool found, revealed;
+};
+bool FindEntrancesRaw(const uint8_t* map, Entrance* e, int n) {
+    __try {
+        auto region = At<const uint8_t*>(map, 0x110);
+        Arr a;
+        if (!region || !ArrAt(region, 0x20, a)) return false;
+        for (int i = 0; i < a.n; ++i) {
+            const uint8_t* t = a.p[i];
+            uint64_t name = t ? At<uint64_t>(t, 0x50) : 0;
+            if (!name) continue;
+            for (int k = 0; k < n; ++k) {
+                if (e[k].key != name) continue;
+                e[k].found = true;
+                e[k].label = At<uint64_t>(t, 0x180);
+                e[k].revealed = (t[0xF4] & 1) != 0;
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+uint64_t EntranceKeyRaw(const uint8_t* map, uint64_t region) {
+    __try {
+        auto info = RegionInfoRaw(map, region);
+        return info ? At<uint64_t>(info, 0x28) : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+uint64_t EntranceKey(const uint8_t* map, int region) {
+    const char* name = d::kMaps[region].name;
+    // The Breach's region names an icon that doesn't exist; the maze's levels have no region info of their own.
+    if (std::strcmp(name, "Z2_TNS") == 0) return NameHash("Icon_Z2_TNS24_Dung_Entrance");
+    if (std::strncmp(name, "Z2_MD5_Rm", 9) == 0) return EntranceKeyRaw(map, NameHash("Z2_MD5"));
+    return EntranceKeyRaw(map, d::kMaps[region].hash);
+}
+
+struct DungeonMissing {
+    uint64_t label;
+    int n[kTypes];
+};
+struct Hints {
+    int map = -1;
+    int unexplored[kTypes] = {}, otherFloor[kTypes] = {}, side[kTypes] = {};
+    std::vector<DungeonMissing> dungeons;
+};
+SRWLOCK g_hintsLock = SRWLOCK_INIT;
+Hints g_hints;  // under g_hintsLock: written by the icon pass, read by the map screen
+constexpr ULONGLONG kHintsMs = 250;
+ULONGLONG g_hintsAt = 0;
+int g_hintsLevel = -100;
+
+// The missing ones of the shown map and its dungeons, by where they are. After ReadRooms (g_roomState).
+void RefreshHints(const uint8_t* map, int mi, int level, bool haveRooms) {
+    ULONGLONG now = GetTickCount64();
+    if (now - g_hintsAt < kHintsMs && g_hints.map == mi && g_hintsLevel == level) return;
+    g_hintsAt = now;
+    g_hintsLevel = level;
+    Hints h;
+    if (mi >= 0 && g_saveRead) {
+        h.map = mi;
+        auto count = [&](collecthintlogic::Where w, int type) {
+            if (w == collecthintlogic::Where::Unexplored) ++h.unexplored[type];
+            else if (w == collecthintlogic::Where::OtherFloor) ++h.otherFloor[type];
+            else if (w == collecthintlogic::Where::Side) ++h.side[type];
+        };
+        for (int idx : g_maps[mi].spots) {
+            const auto& s = d::kSpots[idx];
+            if (g_got[idx].load(std::memory_order_relaxed)) continue;
+            count(collecthintlogic::ClassifySpot(s.level, level, s.room, haveRooms, g_roomState[s.room]), s.type);
+        }
+        const auto& groups = g_maps[mi].groups;
+        std::vector<Entrance> e(groups.size());
+        for (size_t i = 0; i < groups.size(); ++i) e[i] = {EntranceKey(map, groups[i]), 0, false, false};
+        if (!FindEntrancesRaw(map, e.data(), static_cast<int>(e.size())))
+            for (auto& x : e) x.found = false;
+        for (size_t i = 0; i < groups.size(); ++i) {
+            auto w = collecthintlogic::ClassifyDungeon(e[i].found, e[i].revealed);
+            DungeonMissing* known = nullptr;
+            if (w == collecthintlogic::Where::Icon) {  // two maps behind one entrance count as one dungeon
+                for (auto& k : h.dungeons)
+                    if (k.label == e[i].label) known = &k;
+                if (!known) known = &h.dungeons.emplace_back(DungeonMissing{e[i].label, {}});
+            }
+            for (int idx : g_maps[groups[i]].spots) {
+                if (g_got[idx].load(std::memory_order_relaxed)) continue;
+                if (known) ++known->n[d::kSpots[idx].type];
+                else count(w, d::kSpots[idx].type);
+            }
+        }
+    }
+    AcquireSRWLockExclusive(&g_hintsLock);
+    g_hints = std::move(h);
+    ReleaseSRWLockExclusive(&g_hintsLock);
+}
+
+// The save's record of the maps: player data +0x70 -> +0x10 array of map regions (+0x10 Name region, +0x18 array of its
+// tiles: +0x18 RegionID, +0x1C LayerID, +0x20 ObjectID, +0x5C flags as MapTile +0xF4). It covers every map, while the tiles
+// themselves are only loaded near Death: opened in the Foundry, the Forge Lands map has none of its rooms. A tile without
+// an entry was never loaded, so never revealed. out[i] for kRoomTiles[first + i]: revealed.
+bool ReadSavedRoomsRaw(const uint8_t* pd, uint64_t region, const d::RoomTile* tiles, int n, uint8_t* out) {
+    __try {
+        for (int i = 0; i < n; ++i) out[i] = 0;
+        auto maps = At<const uint8_t*>(pd, 0x70);
+        Arr a, t;
+        if (!maps || !ArrAt(maps, 0x10, a)) return false;
+        for (int m = 0; m < a.n; ++m) {
+            if (!a.p[m] || At<uint64_t>(a.p[m], 0x10) != region || !ArrAt(a.p[m], 0x18, t)) continue;
+            for (int k = 0; k < t.n; ++k) {
+                const uint8_t* e = t.p[k];
+                if (!e || !(e[0x5C] & 1)) continue;
+                for (int i = 0; i < n; ++i)
+                    if (tiles[i].object == At<uint32_t>(e, 0x20) && tiles[i].region == At<uint32_t>(e, 0x18) &&
+                        tiles[i].layer == At<uint32_t>(e, 0x1C))
+                        out[i] = 1;
+            }
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Adds the save's record to g_roomState (after ReadRooms). False if it can't be read.
+constexpr int kRoomTileCount = static_cast<int>(sizeof(d::kRoomTiles) / sizeof(d::kRoomTiles[0]));
+bool AddSavedRooms(int mi, int& rooms, int& revealed) {
+    static int cachedMap = -1, first = 0, n = 0;
+    static bool ok = false;
+    static ULONGLONG at = 0;
+    static uint8_t saved[kRoomTileCount];
+    ULONGLONG now = GetTickCount64();
+    if (mi != cachedMap || now - at >= 250) {
+        at = now;
+        cachedMap = mi;
+        first = n = 0;
+        for (int i = 0; i < kRoomTileCount; ++i)
+            if (d::kRoomTiles[i].map == mi) {
+                if (!n) first = i;
+                ++n;
+            }
+        auto pd = static_cast<const uint8_t*>(cheats::PlayerDataObject());
+        ok = pd && ReadSavedRoomsRaw(pd, d::kMaps[mi].hash, d::kRoomTiles + first, n, saved);
+    }
+    if (!ok) return false;
+    for (int i = 0; i < n; ++i) {
+        int room = d::kRoomTiles[first + i].room;
+        uint8_t& st = g_roomState[room];
+        if (!st) {
+            g_roomTouched.push_back(room);
+            ++rooms;
+        }
+        if (saved[i] && !(st & 2)) ++revealed;
+        st |= static_cast<uint8_t>(1 | (saved[i] ? 2 : 0));
+    }
+    return true;
 }
 
 bool InRect(const float v[4], float x, float y) { return x >= v[0] && x <= v[2] && y >= v[1] && y <= v[3]; }
@@ -545,8 +727,10 @@ void OnIconPass(void* map, int level, float dt) {
     g_lastBadge = badge;
     int rooms = 0, revealed = 0;
     bool haveRooms = mi >= 0 && ReadRooms(map, rooms, revealed);
+    if (mi >= 0 && AddSavedRooms(mi, rooms, revealed)) haveRooms = true;
     g_tileRooms = haveRooms ? rooms : -1;
     g_tileRevealed = revealed;
+    RefreshHints(static_cast<const uint8_t*>(map), mi, level, haveRooms);
     int skipFloor = 0, skipHidden = 0, skipNoRoom = 0;
     bool haveBadge = waypoint::IconLoaded(g_badge);
     struct Item {
@@ -668,6 +852,8 @@ constexpr double kHoverCenter = 30, kHoverPointer = 24;  // stage pixels
 constexpr double kLegendX = 40, kLegendBottom = 585, kRowGap = 23;
 constexpr double kUiBadge = 22;     // badge diameter in the legend and the panel (movie units)
 constexpr double kUiGap = 6;        // badge to text
+constexpr double kLegendTextW = 760;  // a legend row's text field: count, turned in, hint
+constexpr uint32_t kHintRgb = 0xD6B268;  // the hint: the game's gold
 constexpr double kUiFillMore = 0.12;  // the movie masks the icon to the disc, so it can be this much bigger
 constexpr int kCircleSegments = 40;
 constexpr const char* kFallbackImg = "img://ui_core/icon_quest";
@@ -688,6 +874,7 @@ constexpr const char* kBackName[2] = {"ds2ColBack", "ds2ColPBack"};  // backing 
 int g_backDirty[2] = {};  // frames the backing is still redrawn
 bool g_panelLogged = false;
 std::string g_lastPanel;  // for the test
+std::string g_lastHints;  // for the test and the log: "<type>: <hint>", one per line
 
 // A badge in the movie: clip <path> (origin = its centre) with rim and dsc (vector circles, the map badge's colours),
 // ico.img (the icon, loaded with img:// like the inventory loads item icons, scaled into the disc) masked by msk (the
@@ -939,7 +1126,7 @@ bool BuildUi(void* root) {
         std::snprintf(clip, sizeof(clip), "ds2ColIco%d", t);
         std::snprintf(text, sizeof(text), "ds2ColTxt%d", t);
         if (!BuildBadge(root, g_legendBadge[t], clip, depth + 1 + 2 * t, t) ||
-            !MakeText(root, text, depth + 2 + 2 * t, kLegendX + kUiBadge + kUiGap, 0, 460, 24, "left")) {
+            !MakeText(root, text, depth + 2 + 2 * t, kLegendX + kUiBadge + kUiGap, 0, kLegendTextW, 24, "left")) {
             logger::Write("Collectibles: could not create the map legend; panel and legend off");
             return false;
         }
@@ -1017,13 +1204,43 @@ void DrawBacking(void* root, int which, const UiBadge* badges, const char* txtFm
     gfx::SetNumber(root, (clip + "._visible").c_str(), 1);
 }
 
+// The characters from .. to of a field in the hint's colour (writing the text gave all of it the field's own format).
+void ColourHint(void* root, const std::string& field, size_t from, size_t to) {
+    gfx::Value fmt;
+    if (gfx::InvokeResult(root, (field + ".getTextFormat").c_str(), nullptr, 0, fmt) && (fmt.type & 0x8F) >= 8 &&
+        gfx::SetValue(root, Pv("ds2ColHintFmt").c_str(), fmt)) {
+        gfx::SetNumber(root, Pv("ds2ColHintFmt.color").c_str(), kHintRgb);
+        gfx::Value args[3] = {gfx::Value::Number(static_cast<double>(from)), gfx::Value::Number(static_cast<double>(to)),
+                              gfx::Value{}};
+        if (gfx::GetValue(root, Pv("ds2ColHintFmt").c_str(), args[2]))
+            gfx::Invoke(root, (field + ".setTextFormat").c_str(), args, 3);
+        gfx::ReleaseValue(args[2]);
+    }
+    gfx::ReleaseValue(fmt);
+}
+
+// The hint of a type's legend row for the map shown ("" none). Game thread.
+std::string HintText(const Hints& h, int type) {
+    collecthintlogic::Missing m;
+    m.unexplored = h.unexplored[type];
+    m.otherFloor = h.otherFloor[type];
+    m.side = h.side[type];
+    for (const auto& dn : h.dungeons) {
+        if (!dn.n[type]) continue;
+        const char* key = itemhelp::NameString(&dn.label);
+        const char* name = key && *key ? itemhelp::Translated(key) : nullptr;
+        m.dungeons.push_back({name ? name : "", dn.n[type]});
+    }
+    return collecthintlogic::Hint(m);
+}
+
 // Rows of badge + text (legendrowlogic): a row shows only with text (a type with no spots in the shown map has none),
 // stacked in type order; `firstY`: the first row's top (top-down), or with `fromBottom` the last row's. `badgeX`: the
 // badges' centre. The map screen re-creates the fields on the same movie (reopening the map, another map shown), so
 // UpdateUi resets the row state after BuildUi and every shown row is written again. Every kTextCheckMs the shown rows'
 // fields are read back; one that lost its text is written again on the next frame (logged once per list).
 void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, legendrowlogic::Rows& rows, const std::string* text,
-                double badgeX, double firstY, bool fromBottom, int which) {
+                double badgeX, double firstY, bool fromBottom, int which, const size_t* hintAt = nullptr) {
     legendrowlogic::RowAction act[kTypes];
     int mask = rows.Update(kTypes, text, firstY, fromBottom, kRowGap, act);
     bool changed = false;
@@ -1050,6 +1267,7 @@ void LayoutRows(void* root, UiBadge* badges, const char* txtFmt, legendrowlogic:
         }
         if (a.writeText) {
             gfx::SetString(root, (field + ".text").c_str(), text[t].c_str());
+            if (hintAt && hintAt[t]) ColourHint(root, field, hintAt[t], collecthintlogic::Units(text[t]));
         } else if (check && !text[t].empty()) {
             std::string got;
             if (!gfx::GetString(root, (field + ".text").c_str(), got) || got != text[t]) {
@@ -1131,6 +1349,67 @@ void UpdateProbe(void* root) {
     }
 }
 
+// ---- "Toggle Hints" in the map's bar
+constexpr const char* kToggleLabel = "Toggle Hints";
+constexpr const char* kMapWindow = "ui_inventory/Chronicle_Quest";
+void* g_toggleWindow = nullptr;            // game thread: the map window whose bar shows the prompt
+std::atomic<bool> g_toggleReady{false};    // the prompt shows and no popup is in front: K / right stick click count
+std::atomic<bool> g_togglePress{false};    // pressed (window / pad thread), handled at the map's next draw
+
+void HideToggle() {
+    if (g_toggleWindow) navbar::ClearExtra(kToggleLabel);
+    g_toggleWindow = nullptr;
+    g_toggleReady = false;
+    g_togglePress = false;
+}
+
+// Per map draw; `any`: the shown rows have hints.
+void UpdateToggle(void* root, bool any) {
+    void* window = gamestate::ActiveWindowNow();
+    const char* name = window ? gamestate::WindowName(window) : nullptr;
+    const bool popup = gamestate::OverlayWindowNow() != nullptr;
+    if (!any || (!popup && (!name || _stricmp(name, kMapWindow) != 0))) {
+        HideToggle();
+        return;
+    }
+    if (!popup) {
+        g_toggleWindow = window;
+        navbar::SetExtra(kToggleLabel, "K", 'K');
+    }
+    g_toggleReady = !popup;
+    if (!g_togglePress.exchange(false) || popup) return;
+    const bool on = !g_hintsOn.load();
+    g_hintsOn = on;
+    config::SetBool(L"Collectibles", L"Hints", on);
+    gfx::Value a[2] = {gfx::Value::Bool(true),
+                       gfx::Value::String(on ? "UI_B_button_action_icon_on" : "UI_B_button_action_icon_off")};
+    gfx::Invoke(root, "_root.PlaySound", a, 2);
+    logger::Info("Collectibles: hints turned {}", on ? "on" : "off");
+}
+
+// The map isn't drawn any more once another page or the game is in front: take the prompt away then.
+void OnTick() {
+    if (g_toggleWindow && !gamestate::OverlayWindowNow() && gamestate::ActiveWindowNow() != g_toggleWindow) HideToggle();
+}
+
+bool ToggleListening() { return g_toggleReady.load() && worldmap::IsOpen() && input::IsGameActive() && !input::TextEntry(); }
+
+void OnKey(RAWKEYBOARD& k) {  // window thread
+    static bool down = false;
+    if (k.VKey != 'K') return;
+    const bool press = !(k.Flags & RI_KEY_BREAK), fresh = press && !down;
+    down = press;
+    if (fresh && ToggleListening() && !input::KeyDown(VK_MENU) && !input::KeyDown(VK_CONTROL)) g_togglePress = true;
+}
+
+void OnPad(DWORD user, WORD& buttons) {
+    static WORD last[XUSER_MAX_COUNT] = {};
+    if (user >= XUSER_MAX_COUNT) return;
+    const WORD fresh = buttons & ~last[user];
+    last[user] = buttons;
+    if ((fresh & XINPUT_GAMEPAD_RIGHT_THUMB) && ToggleListening()) g_togglePress = true;
+}
+
 void UpdateUi(void* root) {
     if (root != g_uiRoot) {
         g_uiRoot = root;
@@ -1205,8 +1484,16 @@ void UpdateUi(void* root) {
     g_lastPanel = panel;
 
     // Legend: the shown map with its dungeons, enabled types that have any.
-    std::string text[kTypes];
+    std::string text[kTypes], hints;
+    size_t hintAt[kTypes] = {};
     int rows = 0;
+    Hints where;
+    if (mi >= 0) {
+        AcquireSRWLockShared(&g_hintsLock);
+        where = g_hints;
+        ReleaseSRWLockShared(&g_hintsLock);
+    }
+    const bool hintsOn = g_hintsOn;
     if (mi >= 0 && !questOpen) {
         for (int t = 0; t < kTypes; ++t) {
             if (!g_show[t].load()) continue;
@@ -1220,12 +1507,30 @@ void UpdateUi(void* root) {
             char line[128];
             std::snprintf(line, sizeof(line), "%s  %d / %d%s", d::kTypes[t].label, got, total, TurnInNote(t));
             text[t] = line;
+            if (where.map == mi) {
+                std::string hint = HintText(where, t);
+                if (!hint.empty()) {
+                    if (hintsOn) {
+                        text[t] += "   ";
+                        hintAt[t] = collecthintlogic::Units(text[t]);
+                        text[t] += hint;
+                    }
+                    hints += (hints.empty() ? "" : "\n") + std::string(d::kTypes[t].label) + ": " + hint;
+                }
+            }
             ++rows;
         }
     }
+    UpdateToggle(root, !hints.empty());
     int before = g_legendRowState.Mask();
     LayoutRows(root, g_legendBadge, "ds2ColTxt%d", g_legendRowState, text, kLegendX + kUiBadge / 2, kLegendBottom,
-               true, 0);
+               true, 0, hintAt);
+    if (rows > 0 && hints != g_lastHints) {
+        std::string flat = hints.empty() ? "none" : hints;
+        std::replace(flat.begin(), flat.end(), '\n', ';');
+        logger::Info("Collectibles: hints on {} ({}): {}", d::kMaps[mi].name, hintsOn ? "shown" : "off", flat);
+        g_lastHints = hints;
+    }
     if (g_legendRowState.Mask() != before) {
         if (rows > 0 && rows != g_legendRows) logger::Info("Collectibles: legend {} rows", rows);
         g_legendRows = rows;
@@ -1253,6 +1558,7 @@ void OnDraw(void* root) {
 void Reload() {
     bool show = config::GetBool(L"Collectibles", L"Show", true);
     for (int t = 0; t < kTypes; ++t) g_show[t] = show;
+    g_hintsOn = config::GetBool(L"Collectibles", L"Hints", false);
     std::wstring m = config::GetString(L"Collectibles", L"Collected");
     g_foundMode = _wcsicmp(m.c_str(), L"Dim") == 0 ? kDim : _wcsicmp(m.c_str(), L"Show") == 0 ? kShow : kHide;
 }
@@ -1278,6 +1584,9 @@ void Install() {
         }
     waypoint::AddIconPassListener(&OnIconPass);
     hud::AddDrawListener(&OnDraw);
+    framelimiter::AddTickListener(&OnTick);
+    input::AddKeyFilter(&OnKey);
+    input::AddPadFilter(&OnPad);
     logger::Info("Collectibles: installed ({} collectibles on {} maps, {} dungeon maps grouped on their overworld: "
                  "pages {}, relics {}, stonebites {}, gnomes {}, chests {}, coins {})",
                  kSpotCount, kMapCount, grouped, total[0], total[1], total[2], total[3], total[4], total[5]);
@@ -1311,6 +1620,20 @@ Stats Read() {
     s.saveWorlds = g_saveWorlds;
     ReleaseSRWLockShared(&g_worldsLock);
     s.panel = g_lastPanel;
+    s.hints = g_lastHints;
+    AcquireSRWLockShared(&g_hintsLock);
+    for (int t = 0; mi >= 0 && g_hints.map == mi && t < kTypes; ++t) {
+        s.hinted[t] = g_hints.unexplored[t] + g_hints.otherFloor[t] + g_hints.side[t];
+        for (const auto& dn : g_hints.dungeons) s.hinted[t] += dn.n[t];
+        int total = 0;
+        s.missing[t] = -FoundIn(mi, t, total);
+        s.missing[t] += total;
+        for (int g : g_maps[mi].groups) {
+            s.missing[t] -= FoundIn(g, t, total);
+            s.missing[t] += total;
+        }
+    }
+    ReleaseSRWLockShared(&g_hintsLock);
     s.legendNoText = g_noText[0];
     s.panelNoText = g_noText[1];
     s.legendRows = std::max(0, g_legendRows);

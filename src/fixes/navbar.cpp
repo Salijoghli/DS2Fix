@@ -126,17 +126,19 @@ MouseSeen* NoteMouse(void* root, double x, double y) {
     return slot;
 }
 
-// Pointer for a bar movie: its own if the game feeds it the mouse, else the menu movie whose pointer moved last.
+// Pointer for a bar movie: the menu movie whose pointer moved last, its own first. (Its own alone kept a prompt under the
+// pointer after a click on it: the bar got no more mouse moves once the pointer had gone to the page tabs.)
 bool PointerFor(const MouseSeen* own, double& x, double& y, bool& fromOther) {
     fromOther = false;
-    if (own && own->fed) {
+    const MouseSeen* best = nullptr;
+    for (auto& m : g_mice)
+        if (&m != own && m.root && m.fed && g_frame - m.seen <= 30 && (!best || m.changed > best->changed)) best = &m;
+    // The movies are drawn one after the other: a change one frame apart is the same movement.
+    if (own && own->fed && (!best || own->changed + 1 >= best->changed)) {
         x = own->x;
         y = own->y;
         return true;
     }
-    const MouseSeen* best = nullptr;
-    for (auto& m : g_mice)
-        if (&m != own && m.root && m.fed && g_frame - m.seen <= 30 && (!best || m.changed > best->changed)) best = &m;
     if (best) {
         x = best->x;
         y = best->y;
@@ -1195,6 +1197,9 @@ void SetPrompts(const std::vector<Prompt>& prompts) {
 }
 
 void SetExtra(const std::string& label, const char* key, int vk) { g_extra = {label, key, vk}; }
+void ClearExtra(const std::string& label) {
+    if (g_extra.label == label) g_extra = {};
+}
 
 void ClearPrompts() {
     if (!g_overOn) return;

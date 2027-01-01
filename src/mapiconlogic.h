@@ -87,6 +87,24 @@ void Spread(std::vector<T>& items, float nearDist, float radius) {
     }
 }
 
+// The class of a map region's room meshes among its tiles that carry a room number: the most frequent one, icons
+// left out (chests, doors and vendors have a room too, and outnumber the rooms on the Forge Lands map: 19 to
+// 18). -1 = none. `tiles`: anything with .vtbl, .room and .icon.
+template <class T>
+int RoomMeshTile(const T* tiles, int n) {
+    int best = -1, bestCount = 0;
+    for (int i = 0; i < n; ++i) {
+        if (tiles[i].room <= 0 || tiles[i].icon || (best >= 0 && tiles[i].vtbl == tiles[best].vtbl)) continue;
+        int c = 0;
+        for (int j = 0; j < n; ++j) c += tiles[j].vtbl == tiles[i].vtbl && tiles[j].room > 0;
+        if (c > bestCount) {
+            bestCount = c;
+            best = i;
+        }
+    }
+    return best;
+}
+
 // The collectibles' spread: items closer than `nearFrac` of an icon `markerUnits` wide, at the map's own scale
 // (refViewWidth = MapParams ViewWidth world units across the viewport, scale = IconScreenSizeScale, vpW = viewport
 // width in pixels), go on a circle of `radiusFrac` of that icon around their middle. Nothing here depends on the
