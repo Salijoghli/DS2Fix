@@ -11,6 +11,10 @@ void Install();
 bool Enabled();
 void SetEnabled(bool on);
 
+// How much harder this run is: 0 in the first two, 1 in the third ... 5 from the seventh on (ngpluslogic.h). Game thread.
+int Step();
+void ForceRun(int run);  // test only: as if this were run N; 0 = the save's own
+
 // For the in-game check. Any thread.
 int Answers();  // times the end-game handler was told "not NG+" on an NG+ save this session
 }  // namespace fixes::ngplus

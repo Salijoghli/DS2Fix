@@ -76,6 +76,7 @@
 #include "fixes/keybinds.h"
 #include "fixes/loadtimes.h"
 #include "fixes/menustuck.h"
+#include "fixes/ngplus.h"
 #include "fixes/polejump.h"
 #include "fixes/postfx.h"
 #include "fixes/animwindow.h"
@@ -973,6 +974,10 @@ void Execute(void* movie, const std::string& raw) {
         return r < 0 ? Fail("executeEvent " + arg) : Note("executeEvent(" + p[0] + ", " + p[1] + ") -> " + (r ? "true" : "false"));
     }
     if (cmd == "hunt") return Note(warhunt::ComeNow());  // test only
+    if (cmd == "ngprun") {  // test only: enemies that spawn from now on as in run N; 0 = the save's own
+        ngplus::ForceRun(std::atoi(arg.c_str()));
+        return Note("ngprun " + arg + ": step " + std::to_string(ngplus::Step()));
+    }
     if (cmd == "spawnat") {  // test only: spawnat=<spawn point>: its own enemy now
         void* world = PlayerWorld();
         void* sp = world ? FindRaw(world, arg.c_str()) : nullptr;

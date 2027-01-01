@@ -56,4 +56,18 @@ inline Header ParseHeader(const uint8_t* d, size_t n) {
 // A save the game wrote with saveNewGamePlus: an NG+ start that hasn't been played yet (the title offers
 // Continue Game+ and the NG+ difficulty choice on it).
 inline bool FreshNgpStart(const Header& h) { return h.ok && h.ngp && !h.played; }
+
+// Harder runs: the first and second run are the game's own; from the third on, enemies get more health and damage each run, up to
+// the seventh. Levels and items stay the game's own, XP and gilt go up a little too.
+inline constexpr int kFirstHarderRun = 3, kLastHarderRun = 7;
+// `finished` = the runs finished before this one, as the game counts them.
+inline int Step(bool ngp, int finished) {
+    if (!ngp || finished < 0) return 0;
+    if (finished >= kLastHarderRun) finished = kLastHarderRun - 1;
+    const int step = finished + 1 - kFirstHarderRun + 1;
+    return step > 0 ? step : 0;
+}
+inline float Health(int step) { return 1.f + 0.25f * static_cast<float>(step); }
+inline float Damage(int step) { return 1.f + 0.15f * static_cast<float>(step); }
+inline float Reward(int step) { return 1.f + 0.10f * static_cast<float>(step); }
 }  // namespace ngpluslogic

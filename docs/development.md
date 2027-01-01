@@ -454,9 +454,15 @@ saw: the end-game pop-up came after the first run but not after the NG+ run, so 
   are not touched (vanilla already offers the pop-up).
 - **No higher tier**: NG+ is one flag and one level scale step (ScaleLevelInNewGamePlus: level = MaxPlayerLevel +
   level / MaxPlayerLevel * (MaxNGPPlayerLevel - MaxPlayerLevel), capped; the player cap is MaxNGPPlayerLevel). A
-  second tier would need a tier number of its own (the +0x7C counter could serve), a new enemy formula (the level
-  scaling hook `kScalingInitLevel` is the place), a higher player level cap with XP table rows past it, and loot
-  levels above the current tables. Not built.
+  second tier by level would need a higher player level cap with XP table rows past it and loot levels above the current
+  tables. Not built; later runs get harder without levels instead (next point).
+- **Harder from the third run on** (`ngplus::Step`, numbers in `src/ngpluslogic.h`): the run is the +0x7C counter + 1, only with the
+  header's NG+ flag. A mid hook at the end of the attribute recompute (`kAttributesDone`, 0x14053D9D9, `src/fixes/levelscaling.cpp`) multiplies
+  attribute 0x1E (max health) and 0x07 (damage: the attack code at 0x1405415FE takes it as the base of a hit) of Monsters
+  hostile to Death. The recompute clears all attributes first, so the factors never add up. Enemies that come with
+  a loaded save are computed before Death exists, so with an unknown faction: they are kept (referenced) and computed again once he is there and they
+  have health. XP and gilt go through the hooks of the
+  multipliers in `src/fixes/cheats.cpp`.
 
 ### How the run summary works
 

@@ -39,6 +39,9 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   shown stays.
 - **Run summary**: when the story is finished, the game shows your run after the credits: time, deaths, kills, best combo, most kills with one attack
   and chests opened. Accept goes on to its question about New Game Plus.
+- **New Game Plus gets harder from the third run on**: every run up to the seventh gives enemies and bosses 25 % more health and 15 % more damage than the
+  second run had, and you get 10 % more XP and gilt. Levels and items stay as they are, and so do the first and second run. A save that is already in its
+  third run or later gets this too.
 - **DS2Fix version** (Interface > HUD pop-ups): turns off the small version text at the top right of the screen while you play.
 - **Rotate** under Death in the inventory: hold an arrow, drag him, or use the right stick. Turning him worked before, but nothing showed it.
 - **Explanations in Mod Settings with a controller**: stay on a row for a second and its short explanation shows, as with the mouse. It goes away

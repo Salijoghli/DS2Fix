@@ -44,3 +44,20 @@ TEST_CASE("NG+ again: save header") {
     CHECK_FALSE(ParseHeader(d, sizeof d).ok);
     CHECK_FALSE(ParseHeader(nullptr, 64).ok);
 }
+
+TEST_CASE("New Game Plus: harder from the third run to the seventh") {
+    CHECK(Step(false, 5) == 0);  // not New Game Plus
+    CHECK(Step(true, -1) == 0);  // no save loaded
+    CHECK(Step(true, 0) == 0);
+    CHECK(Step(true, 1) == 0);  // the second run
+    CHECK(Step(true, 2) == 1);
+    CHECK(Step(true, 6) == 5);
+    CHECK(Step(true, 7) == 5);
+    CHECK(Step(true, 0x7FFFFFFF) == 5);
+    CHECK(Health(0) == 1.f);
+    CHECK(Damage(0) == 1.f);
+    CHECK(Reward(0) == 1.f);
+    CHECK(Health(5) == doctest::Approx(2.25));
+    CHECK(Damage(5) == doctest::Approx(1.75));
+    CHECK(Reward(5) == doctest::Approx(1.5));
+}

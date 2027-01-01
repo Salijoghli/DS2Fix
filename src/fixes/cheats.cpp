@@ -98,8 +98,10 @@
 #include "fixes/framelimiter.h"
 #include "fixes/itemhelp.h"
 #include "fixes/leveldefer.h"
+#include "fixes/ngplus.h"
 #include "log.h"
 #include "memory.h"
+#include "ngpluslogic.h"
 #include "patches.h"
 #include "scriptvm.h"
 #include "settings.h"
@@ -584,11 +586,11 @@ int Scale(int amount, float mult) {
 }
 
 uintptr_t __fastcall AddExperienceDetour(void* self, int xp) {
-    return g_addExpHook.call<uintptr_t>(self, Scale(xp, g_xpMult));
+    return g_addExpHook.call<uintptr_t>(self, Scale(xp, g_xpMult * ngpluslogic::Reward(ngplus::Step())));
 }
 
 uintptr_t __fastcall AddCurrencyDetour(void* self, int gilt, bool bonus) {
-    if (reinterpret_cast<uintptr_t>(_ReturnAddress()) != g_sellReturn) gilt = Scale(gilt, g_giltMult);
+    if (reinterpret_cast<uintptr_t>(_ReturnAddress()) != g_sellReturn) gilt = Scale(gilt, g_giltMult * ngpluslogic::Reward(ngplus::Step()));
     return g_addGiltHook.call<uintptr_t>(self, gilt, bonus);
 }
 

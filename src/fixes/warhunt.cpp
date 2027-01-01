@@ -34,6 +34,8 @@
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/levelscaling.h"
+#include "fixes/ngplus.h"
+#include "ngpluslogic.h"
 #include "fixes/randomizer.h"
 #include "fixes/rematch.h"
 #include "fixes/respackage.h"
@@ -254,7 +256,8 @@ void Hunt(const wl::Point& death, bool follows, double now, double dt) {
                       cutsceneskip::PlayAnimation(g_war, "DarkWar_Dead");
     if (s.there && !dies) devtools::TakeOut(g_war);
     if (end == wl::End::Beaten) {
-        const int level = std::max(1, cheats::dev::Level()), gilt = wl::Gilt(level), xp = wl::Xp(level);
+        const int level = std::max(1, cheats::dev::Level()), gilt = static_cast<int>(wl::Gilt(level) * ngpluslogic::Reward(ngplus::Step())),
+                  xp = static_cast<int>(wl::Xp(level) * ngpluslogic::Reward(ngplus::Step()));
         cheats::dev::PayGilt(gilt);
         cheats::dev::AddXp(xp);
         ::menu::Notify("You beat War: " + std::to_string(gilt) + " gilt, " + std::to_string(xp) + " XP.", 6);

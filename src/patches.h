@@ -1846,6 +1846,11 @@ inline constexpr PatchSpec kScalingInitLevel{
     "49 8B 06 8B 12 49 8B CE FF 90 48 02 00 00 BF AD DE AD DE 49 8B CE E8 ?? ?? ?? ?? 48 8B C8 48 85 C0 0F 84 ?? ?? ?? "
     "?? E8",
     19, 0x5194A2, 0};
+// The end of that recompute (it clears every attribute first): the game's own values are final, rdi = the object, the valid flag is
+// set next. Mid hook: more health and damage in later New Game Plus runs. The Creature version calls this one.
+inline constexpr PatchSpec kAttributesDone{
+    "scaling.attributesDone",
+    "48 8B 87 D0 03 00 00 44 88 60 11 0F 28 7C 24 70 48 81 C4 88 00 00 00 41 5F 41 5E 41 5D 41 5C 5F 5E 5B 5D C3", 0, 0x53D9D9, 0};
 // Monster::registerBoss (script registerBoss, 0x14057D998): sets bit 10 of [this+0xCE4] and makes it the HUD's boss
 // (boss health bar). Boss scripts call it after the boss has spawned. Inline hook (puts a scaled boss back).
 inline constexpr PatchSpec kRegisterBoss{
@@ -2538,7 +2543,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kBirdFlightUpdate,
                                  kPlayerInputBuilt, kPadStateBuild, kButtonTextIcon, kButtonPicture, kMashUpdate, kPoleInputBuilt, kPoleStick, kAnimWindowSample, kAnimWindowFire,
                                  kSpawnPointSpawn, kSpawnPointTick, kPackageId, kPackageLoadUse,
-                                 kScalingInitLevel, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kItemTableGenerate, kItemEntryClass, kLootDropRoll, kGetFactionId, kExperienceGiven, kStatColumnAttr,
+                                 kScalingInitLevel, kAttributesDone, kRegisterBoss, kIsNewGamePlus, kItemGeneratorLookup, kItemTableGenerate, kItemEntryClass, kLootDropRoll, kGetFactionId, kExperienceGiven, kStatColumnAttr,
                                  kItemCreateVisual, kItemLoadRequest, kItemSetShowState, kPaperDollSetup, kPaperDollDtor, kPaperDollUpdate,
                                  kVisualEffectsGet, kVisualEffectsHide, kAttachToObject,
                                  kAudioPoolSizes, kAudioPostEventDone, kAkGetPoolStats, kAkSetMaxVoices, kAkVoiceStartCull, kAkVoiceCheckCull, kSoundPlayId,
