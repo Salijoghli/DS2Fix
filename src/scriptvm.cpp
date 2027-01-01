@@ -156,7 +156,7 @@ bool ValueToString(void* v, char* out, size_t cap) {
 }
 
 // 0 ran (*result owned or nullptr), 1 no function, 2 takes arguments, 3 refused, -1 exception.
-int CallRaw(void* obj, const NameBuf* name, void** result) {
+int CallRaw(void* obj, const NameBuf* name, void** result, void* arg = nullptr) {  // arg: a value, its reference is used up
     *result = nullptr;
     void* f = nullptr;
     __try {
@@ -170,11 +170,12 @@ int CallRaw(void* obj, const NameBuf* name, void** result) {
     __try {
         int count = V<int(__fastcall*)(void*)>(f, 8)(f);
         bool untyped = V<bool(__fastcall*)(void*)>(f, 0x30)(f);
-        if (!untyped && count != 0) {
+        if (!untyped && count != (arg ? 1 : 0)) {
             rc = 2;
         } else {
             void* stack = g_stackCtor(g_alloc(0x10, 8, nullptr, 0, nullptr));
-            gfx::Value zero = gfx::Value::Number(0);
+            gfx::Value zero = gfx::Value::Number(arg ? 1 : 0);
+            if (arg) g_push(stack, &arg);
             void* c = nullptr;
             g_convTyped(&c, &zero, 2, nullptr);  // the argument count
             g_push(stack, &c);
@@ -308,6 +309,20 @@ int Call0(void* obj, const char* function, std::string* result) {
         }
         Release(r);
     }
+    return rc;
+}
+
+int CallWith(void* obj, const char* function, void* target, const char* getter) {
+    NameBuf get, fn;
+    if (!Ready() || !obj || !target || !MakeName(&get, getter)) return -1;
+    void *arg = nullptr, *r = nullptr;
+    int rc = CallRaw(target, &get, &arg);
+    FreeName(&get);
+    if (rc != 0 || !arg) return rc ? rc : -1;
+    if (!MakeName(&fn, function)) return -1;
+    rc = CallRaw(obj, &fn, &r, arg);
+    FreeName(&fn);
+    if (r) Release(r);
     return rc;
 }
 

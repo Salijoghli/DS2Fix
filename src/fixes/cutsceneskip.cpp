@@ -545,6 +545,7 @@ constexpr int kCharMoveStates = 0x3B0;  // Character: move state machine; its +0
 constexpr int kGameControl = 0x1E0;     // game object: 1 = the player controls Death
 
 StateByName_t g_stateByName = nullptr;
+bool(__fastcall* g_playAnimation)(void*, const Name*) = nullptr;
 SetControl_t g_setControl = nullptr;
 void** g_gameObject = nullptr;            // the global that holds the game object
 cutscenelogic::AfterSkip g_after;
@@ -2014,6 +2015,25 @@ Current Now() {
     return c;
 }
 
+std::string MoveState(void* chr) {
+    char state[96] = "";
+    if (chr) MoveStateName(chr, state, sizeof state);
+    return state;
+}
+bool FreeCharacter(void* chr, const char* state) { return chr && SetMoveState(chr, state ? state : cutscenelogic::kFreeState); }
+bool PlayAnimation(void* chr, const char* name) {
+    if (!chr || !g_playAnimation || !g_nameCtor || !g_nameDtor) return false;
+    __try {
+        Name n = 0;
+        g_nameCtor(&n, name, false);
+        const bool ok = g_playAnimation(chr, &n);
+        g_nameDtor(&n);
+        return ok;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool GiveControl() { return SetControl(); }
 void RequestSkip() { g_skipRequest = true; }
 void SkipGameScenes(bool on) { g_skipGame = on; }
 
@@ -2159,6 +2179,7 @@ void Install() {
     for (size_t i = 0; i < std::size(cutscenetimed::kWalks); ++i)
         g_walkHash[i] = gearlist::NameHash(cutscenetimed::kWalks[i].scene);
     g_stateByName = reinterpret_cast<StateByName_t>(memory::Resolve(patches::kCharStateByName));
+    g_playAnimation = reinterpret_cast<bool(__fastcall*)(void*, const Name*)>(memory::Resolve(patches::kPlayAnimationByName));
     if (uintptr_t ctl = memory::Resolve(patches::kSetCharacterControl)) {
         g_setControl = reinterpret_cast<SetControl_t>(ctl);
         g_gameObject = reinterpret_cast<void**>(memory::RelTarget(ctl + 6, 3, 7));  // mov rax, [rip+X]

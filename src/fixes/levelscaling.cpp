@@ -567,6 +567,42 @@ void Install(const std::wstring& gameDir) {
                  g_nameStr != nullptr);
 }
 
+namespace {
+bool Multiply(void* desc, int offset, float by) {
+    __try {
+        *reinterpret_cast<float*>(static_cast<char*>(desc) + offset) *= by;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+}  // namespace
+
+void SetHealth(void* enemy, float health) { WriteHealth(enemy, health); }
+
+bool Toughen(void* enemy, int level, float health, float damage) {
+    void* desc = CallDesc(enemy);
+    if (!desc) return false;
+    constexpr int kHealth = 0x1E, kDamage = 0x07;  // attributes; the class's multipliers for them: kAttrScales
+    constexpr int kHealthAt = 0x4C, kDamageAt = 0x48;
+    const float was = ReadHealth(enemy);
+    const int own = ReadLevel(enemy), oldMax = CallMaxHealth(enemy), h0 = ReadAttr(enemy, kHealth), d0 = ReadAttr(enemy, kDamage);
+    bool ok = CallSetLevel(enemy, level > own ? level : own);
+    // The class's own multipliers, for this one recompute: every other one of the class stays as it is.
+    if (ok && Multiply(desc, kHealthAt, health)) {
+        const bool both = Multiply(desc, kDamageAt, damage);
+        ok = CallRecompute(enemy) && both;
+        if (both) Multiply(desc, kDamageAt, 1 / damage);
+        Multiply(desc, kHealthAt, 1 / health);
+    }
+    ReleaseRaw(desc);
+    const int newMax = CallMaxHealth(enemy);
+    WriteHealth(enemy, scalinglogic::RescaleHealth(was, static_cast<float>(oldMax), static_cast<float>(newMax)));
+    logger::Info("LevelScaling: {} made tougher: level {} -> {}, health {} -> {} (attribute {} -> {}), damage {} -> {}", NameOf(enemy), own, ReadLevel(enemy),
+                 oldMax, newMax, h0, ReadAttr(enemy, kHealth), d0, ReadAttr(enemy, kDamage));
+    return ok;
+}
+
 // ---- in-game check
 
 namespace test {

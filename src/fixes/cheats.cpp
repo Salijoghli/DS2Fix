@@ -562,7 +562,10 @@ uintptr_t __fastcall CharDamageDetour(void* self, void* event) {
     return r;
 }
 
+void* g_untouchable = nullptr;
+
 uintptr_t __fastcall CreatureDamageDetour(void* self, void* event) {
+    if (self == g_untouchable) return 0;
     float original = event ? *reinterpret_cast<float*>(static_cast<char*>(event) + kDamageOffset) : 0.f;
     bool boss = (g_oneHit || g_oneHitBoss) && IsBoss(self);
     float healthBefore = 0.f;
@@ -1472,6 +1475,7 @@ const char* Status(int which) {
 }
 }  // namespace
 void* PlayerDataObject() { return PlayerData(); }
+void Untouchable(void* creature) { g_untouchable = creature; }
 
 const char* LostRelicsStatus() { return Status(kCollectRelics); }
 const char* StonebitesStatus() { return Status(kCollectStones); }

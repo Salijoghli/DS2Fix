@@ -28,6 +28,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   stay as they are.
 - **Inventory looks**: the text under a look's name says what it does, without More Info. Back goes to your items first; the tile
   "Show my items", which had no picture for shoulders, is gone.
+- **War hunts you** (General > Enemies and bosses, off by default): War comes after you while you roam the open world, every 10 to 20 minutes outdoors. He follows
+  the way you came, loses the trail when you get far away or go indoors, and beating him gives gilt and XP.
 - **Boss rematch: 31 bosses** instead of 12, the list scrolls. New: War, Karkinos, the Construct Hulk, the Corrupted Custodian, the Guardian, Gnashor, Phariseer,
   the Tormentor, the Bone Giant, the Wailing Host, the Noss, the Archon, Thane, Ghorn, Argul, the Frost Juggernaut, the Mad Smith, the Forge and Wicked K.
 - **DS2Fix version** (Interface > HUD pop-ups): turns off the small version text at the top right of the screen while you play.

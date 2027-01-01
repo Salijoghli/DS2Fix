@@ -55,6 +55,7 @@
 #include "fixes/levelscaling.h"
 #include "scriptvm.h"
 #include "fixes/randomizer.h"
+#include "fixes/warhunt.h"
 #include "fixes/respackage.h"
 #include "fixes/rolleyball.h"
 #include "fixes/camera.h"
@@ -971,6 +972,7 @@ void Execute(void* movie, const std::string& raw) {
         int r = FireRaw(obj, p[1].c_str());
         return r < 0 ? Fail("executeEvent " + arg) : Note("executeEvent(" + p[0] + ", " + p[1] + ") -> " + (r ? "true" : "false"));
     }
+    if (cmd == "hunt") return Note(warhunt::ComeNow());  // test only
     if (cmd == "spawnat") {  // test only: spawnat=<spawn point>: its own enemy now
         void* world = PlayerWorld();
         void* sp = world ? FindRaw(world, arg.c_str()) : nullptr;
