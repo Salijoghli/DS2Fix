@@ -53,18 +53,40 @@ TEST_CASE("Bosses: the table is consistent") {
     }
 }
 
-TEST_CASE("Bosses: the Archon starts from the Crystal Spire's trigger, with CS15b's call as the fallback") {
-    auto& b = B("archon");
+TEST_CASE("Bosses: War starts from the throne room's trigger, with the level script's call as the fallback") {
+    auto& b = B("war");
     CHECK(std::string(b.kind) == "trigger");
-    CHECK(std::string(b.object) == "Z3_MQ1_Archon_Cut15b_Trg");
-    CHECK(std::string(devplaces::kRegions[b.region].name) == "Z3_AO_05");
-    CHECK(std::string(b.callScript) == "Z3_AO_01_Cinema15b_VSM");
-    CHECK(std::string(b.callName) == "Play_CS15b");
-    CHECK(std::string(b.cls) == "archon/archon");
-    // Waits outside the trigger (826 x 781), close to it.
-    double d = wherelogic::Dist(b.spot, b.at);
+    CHECK(std::string(b.object) == "Z0_CF_Rm09_triggerregion");
+    CHECK(std::string(devplaces::kRegions[b.region].name) == "Z0_CF_Rm09");
+    CHECK(std::string(b.callScript) == "Z0_CF_RM09_Combat_VSM");
+    CHECK(std::string(b.callName) == "Cutscene03 Done");
+    CHECK(std::string(b.cls) == "crow_father/crow_father_boss");  // he sends War out
+    CHECK(std::string(b.spawn) == "spawnpoint");
+    const double d = wherelogic::Dist(b.spot, b.at);  // waits outside the trigger, close to it
     CHECK(d > 413);
     CHECK(d < 2500);
+    CHECK(HasFlag("war", "Crowfather_Fight_Started", "True"));  // straight to the fight, without the scene before it
+}
+
+TEST_CASE("Bosses: the rooms of a finished dungeon are loaded in the version with the boss") {
+    CHECK(HasFlag("hulk", "Z1_MD3_CombatRTNActive", "False"));
+    CHECK(HasFlag("ghorn", "SD1_LavaRaised", "True"));
+    CHECK(HasFlag("ghorn", "Z1_SD2_CombatRTNActive", "False"));
+    CHECK(HasFlag("foundry", "Z1_LD_BossConstructed", "True"));
+    CHECK(HasFlag("foundry", "Z1_LD_CombatRTNActive", "False"));
+    CHECK(HasFlag("tormentor", "Z2_MD3_Door_CombatRTNActive", "False"));
+}
+
+TEST_CASE("Bosses: the Archon's own room") {
+    auto& b = B("archon");
+    CHECK(std::string(b.kind) == "load");  // his spawn point is asked there
+    CHECK(std::string(devplaces::kRegions[b.region].name) == "Z3_AO_Boss");
+    CHECK(std::string(b.cls) == "archon/archon");
+    CHECK(SpawnWait(b) == 6.0);
+    CHECK(SpawnWait(B("foundry")) == 12.0);
+    CHECK(std::string(B("gnashor").kind) == "load");
+    CHECK(SpawnWait(B("wickedk")) == 35.0);  // after the call the Crucible brings him itself, 25 s later
+    CHECK(std::string(B("wickedk").callName) == "CR_FightKillingtonManual");
     // The scene must not count as played, and the arena must be unbeaten.
     CHECK(HasFlag("archon", "Z3_CS15B_Played", "False"));
     CHECK(HasFlag("archon", "The_Archon_Is_Defeated", "False"));
@@ -82,8 +104,6 @@ TEST_CASE("Bosses: kinds of start") {
     CHECK(HasFlag("bheithir", "Bheithir_Killed", "False"));
     CHECK(std::string(B("forge").kind) == "event");
     CHECK(std::string(B("forge").event) == "onInteractive");
-    CHECK(std::string(B("wickedk").kind) == "call");
-    CHECK(std::string(B("wickedk").callName) == "CR_FightKillingtonManual");
     CHECK(std::string(B("crucible100").callName) == "FL_099_Complete");
     int crucible = Find("crucible015");
     CHECK(Flags(crucible).empty());  // the Crucible's progress is left alone
@@ -113,7 +133,7 @@ TEST_CASE("Bosses: argument and list") {
     CHECK(skip);
     auto lines = ListLines();
     CHECK(lines.size() == std::size(devplaces::kBosses));
-    CHECK(lines[Find("archon")].find("archon: The Archon (Z3_AO_05, trigger Z3_MQ1_Archon_Cut15b_Trg") == 0);
+    CHECK(lines[Find("war")].find("war: War (the Crowfather, Z0_CF_Rm09) (Z0_CF_Rm09, trigger Z0_CF_Rm09_triggerregion") == 0);
     CHECK(wherelogic::DevChangesGame("boss", "archon"));
     CHECK_FALSE(wherelogic::DevChangesGame("boss", "list"));
 }
@@ -130,7 +150,7 @@ TEST_CASE("Bosses: flags are written under the right world name") {
 }
 
 TEST_CASE("Bosses: when to call, finish or give up") {
-    auto& trig = B("archon");
+    auto& trig = B("war");
     Progress p;
     p.hasCall = true;
     p.played = 5;

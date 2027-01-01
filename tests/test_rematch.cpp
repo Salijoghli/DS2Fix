@@ -11,6 +11,17 @@ TEST_CASE("rematch: the clock") {
     CHECK(Clock(-1) == "-");
 }
 
+TEST_CASE("rematch: a list longer than the screen follows the selected row") {
+    CHECK(FirstShown(0, 5, 16, 31) == 0);
+    CHECK(FirstShown(0, 15, 16, 31) == 0);
+    CHECK(FirstShown(0, 16, 16, 31) == 1);   // down by one row
+    CHECK(FirstShown(0, 30, 16, 31) == 15);  // up from the first row to the last
+    CHECK(FirstShown(15, 20, 16, 31) == 15);
+    CHECK(FirstShown(15, 14, 16, 31) == 14);
+    CHECK(FirstShown(15, 0, 16, 31) == 0);
+    CHECK(FirstShown(3, 2, 16, 12) == 0);  // everything fits
+}
+
 TEST_CASE("rematch: best times are kept and read back") {
     Times t;
     CHECK(t.Best("gharn") == -1);

@@ -33,6 +33,7 @@
 #include <cstring>
 #include <deque>
 #include <format>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -94,7 +95,7 @@ bool g_forTest = false;  // installed for the probe while not available
 uint64_t g_nonce = 0, g_spawnCounter = 0;
 std::atomic<int> g_swaps{0};
 void (*g_testListener)(const Spawn&) = nullptr;
-void (*g_spawnWatch)(const char*, void*) = nullptr;
+std::vector<void (*)(const char*, void*)> g_spawnWatch;  // set up at the start
 
 // One reference per listed type, taken once from a spawn point's ClassToSpawn and never given back (a few dozen
 // interned names), so a type stays usable after the spawn point it was seen on is unloaded.
@@ -446,6 +447,8 @@ int OwnLevel(void* sp, const std::string& cls, const Name* name) {
 Seen* AnyType(std::string_view cls) {
     const rl::ClassEntry* e = rl::Find(cls);
     const char* listed = e ? e->cls : rl::FindBoss(cls);
+    static std::set<std::string> others;  // dev rndwhole only: +<class>, a type that is in no list
+    if (!listed && cls.starts_with('+')) listed = others.emplace(cls.substr(1)).first->c_str();
     if (!listed) return nullptr;
     if (!g_nameCtor) g_nameCtor = reinterpret_cast<NameCtor_t>(memory::Resolve(patches::kNameCtor));
     if (!g_nameCtor) return nullptr;
@@ -604,6 +607,13 @@ constexpr int kXpScale = 0x158;  // AISpawnPoint: float, copied to the enemy
 
 void ReleaseSpawned(void* h) { levelscaling::test::Release(h); }
 
+void NoteSpawn(void* sp, void** out) {
+    Name cls = 0;
+    if (g_spawnWatch.empty() || !sp || !OnGameThread() || !ReadName(sp, kClassToSpawn, &cls) || !cls) return;
+    const std::string name = rl::Lower(Text(&cls));
+    for (auto* watch : g_spawnWatch) watch(name.c_str(), HandleTarget(out));
+}
+
 // More enemies: the extra ones first, the spawn point's own one last, so that everything that follows its enemy (the fight that
 // waits for it to die, the respawn, the scripts) follows the original. The extra ones carry no scripted name and half the XP.
 void* __fastcall SpawnDetour(void* sp, void** out) {
@@ -634,16 +644,23 @@ void* __fastcall SpawnDetour(void* sp, void** out) {
         }
     }
     void* r = SpawnOne(sp, out, 0);
-    if (auto* watch = g_spawnWatch) {
-        Name cls = 0;
-        if (sp && OnGameThread() && ReadName(sp, kClassToSpawn, &cls) && cls) watch(rl::Lower(Text(&cls)).c_str(), HandleTarget(out));
-    }
+    NoteSpawn(sp, out);
     return r;
+}
+
+bool g_keepPoints = false;  // KeepPoints
+bool SpawnRaw(void* sp, void** out) {
+    __try {
+        g_spawnHook.call<void*>(sp, out);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 void __fastcall TickDetour(void* sp, float dt) {
     g_tickHook.call<void>(sp, dt);
-    if (g_enabled && sp && OnGameThread()) Observe(sp, timing::Seconds());
+    if ((g_enabled || g_keepPoints) && sp && OnGameThread()) Observe(sp, timing::Seconds());
 }
 
 void OnStep(void* module, bool before) {
@@ -687,7 +704,41 @@ void Reload() {
 }
 
 void SetTestListener(void (*fn)(const Spawn&)) { g_testListener = fn; }
-void SetSpawnWatch(void (*fn)(const char*, void*)) { g_spawnWatch = fn; }
+
+void KeepPoints(bool on) { g_keepPoints = on; }
+
+void* SpawnAs(const char* cls, const float* near3) {
+    Seen* type = g_spawnHook && OnGameThread() ? AnyType(std::string("+") + cls) : nullptr;
+    void* sp = nullptr;
+    float best = 0;
+    for (auto& [point, seen] : g_points) {
+        Vec3 at{};
+        if (timing::Seconds() - seen.lastSeen > 1 || !Pos(point, &at)) continue;
+        const float d = std::hypot(at.x - near3[0], at.y - near3[1], at.z - near3[2]);
+        if (!sp || d < best) sp = point, best = d;
+    }
+    Name was = 0, emerge = 0, npc = 0;
+    if (!type || !sp || !ReadName(sp, kClassToSpawn, &was) || !ReadName(sp, kEmergeState, &emerge) || !ReadName(sp, kNpcName, &npc)) return nullptr;
+    WriteName(sp, kClassToSpawn, *type->name);  // for this call only
+    WriteName(sp, kEmergeState, 0);
+    WriteName(sp, kNpcName, 0);
+    void* one = nullptr;
+    const bool ok = SpawnRaw(sp, &one);
+    WriteName(sp, kClassToSpawn, was);
+    WriteName(sp, kEmergeState, emerge);
+    WriteName(sp, kNpcName, npc);
+    return ok ? one : nullptr;
+}
+
+bool SpawnNow(void* sp) {
+    if (!sp || !g_spawnHook || !OnGameThread()) return false;
+    void* one = nullptr;
+    const bool ok = SpawnRaw(sp, &one) && one;
+    if (ok) NoteSpawn(sp, &one);
+    if (one) ReleaseSpawned(one);
+    return ok;
+}
+void AddSpawnWatch(void (*fn)(const char*, void*)) { g_spawnWatch.push_back(fn); }
 int Swaps() { return g_swaps; }
 
 std::string SetTestWhole(int mode, const std::string& force) {
@@ -696,7 +747,7 @@ std::string SetTestWhole(int mode, const std::string& force) {
     for (size_t at = 0; at < force.size();) {
         size_t comma = std::min(force.find(',', at), force.size());
         types.push_back(force.substr(at, comma - at));
-        if (!rl::Find(types.back()) && !rl::FindBoss(types.back())) return "not a listed type: " + types.back();
+        if (types.back()[0] != '+' && !rl::Find(types.back()) && !rl::FindBoss(types.back())) return "not a listed type: " + types.back();
         at = comma + 1;
     }
     g_whole = mode;

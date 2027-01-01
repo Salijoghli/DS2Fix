@@ -1,5 +1,5 @@
 #pragma once
-// The list of the boss rematch (fixes/rematch.h): opened from General > Boss rematch in Mod Settings and the F2 menu. It
+// The list of the boss rematch (fixes/rematch.h): opened from General > Enemies and bosses > Fight a boss again... in Mod Settings and the F2 menu. It
 // closes the menus as the camera editor does and shows the bosses with their best times over the game.
 namespace menu::bosslist {
 void InstallEarly();  // key filter; with menu::InstallEarly

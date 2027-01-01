@@ -519,49 +519,8 @@ std::vector<Setting> Build() {
          K::Bool, 1, 0, 0, nullptr, nullptr, {}, false, fixes::savebackup::Reload});
 
     // ---- Enemy randomizer
-    {
-        using fixes::randomizer::Available;
-        using fixes::randomizer::Enabled;
-        using fixes::randomizer::Reload;
-        constexpr const char* kRnd = "General/Enemy randomizer";
-        add({kRnd, L"Randomizer", L"Enabled", "Random enemies",
-             "Every regular enemy spawns as any other one of its size from the whole game, for example a legion soldier in the "
-             "Forge Lands, and now and then as a boss. Drawn anew every time. They have the level of the enemy they replace; XP "
-             "and loot are their own. The story's bosses and characters never change. Needs about 1.5 GB more memory until the "
-             "game closes. Applies to enemies that spawn from now on (re-enter an area to see it).",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
-        add({kRnd, L"Randomizer", L"Amount", "Enemy amount",
-             "More regular enemies at every spot: 1.5x, 2x or 3x as many (of the big ones at most twice as many). The extra "
-             "ones give half the XP. A fight is over when its own enemies are dead, whatever is left of the extra ones. Never "
-             "bosses. Costs frame rate. Applies to enemies that spawn from now on.",
-             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"1.5x", L"2x", L"3x"}, false, Reload, Available,
-             "Coming in a later update"});
-    }
-
-    // ---- Enemy level scaling
-    {
-        using namespace fixes::levelscaling;
-        constexpr const char* kGroup = "General/Enemy level scaling";
-        constexpr const char* kOff =
-            kAvailable ? "Turn on Enemy level scaling to use these" : "Coming in a later update";
-        add({kGroup, L"LevelScaling", L"Enabled", "Enemy level scaling",
-             "Enemies below your level are raised to it when they spawn, so earlier areas stay a fight. Their health, "
-             "damage, defense and the XP they give follow the game's own tables for the new level; loot is unchanged "
-             "(the game drops it at your level anyway). Never lowers an enemy. Applies to enemies that spawn from now "
-             "on (re-enter an area to see it).",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
-        add({kGroup, L"LevelScaling", L"BelowYou", "Levels below yours",
-             "How many levels under yours enemies are raised to: 0 = your level, 2 = a level 20 Death meets level 18 enemies "
-             "or higher.",
-             K::Int, 0, 0, 10, "%.0f", nullptr, {}, false, Reload, Enabled, kOff});
-        add({kGroup, L"LevelScaling", L"Bosses", "Scale bosses too",
-             "Off: bosses (the ones with a boss health bar) keep the game's level. On: they are raised like other "
-             "enemies.",
-             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
-    }
-
     // ---- Boss rematch (menu/bosslist.cpp)
-    add({"General/Boss rematch", L"Rematch", L"Open", "Fight a boss again...",
+    add({"General/Enemies and bosses", L"Rematch", L"Open", "Fight a boss again...",
          "Closes the menus and lists bosses to fight again, with your best times. Nothing of a rematch is saved, no loot, no "
          "XP: afterwards, or when you die, your last save is loaded. What you did since that save is lost, so save first. "
          "To give up, use the pause menu. Needs a loaded game.",
@@ -648,6 +607,46 @@ std::vector<Setting> Build() {
              "of the shoulder piece stays. Works with the armor's own look and with a look picked in Appearance..., "
              "in the game, the inventory and the catalog.",
              K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, fixes::appearance::Reload});
+    }
+    {
+        using fixes::randomizer::Available;
+        using fixes::randomizer::Enabled;
+        using fixes::randomizer::Reload;
+        constexpr const char* kRnd = "General/Enemies and bosses";
+        add({kRnd, L"Randomizer", L"Enabled", "Random enemies",
+             "Every regular enemy spawns as any other one of its size from the whole game, for example a legion soldier in the "
+             "Forge Lands, and now and then as a boss. Drawn anew every time. They have the level of the enemy they replace; XP "
+             "and loot are their own. The story's bosses and characters never change. Needs about 1.5 GB more memory until the "
+             "game closes. Applies to enemies that spawn from now on (re-enter an area to see it).",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
+        add({kRnd, L"Randomizer", L"Amount", "Enemy amount",
+             "More regular enemies at every spot: 1.5x, 2x or 3x as many (of the big ones at most twice as many). The extra "
+             "ones give half the XP. A fight is over when its own enemies are dead, whatever is left of the extra ones. Never "
+             "bosses. Costs frame rate. Applies to enemies that spawn from now on.",
+             K::Choice, 0, 0, 0, nullptr, L"Off", {L"Off", L"1.5x", L"2x", L"3x"}, false, Reload, Available,
+             "Coming in a later update"});
+    }
+
+    // ---- Enemy level scaling
+    {
+        using namespace fixes::levelscaling;
+        constexpr const char* kGroup = "General/Enemy level scaling";
+        constexpr const char* kOff =
+            kAvailable ? "Turn on Enemy level scaling to use these" : "Coming in a later update";
+        add({kGroup, L"LevelScaling", L"Enabled", "Enemy level scaling",
+             "Enemies below your level are raised to it when they spawn, so earlier areas stay a fight. Their health, "
+             "damage, defense and the XP they give follow the game's own tables for the new level; loot is unchanged "
+             "(the game drops it at your level anyway). Never lowers an enemy. Applies to enemies that spawn from now "
+             "on (re-enter an area to see it).",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Available, "Coming in a later update"});
+        add({kGroup, L"LevelScaling", L"BelowYou", "Levels below yours",
+             "How many levels under yours enemies are raised to: 0 = your level, 2 = a level 20 Death meets level 18 enemies "
+             "or higher.",
+             K::Int, 0, 0, 10, "%.0f", nullptr, {}, false, Reload, Enabled, kOff});
+        add({kGroup, L"LevelScaling", L"Bosses", "Scale bosses too",
+             "Off: bosses (the ones with a boss health bar) keep the game's level. On: they are raised like other "
+             "enemies.",
+             K::Bool, 0, 0, 0, nullptr, nullptr, {}, false, Reload, Enabled, kOff});
     }
 
     // ---- Accessibility: subtitles and menu text (acc-ui block; the other Accessibility sections are added elsewhere)

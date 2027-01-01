@@ -152,8 +152,15 @@ bool MapCursor(float& x, float& y);
 bool BossWaiting();
 // ... and makes the level script's external call now instead of after 12 s without a boss. Game thread.
 void BossCallNow();
+// ... and asks the boss's own spawn point at once instead of after 6 s without him. Game thread.
+void BossSpawnNow();
 // Puts Death at a point of his world. Game thread.
 bool PlaceDeath(const float at[3]);
+// Any object of the world: where it is, the game's own setPosition, whether it is in a world, and out of it. Game thread.
+bool Position(void* obj, float out[4]);
+bool MoveObject(void* obj, const float to[3]);
+bool InWorld(void* obj);
+bool TakeOut(void* obj);
 // Local test tools. Any thread.
 bool Idle();                                 // nothing queued or running
 bool Unqueue(const std::string& command);    // drops the last queued copy that has not started

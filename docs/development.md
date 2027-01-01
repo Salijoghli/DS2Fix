@@ -371,9 +371,22 @@ the command started: `boss registered: <name> (<key>, seconds, Death's distance)
 call or 10 minutes after the start. `bosscases=1` in `DS2Fix_devtest` runs god mode, the Archon, Gharn, the Wailing Host
 and Bheithir with `/skip`, then travels back.
 
-Not covered: bosses whose class doesn't call `registerBoss` (the Crowfather, `crow_father/cfather`) or that no spawn
-point places (e.g. Gnashor, the horse lord); the ordinary monsters that also call it
-(bone giants, jailers, mud golems outside Gorewood) are not listed.
+**Rooms of a finished dungeon.** A room's layers are loaded by load regions (`loadregion`, `conditionalloadregion`, `multipleconditionalloadregion`:
+`LoadOnEnter` = (region, layer) pairs, -1 = all layers; `ConditionalLoads` = the same with save flags, the first that holds counts). A finished
+dungeon has another version of its rooms, without the boss: flags like `Global/Z1_MD3_CombatRTNActive`, Ghorn's `Global/SD1_LavaRaised`. In such a save the
+boss's spawn point and trigger aren't there at all. The generator reads the flags from the load region the travel names (else the nearest one that
+has the layer) and adds them to the boss's flags. The Tormentor's is set again by a script of his dungeon as the room loads.
+
+**Without the level script.** After 6 s of gameplay without him (35 s after an external call, whose intro comes first) the boss's own spawn point is
+asked directly (`randomizer::SpawnNow`: the game's `AISpawnPoint::spawn`), once his resource package is loaded: without it Gnashor's skull was at
+the world's zero point 0.3 s later. A boss who stands there for 2.5 s without registering is
+woken with his script's `setBehaviorCombat`: Karkinos (state `Dormant`), the Construct Hulk (`RubblePile`), Argul (`Ice`), Ghorn and the Phariseer
+(`Scripted`), Thane (`Ambient`).
+
+**Who is a boss.** 39 classes of scripts.obsp name `registerBoss` (found by the 8-byte hash of the name in their bytecode). Not in any level:
+`araxis_dlc/araxis_dlc`, `dead_lord_champion/horselord` and its rider. War is `dark_war/dark_war`: no spawn point has him, the Crowfather
+(`crow_father/crow_father_boss`) sends him out. Beaten, he goes into the ground with his health left: his script sets `Stage` to 3 at the end of that move, and that counts as beaten.
+The ordinary monsters that also call it (bone giants, jailers, mud golems outside Gorewood) are not listed one by one.
 
 ### How the cheats work
 
@@ -4989,7 +5002,11 @@ the camera editor).
    of gameplay: Gorewood is there, asleep, before Death walks into his trigger. The clock runs in gameplay only.
    The Scribe's trigger is over an edge (Death fell to his death) and so is the spot next to Samael: `kOffers` has a place on the
    floor for them.
-3. Won: health 0 for 1 s with no other object of the class alive (phases). The time is shown for 6 s, then the save is loaded as
+   Wicked K comes when Death steps onto his platform; the scene before it leaves Death below, so he is put there 1 s after it. Asked for at his spawn point
+   as well, there were two.
+3. Won: health 0 for 1 s with no other object of the class alive (phases). Not all of them get there: War is beaten when his script's `Stage` is 3 (Death
+   sends him into the ground with health left), Thane when he goes back to `Ambient` or `Dialog`, the Mad Smith in his state `Kill`, both below half their
+   health. The one the game registers later in the fight counts from then on (the Crowfather, then War; Gnashor's skull, then his body). The time is shown for 6 s, then the save is loaded as
    "Restart from checkpoint" does. Dying loads it anyway, and "Give up the rematch" in the pause menu is the
    "Restart from checkpoint" row under another name. No reload is asked for while Death is dying: with the death menu's own load at the
    same moment the game hung and crashed (+0x23dbe3).

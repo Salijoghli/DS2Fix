@@ -28,6 +28,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   stay as they are.
 - **Inventory looks**: the text under a look's name says what it does, without More Info. Back goes to your items first; the tile
   "Show my items", which had no picture for shoulders, is gone.
+- **Boss rematch: 31 bosses** instead of 12, the list scrolls. New: War, Karkinos, the Construct Hulk, the Corrupted Custodian, the Guardian, Gnashor, Phariseer,
+  the Tormentor, the Bone Giant, the Wailing Host, the Noss, the Archon, Thane, Ghorn, Argul, the Frost Juggernaut, the Mad Smith, the Forge and Wicked K.
 - **Rotate** under Death in the inventory: hold an arrow, drag him, or use the right stick. Turning him worked before, but nothing showed it.
 - **Explanations in Mod Settings with a controller**: stay on a row for a second and its short explanation shows, as with the mouse. It goes away
   when you move on.
