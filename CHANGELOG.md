@@ -20,6 +20,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   R2 / L3 / R3 while a PlayStation controller is plugged in, or always when set to PlayStation. The PC version has no such pictures of its own.
 - **Controller tab** tidied up: bigger button icons, Gear buttons shows its buttons as icons, clearer names (Wrath menu, Wrath ability, Previous /
   Next gear), Swap sticks and Reset buttons beside the main switch, and the bottom bar says Change button instead of Toggle.
+- **Mod Settings tab bar**: all icons equally bright and blue when chosen (three were bright and purple), both trigger buttons inside the bar,
+  the question mark now stands for Accessibility and the skull for Cheats.
 - **Infinite Reaper energy** (Cheats, off by default): Reaper Form is always ready and doesn't run out.
 
 ### Fixes

@@ -215,10 +215,12 @@ TEST_CASE("Mod Settings: every tab's icon fits in the tab strip, on screen") {
     for (auto& sc : kScreens)
         for (auto [cropped, n] : {std::pair{false, all}, {true, all}, {false, all - 1}, {true, all - 1}}) {  // - 1: ShowTab = 0
             Area a = AreaFor(sc, cropped);
-            // The box stretched for the tabs (WidenTabStrip; the right arrow button left aside here).
-            double f = StripStretch(kStripBoxL, kStripBoxR, IconRight(n - 1) + kStripPad);
-            CHECK(f < 1.5);  // not at the cap: the stretch reaches
-            double dark = StripDarkRight(kStripBoxL, kStripBoxL + (kStripBoxR - kStripBoxL) * f);
+            const double rk = RightKeyX(112, n);
+            const Span keys = StripSpan(n, 112, rk, false), pad = StripSpan(n, 112, rk, true);
+            const double dark = keys.r;
+            CHECK(pad.l < 112 + kLeftKeyL);  // both arrow buttons inside the dark part ...
+            CHECK(pad.r > rk + kRightKeyR);
+            CHECK(kSelX + kIconInset - (112 + kLeftKeyR) == doctest::Approx(rk + kRightKeyL - (IconRight(n - 1) - kIconInset)));  // ... evenly
             for (int k = 0; k < n; ++k) {
                 CAPTURE(k);
                 CHECK(IconRight(k) + kStripPad <= dark + 1e-9);  // in the box's dark part, before its ragged end
@@ -228,14 +230,9 @@ TEST_CASE("Mod Settings: every tab's icon fits in the tab strip, on screen") {
                 if (k > 0) CHECK_FALSE(Overlap(IconRect(a, k), IconRect(a, k - 1)));
             }
         }
-    // The game's four tabs fit the box as it is (dark to x 434); seven need it stretched.
-    CHECK(StripStretch(kStripBoxL, kStripBoxR, IconRight(3) + kStripPad) == 1);
-    CHECK(StripStretch(kStripBoxL, kStripBoxR, IconRight(6) + kStripPad) > 1);
-    CHECK(StripDarkRight(kStripBoxL, kStripBoxR) == doctest::Approx(433.7).epsilon(0.01));
-    // Keyboard prompts: no arrow button beside the icons, so no empty end for it.
-    CHECK(StripNeed(501, 565, true) == 571);
-    CHECK(StripNeed(501, 565, false) == 507);
-    CHECK(StripNeed(501, 0, true) == 507);
+    const Span at = StripPlace({105, 554});
+    CHECK(at.l + kStripDarkStart * (at.r - at.l) == doctest::Approx(105));
+    CHECK(at.l + kStripDarkEnd * (at.r - at.l) == doctest::Approx(554));
 }
 
 TEST_CASE("Mod Settings: a mouse press on a row in view never moves it") {
@@ -673,11 +670,11 @@ TEST_CASE("Mod Settings: a controller row's icons sit on its label line, inside 
 
 TEST_CASE("Mod Settings: the Controller tab's icons are bigger than before, rows apart, never stretched") {
     namespace pr = accessinput::padremap;
-    const Rect box = PadIconOfToggle();
-    CHECK(box.h() <= kSlot - 8);
-    CHECK(box.r <= kToggleBody.r);
     for (int b = 0; b <= pr::kDPadAll; ++b) {
         CAPTURE(b);
+        const Rect box = PadIconOfToggle(b);
+        CHECK(box.h() < kSlot);  // never into the next row
+        CHECK(box.r <= kToggleBody.r);
         const Rect d = PadIconDrawn(b);
         const double w = b == pr::Back ? 64 : b >= pr::LB && b <= pr::RT ? 128 : b == pr::Start ? 32 : 64, h = b == pr::Back ? 32 : w;
         const Rect at = FitDrawn(box, d, w, h);
@@ -695,8 +692,9 @@ TEST_CASE("Mod Settings: the Controller tab's icons are bigger than before, rows
         for (int i = 0; i < 3 && b[i] >= 0; ++i) {
             const bool plus = b[1] >= 0;
             const Rect g = PadIconOfGear(b, i, plus);
-            CHECK(g.r <= body.r);
-            CHECK(g.l > body.l + 150);
+            CHECK(g.r <= body.r - kGearEnd + .01);
+            CHECK(g.l > body.l + 150);  // right of "Gear buttons:"
+            if (i == 2 || b[i + 1] < 0) CHECK(g.r == doctest::Approx(body.r - kGearEnd));
             if (i > 1) CHECK(g.l - PadIconOfGear(b, i - 1, plus).r == doctest::Approx(kGearGap));
             if (i == 1) {
                 CHECK(PadPlusOf(b).l - PadIconOfGear(b, 0, true).r == doctest::Approx(kGearGap));

@@ -4568,11 +4568,11 @@ manager +0x80: package index -1 -> +0x88, a 1 x 1 texture): in game on keyboard 
 (`padremap::GlyphOf`: A / B / X / Y as discs in the Xbox colours with the letter, the D-pad as a cross with the arm lit,
 the rest as key caps with the short name; text in the tooltips' font). Logged once per build: `Mod Settings:
 controller icons from <package>` / `drawn (no pad icon package loaded)` with the probes' sizes. Each icon is scaled
-by the part of its texture that is drawn (`PadIconDrawn`, the rest is clear) into a 44 x 34 px box at the row's end (`PadIconOfToggle`),
-undoing the row's squashed scale. The gear row shows its choice as icons after its text (`padbinds::IconsOf`, `PadIconOfGear`).
-The tab strip's box (sprite 50's lower box) is drawn for the game's four tabs (its dark part ends at x 434 of its
-19..531 image, `modpagelogic::kStripDarkEnd`); `WidenTabStrip` stretches it, left end kept, until the dark part reaches
-6 px past the last tab icon and, with controller prompts, the right arrow button (seven tabs: 1.33x; with keyboard prompts that button isn't drawn: 1.18x; logged `tab strip box ...`). The
+by the part of its texture that is drawn (`PadIconDrawn`, the rest is clear) into a 40 x 30 px box (the tall trigger keys 40 x 40) at the row's end (`PadIconOfToggle`),
+undoing the row's squashed scale. The gear row shows its choice as icons at its end (`padbinds::IconsOf`, `PadIconOfGear`).
+The tab strip's box (sprite 50's lower box) is dark from 0.19 to 0.81 of its image's width; `WidenTabStrip` places and stretches it so that
+part holds the seven icons and, with controller prompts, both arrow buttons (`modpagelogic::StripSpan`; logged `tab strip box ...`). The game's
+own icons are nearly black while not selected and the character menu's are bright with a purple light: `Tint` makes them alike. The
 Interface tab shows the character menu's 'quest' category icon; the Options screen's own crosshair is the Camera tab's.
 
 **Auto-run and camera keys.** Auto-run holds the move stick of the device it was started from forward: the keyboard
