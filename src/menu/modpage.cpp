@@ -74,7 +74,8 @@
 // pad filter (the movie never sees that press or its release) and made on the next tick (`focused` = 1, the movie's own
 // focus path: sound, nav prompts).
 // Tooltip: while the mouse rests on a row for half a second, a small box right below the row shows the setting's short
-// help (settings::Tip), above a tab icon the tab's name; none for keyboard / pad use. No permanent help text on the page
+// help (settings::Tip), above a tab icon the tab's name; with the controller the focused row's after a second; none for
+// keyboard use. No permanent help text on the page
 // (DS2Fix.ini has the full help). A Choice row with a colour per choice (the waypoint colour) shows the chosen colour as a swatch.
 // The Controller tab's button rows show controller icons: the row's button left of its text, the button it sends at the
 // right end (the game's own when its pad icon package is loaded, else drawn; see PadIconTick).
@@ -116,6 +117,7 @@
 #include "modpagelogic.h"
 #include "narrationlogic.h"
 #include "settings.h"
+#include "testinput.h"
 #include "timing.h"
 
 namespace menu::modpage {
@@ -722,9 +724,9 @@ void UpdateNav() {
     g_navOn = on;
 }
 
-// ---- tooltip: the setting's short help (settings::Tip) while the mouse rests on its row (kTipDelay s), the tab's name
-// while it rests on a tab icon; nothing for keyboard / pad use (a key or button press hides it until the mouse moves
-// again). One clip on m_PageMC above the panes: a dark translucent backing and a text field with its own TextFormat in
+// ---- tooltip: the setting's short help (settings::Tip) while the mouse rests on its row (modpagelogic::TipFor), the tab's name
+// while it rests on a tab icon; with the controller (used last) the help of the row that has the focus; nothing for keyboard
+// use (a key press hides it until the mouse moves again). One clip on m_PageMC above the panes: a dark translucent backing and a text field with its own TextFormat in
 // the Options movie's font ($MenuFontLarge, embedded: the only font its fields use; a new field's default format names
 // a font the movie doesn't have and Scaleform then draws a box per letter). Glyph check at the build: "MMMMMMMM" must
 // lay out much wider than "iiiiiiii", else no tooltips (logged). Placed right below the row (above it near the bottom;
@@ -733,12 +735,12 @@ constexpr const char* kTip = "_root.m_PageMC.ds2fixTip";
 constexpr const char* kTipText = "_root.m_PageMC.ds2fixTip.txt";
 constexpr const char* kTipFmt = "_root.m_PageMC.ds2fixTipFmt";
 constexpr const char* kTipFont = "$MenuFontLarge";
-constexpr double kTipColor = 0xDDDDDD, kTipSize = 15, kTipPad = 6, kTipDelay = 0.5;
+constexpr double kTipColor = 0xDDDDDD, kTipSize = 15, kTipPad = 6;
 constexpr int kIconKey = 100000;  // hover / tooltip key of tab icon k: kIconKey + k (rows: their index)
 bool g_tipOk = false;          // the tooltip clip was made and draws letters
 double g_tipScale = 1;         // the text size the tooltip field has (Accessibility > Text, [MenuText] Size)
 int g_tipRow = -1, g_tipTab = -1;  // what the tooltip shows (a row, or kIconKey + icon; -1: hidden)
-int g_hoverRow = -1;           // the row or icon under the mouse, and since when
+int g_hoverRow = -1;           // the row or icon under the mouse (controller: the focused row), and since when
 double g_hoverSince = 0;
 double g_mouseX = -1e9, g_mouseY = -1e9;
 std::atomic<bool> g_tipBlocked{false};  // a key / button was pressed: no tooltip until the mouse moves
@@ -896,7 +898,8 @@ void UpdateIcons(int current, int overIcon) {
     }
 }
 
-// Every tick while the page is up: the row or tab icon under the mouse, and the tooltip after it rested there.
+// Every tick while the page is up: the row or tab icon under the mouse, or with the controller the focused row, and the
+// tooltip after it rested there.
 void TipTick() {
     if (!g_root) return;
     double mx = 0, my = 0;
@@ -912,8 +915,9 @@ void TipTick() {
     }
     UpdateIcons(k, overIcon);
     if (!g_tipOk) return;
+    const bool pad = input::PadUsedLast();
     int over = -1;
-    if (!g_tipBlocked && g_captureTab < 0) {
+    if (!pad && !g_tipBlocked && g_captureTab < 0) {
         if (overIcon >= 0) {
             over = kIconKey + overIcon;
         } else if (k >= 0) {
@@ -926,15 +930,21 @@ void TipTick() {
             }
         }
     }
+    const ml::TipDue due = ml::TipFor(pad, g_captureTab >= 0, k >= 0 ? g_focusRow : -1, over, g_tipBlocked);
+    over = due.key;
     double now = timing::Seconds();
     if (over != g_hoverRow) {
         g_hoverRow = over;
         g_hoverSince = now;
     }
     if (over < 0 || (g_tipRow >= 0 && (g_tipRow != over || g_tipTab != k))) HideTip();
-    if (over >= 0 && g_tipRow < 0 && now - g_hoverSince >= kTipDelay) {
-        if (over >= kIconKey) ShowIconTip(over - kIconKey, k);
-        else ShowTip(k, over);
+    if (over >= 0 && g_tipRow < 0 && now - g_hoverSince >= due.delay) {
+        if (over >= kIconKey) {
+            ShowIconTip(over - kIconKey, k);
+        } else if (ShowTip(k, over) && pad && testinput::Active()) {  // the regression suite counts these
+            logger::Info("Mod Settings: controller tooltip of '{}' ({}, row {})", SettingOf(g_tabs[k].rows[over]).label,
+                         ml::Str(g_tipRect), ml::Str(RowBody(g_tabs[k], g_tabs[k].rows[over])));
+        }
     }
 }
 

@@ -22,6 +22,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Next gear), Swap sticks and Reset buttons beside the main switch, and the bottom bar says Change button instead of Toggle.
 - **Mod Settings tab bar**: all icons equally bright and blue when chosen (three were bright and purple), both trigger buttons inside the bar,
   the question mark now stands for Accessibility and the skull for Cheats.
+- **Explanations in Mod Settings with a controller**: stay on a row for a second and its short explanation shows, as with the mouse. It goes away
+  when you move on.
 - **Infinite Reaper energy** (Cheats, off by default): Reaper Form is always ready and doesn't run out.
 
 ### Fixes

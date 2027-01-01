@@ -542,6 +542,21 @@ TEST_CASE("Mod Settings: the tooltip goes right below its row (above near the bo
     CHECK(Inside(tip, {kMargin, kMargin, kStageW - kMargin, kStageH - kMargin}));
 }
 
+TEST_CASE("Mod Settings: whose tooltip shows, with the mouse and with the controller") {
+    // The mouse: what is under it, not after a key press.
+    CHECK(TipFor(false, false, 2, 5, false).key == 5);
+    CHECK(TipFor(false, false, 2, 5, true).key == -1);
+    CHECK(TipFor(false, false, 2, -1, false).key == -1);
+    // The controller: the focused row, also with the pointer left on another one; no row focused: none.
+    CHECK(TipFor(true, false, 2, 5, true).key == 2);
+    CHECK(TipFor(true, false, 2, -1, false).key == 2);
+    CHECK(TipFor(true, false, -1, 5, true).key == -1);
+    CHECK(TipFor(true, false, 2, -1, true).delay > TipFor(false, false, 2, 5, false).delay);
+    // A row waits for its new key or button: none.
+    CHECK(TipFor(true, true, 2, 5, false).key == -1);
+    CHECK(TipFor(false, true, 2, 5, false).key == -1);
+}
+
 TEST_CASE("Mod Settings: tooltips at the largest menu text size (150 %) stay inside the screen") {
     for (auto& sc : kScreens)
         for (bool cropped : {false, true}) {

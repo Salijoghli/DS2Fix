@@ -42,7 +42,7 @@ controller.
 
 - Checkboxes, sliders and buttons work like the game's own options. A key setting asks for the next key you press (Esc
   cancels).
-- Rest the mouse on a row to see a short explanation.
+- Rest the mouse on a row to see a short explanation. With a controller, stay on a row for a second.
 - A * after a name means that the change applies after you restart the game. Most other changes apply right away.
 - Back (Esc, or B on a controller) returns to the menu you came from.
 - Your DS2Fix version is in the top right corner of the page and, small, of the screen while
