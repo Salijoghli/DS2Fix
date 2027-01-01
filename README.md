@@ -86,6 +86,7 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
 **Camera and controls**
 - Camera options with a live camera editor; the camera stands still behind the pause menu
+- Camera turn speed for controller and mouse, from half to three times the game's
 - Aiming up to 80 degrees, beside Death instead of zoomed in, with a small fixed aim circle; also from Despair
 - Photo mode from the pause menu: free camera, filters, PNG screenshots, hide all of Death
 - Free-moving radial menu with the mouse, smooth keyboard movement, gear switching with the mouse wheel
@@ -95,10 +96,12 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
   screen; picking a key that is already taken swaps the two actions. Alt-Tab and the Windows key never trigger DS2Fix
   keys
 - Controller tab in Mod Settings: each action's controller button shown as an icon
+- PlayStation button pictures in menus, prompts and tutorials
 - Pickup guns (Salvation on Earth): no recoil, steady aim, every attack works on a Soul Splitter body
 
 **Interface and menus**
 - One row per HUD part (Auto, Always shown, Hidden), a HUD layout and corner; H keeps the whole HUD hidden
+- Optional: gear icon and minimap only in fights
 - Optional: the boss's name at the top of the screen
 - Item panels explain every special ability of an item and say when it scales with Death's level
 - Menu scrolling (skill tree and descriptions too) and clickable button prompts
@@ -112,6 +115,7 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 **Inventory and shops**
 - Gear categories hold 42 items instead of 21
 - **Possessed armor**: shoulders, chest pieces, gloves and boots can drop possessed and level up, like weapons
+- **Look sets**: save what Death wears as one of five sets and switch between them; items and stats stay as they are
 - Name a fully upgraded possessed item (Change Name, as on console)
 - **Junk**: mark items as junk and sell them all at once, in the inventory or at a merchant's
 - Five finished weapons the game never hands out can come out of chests
@@ -127,11 +131,14 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 - Hold or skip button mashing, lock-on toggle, auto-run
 
 **World map, saves and extras**
-- Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more) that stay put when zooming
+- Zoom, pan, set waypoints, and see collectibles (pages, relics, stonebites and more) that stay put when zooming;
+  optional hints say in which area the missing ones are
 - Automatic backups before the game overwrites a save, with a way to restore one
-- New Game Plus again after finishing a New Game Plus run
+- New Game Plus again after finishing a New Game Plus run, harder from the third run on
+- A summary of your run after the credits: time, deaths, kills, best combo
 - The Soul Arbiter's Maze: its book shows the way to every scroll you found
-- **Boss rematch**: fight a boss again from the menu, against your own best time
+- **Boss rematch**: fight any of 31 bosses again from the menu, against your own best time
+- **War hunts you** in the open world (off by default)
 - **Random enemies**, now and then a boss among them; up to three times as many enemies; enemies that keep up with your
   level (all off by default)
 - [Cheats](#cheats), off by default
@@ -139,7 +146,7 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 ## Cheats
 
 All of them are off until you switch on **Mod Settings** → **Cheats** → **Enable cheats**:
-- God mode, infinite wrath and potions, unlimited ammo, no gun overheat, unlimited horse stamina
+- God mode, infinite wrath, Reaper energy and potions, unlimited ammo, no gun overheat, unlimited horse stamina
 - One-hit kills, with a switch of its own for bosses
 - XP and gilt multipliers; buttons for gilt, skill points, levels and Boatman Coins
 - Buttons for missing collectibles: Book of the Dead pages, Lost Relics, Stonebites, gnomes, maze scrolls

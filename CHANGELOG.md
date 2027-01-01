@@ -10,7 +10,7 @@ How this file is kept:
 Where settings live: **Mod Settings** in the pause / title menu (tabs: Graphics, Camera, Controller, Interface,
 General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, shown as `[Section] Key`.
 
-## Unreleased
+## v1.2.0
 
 ### New
 - **The map says where missing collectibles are**: press **Toggle Hints** in the bar below the map (K, right stick click or a mouse click), and
