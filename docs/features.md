@@ -38,7 +38,7 @@ Everything DS2Fix does, with its settings. The [README](../README.md) is the sho
 
 Choose **Mod Settings** in the pause menu (Esc) or in the title menu. The settings are in seven tabs: Graphics, Camera,
 Controller, Interface, General, Accessibility and Cheats. Click a tab icon to change the tab, or use L2 / R2 on a
-controller.
+controller. The title names the open tab.
 
 - Checkboxes, sliders and buttons work like the game's own options. A key setting asks for the next key you press (Esc
   cancels).

@@ -1438,14 +1438,102 @@ void Measure() {
                  g_area.cols, g_area.pitch, g_area.x0, g_area.top, g_area.bottom, g_area.Slots(), ml::kSlot);
 }
 
+// The title: "Mod Settings: <the open tab>" (TitleTick, when the tab changes), in the game's own title field, so it looks
+// like every other title. The band behind it (a clip at depth 1 of the header, mc_menuHeader1BG) is too short for that:
+// it moves right by modpagelogic::BandShift, and a copy under it, cut off before its scratches, fills its old place.
+std::string g_titleText;  // the title's text field ("": not found)
+int g_titledTab = -1;
+
+void WidenTitleBand(const std::string& header, const std::string& text) {
+    double hx = 0, x = 0, w = 0, longest = 0;
+    Num(header + "._x", hx);
+    Num(text + "._x", x);
+    for (const auto& t : g_tabs) {
+        SetStr(text + ".text", ml::TitleOf(kTitle, t.name));
+        if (Num(text + ".textWidth", w)) longest = std::max(longest, w);
+    }
+    const double right = hx + x + 2 + longest, by = ml::BandShift(right);  // 2: a text field's gutter
+    const std::string band = InstanceAt(header, 1);
+    double bandX = 0;
+    if (longest <= 0 || by <= 0 || band.empty() || !Num(band + "._x", bandX)) {
+        logger::Info("Mod Settings: title band NOT widened (longest title {:.0f}, band '{}')", longest, band);
+        return;
+    }
+    const std::string copy = header + ".ds2fixBand", mask = header + ".ds2fixBandMask";
+    gfx::Call(g_root, band + ".duplicateMovieClip", {gfx::Value::String("ds2fixBand"), gfx::Value::Number(-16384)});
+    gfx::Call(g_root, header + ".createEmptyMovieClip", {gfx::Value::String("ds2fixBandMask"), gfx::Value::Number(10)});
+    gfx::Value m;
+    if (!Exists(copy) || !Exists(mask) || !gfx::GetValue(g_root, mask.c_str(), m) || !IsObject(m)) {
+        gfx::ReleaseValue(m);
+        logger::Info("Mod Settings: title band NOT widened (its copy was not made)");
+        return;
+    }
+    auto draw = [&](const char* fn, double px, double py) {
+        gfx::Call(g_root, mask + fn, {gfx::Value::Number(px - hx), gfx::Value::Number(py)});
+    };
+    gfx::Call(g_root, mask + ".beginFill", {gfx::Value::Number(0), gfx::Value::Number(100)});
+    draw(".moveTo", -200, -200);
+    draw(".lineTo", ml::kBandClear, -200);
+    draw(".lineTo", ml::kBandClear, 300);
+    draw(".lineTo", -200, 300);
+    gfx::Call(g_root, mask + ".endFill");
+    gfx::Invoke(g_root, (copy + ".setMask").c_str(), &m, 1);
+    gfx::ReleaseValue(m);
+    SetNum(copy + "._x", bandX);
+    SetNum(band + "._x", bandX + by);
+    logger::Info("Mod Settings: title band {:.0f} px longer (the longest title ends at x {:.0f})", by, right);
+}
+
+// The tab's name in the title, characters from .. to, in the chosen tab icon's blue. Returns the colour the field has there
+// afterwards (-1: not read).
+double ColourTabName(size_t from, size_t to) {
+    const char* kFmt = "_root.ds2fixTitleFmt";
+    gfx::Value fmt;
+    gfx::Value args[3] = {gfx::Value::Number(static_cast<double>(from)), gfx::Value::Number(static_cast<double>(to)),
+                          gfx::Value{}};
+    if (gfx::InvokeResult(g_root, (g_titleText + ".getTextFormat").c_str(), args, 2, fmt) && IsObject(fmt) &&
+        gfx::SetValue(g_root, kFmt, fmt)) {
+        SetNum(std::string(kFmt) + ".color", ml::kTabNameRgb);
+        if (gfx::GetValue(g_root, kFmt, args[2])) gfx::Invoke(g_root, (g_titleText + ".setTextFormat").c_str(), args, 3);
+        gfx::ReleaseValue(args[2]);
+    }
+    gfx::ReleaseValue(fmt);
+    double rgb = -1;
+    gfx::Value now;
+    if (gfx::InvokeResult(g_root, (g_titleText + ".getTextFormat").c_str(), args, 2, now) && IsObject(now) &&
+        gfx::SetValue(g_root, kFmt, now))
+        Num(std::string(kFmt) + ".color", rgb);
+    gfx::ReleaseValue(now);
+    return rgb;
+}
+
+void TitleTick() {
+    const int k = CurrentTab();
+    if (g_titleText.empty() || k < 0 || k == g_titledTab) return;
+    g_titledTab = k;
+    const std::string want = ml::TitleOf(kTitle, g_tabs[k].name);
+    std::string shown;
+    SetStr(g_titleText + ".text", want);
+    gfx::GetString(g_root, (g_titleText + ".text").c_str(), shown);
+    const size_t from = ml::TabNameStart(kTitle, g_tabs[k].name);
+    const double rgb = from < want.size() ? ColourTabName(from, want.size()) : -1;
+    logger::Info("Mod Settings: title '{}'{}, tab name colour {:#x}{}", shown, shown == want ? "" : " NOT as wanted",
+                 static_cast<int>(rgb), rgb == ml::kTabNameRgb ? "" : " NOT as wanted");
+}
+
 // The screen's header text ("Options": a text field inside the unnamed clip at depth 5 of m_PageMC).
 void SetHeader() {
     std::string header = InstanceAt(kPage, 5);
     std::string text = header.empty() ? "" : InstanceAt(header, 2);
     std::string old;
+    g_titleText.clear();
+    g_titledTab = -1;
     if (!text.empty() && gfx::GetString(g_root, (text + ".text").c_str(), old)) {
         SetStr(text + ".text", kTitle);
         logger::Info("Mod Settings: header '{}' -> '{}'", old, kTitle);
+        WidenTitleBand(header, text);
+        SetStr(text + ".text", ml::TitleOf(kTitle, g_tabs.empty() ? "" : g_tabs[0].name));
+        g_titleText = text;
     } else {
         logger::Info("Mod Settings: header text not found, left as is");
     }
@@ -2383,6 +2471,7 @@ void OnTick() {
     if (int dir = g_navPending.exchange(-1); dir >= 0 && g_root && Alive()) Navigate(dir);
     if (g_root && g_shown && Alive()) DirectCloseBack();
     if (g_root && Alive()) {
+        TitleTick();
         TipTick();
         WheelTick();
         BarTick();

@@ -3009,6 +3009,10 @@ Dumps: `<dumps>\swf2\CharacterMenu_Options.swf` and `SH_CLIK_Library.swf` (AS in
   listeners, `defaultSelections`); renames / copies the tab icons; sets the header text to "Mod Settings"; and drops
   the query, so the movie takes its console branch (no PC video rows, whose default selection `m_Vsync` the copies
   don't have). The rest of `OnPageStart` wires the tabs and focus listeners for us.
+- Title: the header's own text field reads "Mod Settings: <tab>" and follows the open tab (`TitleTick`), the tab's name in the
+  chosen icon's blue (`ColourTabName`, `setTextFormat` on that part). The black band behind it ends too early
+  for the longest name, so `WidenTitleBand` measures the longest title over all tabs, puts a masked copy of the band's left part behind and moves the
+  original right by the same amount on every tab (`modpage::BandShift`). Measured at 2560x1440: 135 px longer, "Mod Settings: Accessibility" ends at x 519.
 - Slider value text: the row's `_label` holds DS2Fix's text and `CustomSliderText` is set to the row's inherited
   `Button.__get__label` (returns `this._label`), so every redraw of the row shows it. Sliders run over whole steps
   (`settings::StepIndex`, `m_Slider.snapping = true`).
