@@ -185,6 +185,7 @@ These are always on and have no settings.
 | Feature | What it does | Setting |
 |---|---|---|
 | Hide the HUD | One key hides the whole HUD and shows it again. Menus and key pop-ups stay. | Interface > HUD > **HUD key** (default H) `[HUD] ToggleKey`<br>**Hide the whole HUD** (off by default) `[HUD] HideAll` |
+| DS2Fix version | The small version text at the top right while you play can be turned off. | Interface > HUD pop-ups > **DS2Fix version** (on by default) `[HUD] ShowVersion` |
 | HUD parts | Keep single parts on screen, or hide them. See [HUD parts](#hud-parts). | Interface > HUD, one row for each part |
 | HUD layout | Presets for the place and size of the HUD, or your own layout. See [HUD layout](#hud-layout). | Interface > HUD layout > **HUD preset** (Original, Compact, Centered or Large; default Compact) `[HUDLayout] Preset`<br>**HUD corner** (Top left, Top right, Bottom left or Bottom right; default Top left) `[HUDLayout] HealthSide` |
 | Boss name | Shows the name of the boss you are fighting at the top of the screen, which the game never does. **Game** means no name. | Interface > HUD pop-ups > **Boss name** (Game or Top; default Top) `[HUD] BossName` |

@@ -4,8 +4,10 @@
 
 #include "fixes/modversion.h"
 
+#include <atomic>
 #include <string>
 
+#include "config.h"
 #include "diag/diag.h"
 #include "enemyinfologic.h"
 #include "fixes/framelimiter.h"
@@ -26,6 +28,7 @@ struct Field {
 constexpr Field kFields[] = {{"_root.ds2VersionShadow", 15895, 0x000000, kShadowOff}, {"_root.ds2Version", 15896, kColor, 0}};
 constexpr const char* kFmt = "_root.ds2VersionFmt";
 
+std::atomic<bool> g_on{true};  // [HUD] ShowVersion
 // Game thread:
 void* g_root = nullptr;  // the movie the fields are in
 bool g_shown = false, g_failed = false;
@@ -92,7 +95,7 @@ void OnHudUpdate(void*, void* movie) {
     void* root = movie ? *reinterpret_cast<void**>(static_cast<char*>(movie) + 0x18) : nullptr;
     if (!root) return;
     if (root != g_root) g_shown = false;  // another HUD movie: the old fields went with the old one
-    if (!gamestate::InGameplay() || framelimiter::Loading() || hud::HiddenNow()) {
+    if (!g_on || !gamestate::InGameplay() || framelimiter::Loading() || hud::HiddenNow()) {
         if (g_shown) SetVisible(root, false);
         return;
     }
@@ -114,5 +117,9 @@ void OnHudUpdate(void*, void* movie) {
 }
 }  // namespace
 
-void Install() { hud::AddUpdateListener(&OnHudUpdate); }
+void Reload() { g_on = config::GetBool(L"HUD", L"ShowVersion", true); }
+void Install() {
+    Reload();
+    hud::AddUpdateListener(&OnHudUpdate);
+}
 }  // namespace fixes::modversion
