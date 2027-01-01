@@ -172,7 +172,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (g_textListener && !g_open && (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR) &&
         g_textListener(msg, static_cast<uintptr_t>(wp), static_cast<intptr_t>(lp)))
         return 0;
-    if (g_initialized && (g_open || cameditor::Active() || photomode::Active() || bosslist::Active())) {
+    if (g_initialized && (g_open || cameditor::Active() || photomode::Active())) {
         // Mouse comes from raw input (see FeedMouse); only keyboard/char/focus messages go to ImGui (the camera
         // editor's panel reads its keys itself; the pointer stays as in gameplay).
         bool mouseMsg = msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST;
@@ -238,8 +238,6 @@ void SetOpen(bool open) {
     logger::Write(open ? "Menu: opened" : "Menu: closed");
 }
 
-ImFont* g_serif = nullptr;
-
 void OnDeviceCreated(IDirect3DDevice9* device, HWND__* window) {
     if (g_initialized || !window) return;
     g_window = window;
@@ -251,13 +249,6 @@ void OnDeviceCreated(IDirect3DDevice9* device, HWND__* window) {
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;  // the Windows cursor is ours to set (see the top)
     ImGui::StyleColorsDark();
     io.Fonts->AddFontDefault();
-    wchar_t win[MAX_PATH] = {};
-    GetWindowsDirectoryW(win, MAX_PATH);
-    for (const wchar_t* f : {L"\\Fonts\\times.ttf", L"\\Fonts\\georgia.ttf"}) {
-        const std::wstring path = std::wstring(win) + f;
-        if (g_serif || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-        g_serif = io.Fonts->AddFontFromFileTTF(Narrow(path).c_str(), kSerifPx);
-    }
     ImGui_ImplWin32_Init(g_window);
     ImGui_ImplDX9_Init(device);
     g_cursorMsg = RegisterWindowMessageW(L"DS2Fix.MenuCursor");
@@ -414,10 +405,10 @@ void PresentImpl(IDirect3DDevice9* device) {
     const bool asking = g_asking && !g_open;
     const bool editor = cameditor::Update();  // after the block release above: the editor re-blocks in the same frame
     const bool photo = photomode::Update(device);  // a screenshot is taken here, before the overlay draws
-    const bool bosses = bosslist::Update();
+    bosslist::Update();
     const bool toast = ToastActive();
     const bool captions = fixes::captions::Active();  // sound captions (fixes/captions.cpp)
-    if (!g_open && !editor && !photo && !bosses && !toast && !captions && !asking) return;
+    if (!g_open && !editor && !photo && !toast && !captions && !asking) return;
     const bool wasOpen = g_open;
 
     ImGui_ImplDX9_NewFrame();
@@ -435,17 +426,13 @@ void PresentImpl(IDirect3DDevice9* device) {
         ImGui::GetStyle().ScaleAllSizes(scale);
         g_appliedScale = scale;
     }
-    float listX = 0, listY = 0;
-    const bool listPointer = bosses && !g_open && bosslist::Pointer(listX, listY);
-    io.MouseDrawCursor = g_open || listPointer;
-    if (listPointer) io.AddMousePosEvent(listX, listY);
-    ImGui::GetStyle().MouseCursorScale = listPointer ? std::max(1.0f, io.DisplaySize.y / 720.0f) : scale;
+    io.MouseDrawCursor = g_open;
+    ImGui::GetStyle().MouseCursorScale = scale;
     if (g_open) FeedMouse();  // the camera editor takes the mouse itself (wheel, right drag)
     ImGui::NewFrame();
     if (g_open) DrawMenu();
     if (editor) cameditor::Draw();
     if (photo) photomode::Draw();
-    if (bosses) bosslist::Draw();
     if (toast) DrawToast();
     if (asking) DrawAsk();
     if (captions) fixes::captions::Draw();
@@ -455,11 +442,9 @@ void PresentImpl(IDirect3DDevice9* device) {
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
         device->EndScene();
     }
-    if (wasOpen && !g_open && !editor && !photo && !bosses) SetOpen(false);  // closed with the window's X button
+    if (wasOpen && !g_open && !editor && !photo) SetOpen(false);  // closed with the window's X button
 }
 }  // namespace
-
-ImFont* SerifFont() { return g_serif; }
 
 void Notify(const std::string& text, double seconds) {
     std::lock_guard lock(g_toastMutex);
@@ -472,7 +457,6 @@ void InstallEarly() {
     input::AddKeyFilter(&EscReleaseFilter);
     cameditor::InstallEarly();
     photomode::InstallEarly();
-    bosslist::InstallEarly();
     d3d9hook::Callbacks cb;
     cb.onDeviceCreated = &OnDeviceCreated;
     cb.onBeforeReset = &OnBeforeReset;

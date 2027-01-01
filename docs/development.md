@@ -458,6 +458,17 @@ saw: the end-game pop-up came after the first run but not after the NG+ run, so 
   scaling hook `kScalingInitLevel` is the place), a higher player level cap with XP table rows past it, and loot
   levels above the current tables. Not built.
 
+### How the run summary works
+
+`src/fixes/runsummary.cpp`, numbers and text in `src/runsummarylogic.h` (unit tested). The game's PlayerStatTracker (player data +0x50)
+counts everything itself. Offsets, from its property table (0x1406C1E50) and the code that counts: kills of all runs +0x10, kills while riding
++0x14 and on foot +0x20 (each kill raises +0x10 and one of the two, 0x1406C6F60), most kills with one attack +0x34, deaths +0x38, deaths of
+all runs +0x3C, finished runs +0x7C, seconds played +0x88, best combo +0x90, chests +0x9C. The New Game Plus save clears all but
++0x10, +0x3C, +0x7C and the completion times (0x1406C6CE4), so the kills of one run are +0x14 plus +0x20, and the summary has to come before the
+question: the numbers are read when `ui_hud/endcreditshandler` becomes the active window. The first `ui_core/genericpopup` shown on it gets the
+summary: its title and question are hidden, our fields stand in their place, `Callback_SetSelectionMode(2)` leaves Accept alone. Its answer is
+kept from the game, the box gets its own mode and texts back and is fitted as usual.
+
 ## Start, loading and performance
 
 ### How the title into the game works (timing, Start in your last save)
@@ -5010,8 +5021,10 @@ in-game check.
 
 ### How the boss rematch works
 
-`src/fixes/rematch.cpp` (the steps in `src/rematchlogic.h`, unit tested), the list `src/menu/bosslist.cpp` (opens and blocks input like
-the camera editor).
+`src/fixes/rematch.cpp` (the steps in `src/rematchlogic.h`, unit tested), the list is the pause menu's own
+(`src/menu/native.cpp`, "Boss list"; `src/menu/bosslist.cpp` gets there from the Mod Settings page or gameplay). The movie's CLIK list scrolls by itself with
+more entries than row clips, so the 31 names go in through `Callback_SetButtonCount` / `Callback_SetButtonText`; best times, position bar and note are fields
+of our own. A chosen boss hands the game its Resume row; Back puts the pause rows back.
 
 1. Start: the save guard of `savebackup` goes on (the game's writes to a save slot go to a temp folder, its Steam Cloud writes are
    dropped, loads still read the real file), achievement unlocks are held. Then the toolkit's `boss=<key>/skip` sets the flags the fight

@@ -79,6 +79,7 @@
 #include "fixes/gnomad.h"
 #include "fixes/transition.h"
 #include "fixes/ngplus.h"
+#include "fixes/runsummary.h"
 #include "fixes/chestbands.h"
 #include "fixes/cutweapons.h"
 #include "fixes/dust.h"
@@ -205,6 +206,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::gnomad::Install();  // lost GnoMAD scythe (#53)
     fixes::transition::Install(g_dir);  // menu-close transition call lost at high FPS (#17); F2 Testing, off
     fixes::ngplus::Install();  // the end-game NG+ pop-up on an NG+ save too; after itemhelp (window names)
+    fixes::runsummary::Install();  // the summary at the end of a run; after gamestate and ngplus
     fixes::dust::Install();  // Dust with no wander waypoint in range: kept on Death (or sent back to him)
     fixes::chestbands::Install();  // chests from level 21 roll their 17-20 band (loaded loot tables, in memory)
     fixes::cutweapons::Install();  // cut weapons in chests ([Loot] CutWeapons, off by default; item roll hooks)

@@ -540,7 +540,7 @@ std::vector<Setting> Build() {
     // ---- Enemy randomizer
     // ---- Boss rematch (menu/bosslist.cpp)
     add({"General/Enemies and bosses", L"Rematch", L"Open", "Fight a boss again...",
-         "Closes the menus and lists bosses to fight again, with your best times. Nothing of a rematch is saved, no loot, no "
+         "Lists bosses to fight again, with your best times. Nothing of a rematch is saved, no loot, no "
          "XP: afterwards, or when you die, your last save is loaded. What you did since that save is lost, so save first. "
          "To give up, use the pause menu. Needs a loaded game.",
          K::Action, 0, 0, 0, nullptr, nullptr, {}, false, menu::bosslist::Open, menu::bosslist::Available,
