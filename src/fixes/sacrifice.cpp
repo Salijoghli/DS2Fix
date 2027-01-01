@@ -47,6 +47,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <random>
 #include <string>
 
@@ -1097,6 +1098,37 @@ std::string Describe(void* item) {
         out += std::string("; ") + NameAtRaw(mod, kModLabel) + " (offset " + std::to_string(ReadIntRaw(mod, kModLevelOffset)) + ")";
         for (int k = 0; void* attr = ElemRaw(mod, 0x350, k); ++k)
             out += std::string(" ") + (ClassNameRaw(attr) ? ClassNameRaw(attr) : "?") + ":" + NameAtRaw(attr, 0x18);
+    }
+    return out;
+}
+
+namespace {
+// The number the item panel shows for an attribute modifier: its value (vtable +0x58) at the level of its item modifier (+0x250), as in
+// the panel's own helper (0x1402BC560).
+float ShownValueRaw(void* mod, void* attr) {
+    __try {
+        const int level = (*reinterpret_cast<int(__fastcall***)(void*)>(mod))[0x250 / 8](mod);
+        return (*reinterpret_cast<float(__fastcall***)(void*, int)>(attr))[0x58 / 8](attr, level);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1e9f;
+    }
+}
+}  // namespace
+
+std::string Stats(void* item, bool numbers) {
+    int level = 0, cap = 0, xp = 0;
+    std::string out;
+    if (PossessedLevel(item, level, cap, xp)) {
+        out = "possessed";
+        if (numbers) out += std::format(" {}/{} {}", level, cap, xp);
+    }
+    for (int i = 0; void* mod = ElemRaw(item, kItemMods, i); ++i) {
+        out += std::format(";{} {}", NameAtRaw(mod, kModLabel), ReadIntRaw(mod, kModLevelOffset));
+        for (int k = 0; void* attr = ElemRaw(mod, kModAttrs, k); ++k) {
+            out += std::format(" {}:{}", NameAtRaw(attr, kAttrName), NameAtRaw(attr, kAttrDisplay));
+            if (numbers) out += std::format("={:.4f}", ShownValueRaw(mod, attr));
+        }
+        for (int k = 0; void* effect = ElemRaw(mod, kModEffects, k); ++k) out += std::format(" {}", ClassNameRaw(effect) ? ClassNameRaw(effect) : "?");
     }
     return out;
 }
