@@ -56,6 +56,9 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 
 DS2Fix supports the default Steam version; beta branches such as publicbeta are not supported.
 
+**Linux / Steam Deck** (reported by a player on Arch Linux with the default Proton and GE-Proton 11.16; not tested by me):
+set the Steam launch option `WINEDLLOVERRIDES="dinput8=n,b" %command%`
+
 To update, replace `dinput8.dll` and the `DS2Fix` folder and keep your `DS2Fix.ini`; new settings use their defaults.
 To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
 
