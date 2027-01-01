@@ -5,6 +5,7 @@
 //   God mode          Player::applyDamage sees damage 0 (Death's own applyDamage calls it). As a backstop (damage
 //                     that bypasses that function), health is topped up with the game's addHealth each frame.
 //   Infinite wrath    the game's addWrath tops wrath up to the maximum (attribute 0x1F) each frame.
+//   Infinite Reaper energy  the same with addReaperEnergy (stats +8, maximum attribute 0x20): Reaper Form is always ready and has no end.
 //   Infinite potions  Consumable::use subtracts 1 from the stack (`add [quantity], ebx`, ebx = -1); a mid hook makes
 //                     it subtract 0. Covers every consumable (health and wrath potions, ...).
 //   One-hit kills     Character / Creature applyDamage: when the attacker in the damage event (+0x160 / +0x168) is a
@@ -114,6 +115,7 @@ constexpr int kAttackerOffset = 0x160;   // DamageEvent: attacker (the game chec
 constexpr int kAttacker2Offset = 0x168;
 constexpr int kBossFlagsOffset = 0xCE4;  // Creature: bit 10 set by registerBoss
 constexpr int kMaxWrathAttr = 0x1F;
+constexpr int kMaxReaperAttr = 0x20;
 constexpr int kDieSlot = 0x2E8;          // Character / Creature: death handler (this, DamageEvent*)
 constexpr int kDeadFlag = 0xA48;         // Creature: byte, set once its death was handled
 constexpr int kAddExpSlot = 0x5F8;       // Player::addExperience in every player-class vtable (fallback class check)
@@ -148,20 +150,20 @@ uintptr_t g_addExpFn = 0;
 uintptr_t g_sellReturn = 0;
 AddInt_t g_addSkill = nullptr;
 uintptr_t g_addBoatmanFn = 0;
-AddStat_t g_addWrath = nullptr, g_addHealth = nullptr;
+AddStat_t g_addWrath = nullptr, g_addReaper = nullptr, g_addHealth = nullptr;
 GetPlayer_t g_getPlayer = nullptr;
 GetMaxHealth_t g_getMaxHealth = nullptr;
 DescGet_t g_descGet = nullptr;
 RequiredXp_t g_requiredXp = nullptr;
 
 // What is available (resolved and hooked).
-bool g_haveGod = false, g_haveWrath = false, g_havePotions = false, g_haveOneHit = false, g_haveXp = false,
+bool g_haveGod = false, g_haveWrath = false, g_haveReaper = false, g_havePotions = false, g_haveOneHit = false, g_haveXp = false,
      g_haveGilt = false, g_haveSkill = false, g_haveLevel = false, g_haveBoatman = false, g_haveHorse = false,
      g_haveAmmo = false;
 
 // Settings.
 std::atomic<bool> g_enabled{false};
-std::atomic<bool> g_god{false}, g_infWrath{false}, g_infPotions{false}, g_oneHit{false}, g_oneHitBoss{false};
+std::atomic<bool> g_god{false}, g_infWrath{false}, g_infReaper{false}, g_infPotions{false}, g_oneHit{false}, g_oneHitBoss{false};
 std::atomic<float> g_xpMult{1.f}, g_giltMult{1.f};
 std::atomic<bool> g_horseStamina{false}, g_infAmmo{false}, g_noOverheat{false};
 std::atomic<bool> g_testAmmo{false};
@@ -694,11 +696,11 @@ void OnHorseDash(safetyhook::Context& ctx) {
 
 struct TopUpResult {
     bool ok = true;
-    float healthFrom = -1.f, healthTo = -1.f, wrathFrom = -1.f, wrathTo = -1.f;
-    int wrathMax = 0;
+    float healthFrom = -1.f, healthTo = -1.f, wrathFrom = -1.f, wrathTo = -1.f, reaperFrom = -1.f, reaperTo = -1.f;
+    int wrathMax = 0, reaperMax = 0;
 };
 
-TopUpResult TopUp(void* p, bool health, bool wrath) {
+TopUpResult TopUp(void* p, bool health, bool wrath, bool reaper = false) {
     TopUpResult r;
     __try {
         float* stats = *reinterpret_cast<float**>(static_cast<char*>(p) + kStatsOffset);
@@ -717,6 +719,16 @@ TopUpResult TopUp(void* p, bool health, bool wrath) {
                 r.wrathMax = *max;
                 g_addWrath(p, static_cast<float>(*max), false);
                 r.wrathTo = stats[1];
+            }
+        }
+        if (reaper) {
+            int* max = VFunc<GetAttr_t>(p, 0x478)(p, kMaxReaperAttr);
+            if (max && *max > 0 && stats[2] < static_cast<float>(*max)) {
+                r.reaperFrom = stats[2];
+                r.reaperMax = *max;
+                g_addReaper(p, static_cast<float>(*max), false);
+                if (stats[2] > static_cast<float>(*max)) stats[2] = static_cast<float>(*max);
+                r.reaperTo = stats[2];
             }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1312,7 +1324,8 @@ void OnTick() {
     if (g_maxLevelQueued.exchange(false)) levels = -1;  // -1 = up to the cap
     unsigned collect = g_collectQueued.exchange(0);
     if (!g_enabled) gilt = skill = levels = coins = 0, collect = 0;  // queued before the switch went off
-    bool god = (g_god || g_devGod) && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath;
+    bool god = (g_god || g_devGod) && g_haveGod && g_addHealth && g_getMaxHealth, wrath = g_infWrath && g_haveWrath,
+         reaper = g_infReaper && g_haveReaper;
     bool oneHit = (g_oneHit || g_oneHitBoss) && g_haveOneHit;  // only to know the player
     bool status = g_enabled && g_haveCollect && g_getQuest;      // turn-in state for the menu
     if (!god && !wrath && !oneHit && !gilt && !skill && !levels && !coins && !collect && !status) return;
@@ -1368,21 +1381,26 @@ void OnTick() {
     }
     // Riding a construct the game's player is the construct (its health was topped up to 4x, 2026-12-18). Only Death
     // himself is topped up; god mode still blocks the damage.
-    if ((god || wrath) && !IsDeath(p)) {
+    if ((god || wrath || reaper) && !IsDeath(p)) {
         static void* noted = nullptr;
         if (noted != p) logger::Info("Cheats: the player is not Death himself right now (a construct?): no health / wrath top-up");
         noted = p;
-    } else if (god || wrath) {
-        TopUpResult r = TopUp(p, god, wrath);
+    } else if (god || wrath || reaper) {
+        TopUpResult r = TopUp(p, god, wrath, reaper);
         if (!r.ok) {
             logger::Write("Cheats: health/wrath top-up failed; infinite wrath and the god mode top-up are disabled "
                           "(god mode still blocks damage)");
-            g_haveWrath = false;
+            g_haveWrath = g_haveReaper = false;
             g_getMaxHealth = nullptr;
         }
         if (r.wrathFrom >= 0.f && g_wrathLogged < 3) {
             ++g_wrathLogged;
             logger::Info("Cheats: infinite wrath: wrath {:.0f} -> {:.0f} (max {})", r.wrathFrom, r.wrathTo, r.wrathMax);
+        }
+        static int reaperLogged = 0;
+        if (r.reaperFrom >= 0.f && reaperLogged < 3) {
+            ++reaperLogged;
+            logger::Info("Cheats: infinite Reaper energy: {:.0f} -> {:.0f} (max {})", r.reaperFrom, r.reaperTo, r.reaperMax);
         }
         if (r.healthFrom >= 0.f && g_healthLogged < 3) {
             ++g_healthLogged;
@@ -1816,6 +1834,7 @@ void Reload() {
         return std::isfinite(v) ? std::clamp(v, 0.1f, 10.f) : 1.f;
     };
     bool god = config::GetBool(kSection, L"GodMode", false), wrath = config::GetBool(kSection, L"InfiniteWrath", false),
+         reaper = config::GetBool(kSection, L"InfiniteReaper", false),
          potions = config::GetBool(kSection, L"InfinitePotions", false),
          oneHit = config::GetBool(kSection, L"OneHitKills", false),
          oneHitBoss = config::GetBool(kSection, L"OneHitKillsBosses", false),
@@ -1826,14 +1845,15 @@ void Reload() {
     bool enabled = settings::CheatsShown() && config::GetBool(kSection, L"Enabled", false);
     if (enabled != g_enabled.exchange(enabled)) logger::Write(enabled ? "Cheats: enabled" : "Cheats: disabled");
     if (!enabled) {  // saved values stay in the ini; nothing is active
-        god = wrath = potions = oneHit = oneHitBoss = horse = ammo = heat = false;
+        god = wrath = reaper = potions = oneHit = oneHitBoss = horse = ammo = heat = false;
         xp = gilt = 1.f;
     }
-    bool changed = god != g_god || wrath != g_infWrath || potions != g_infPotions || oneHit != g_oneHit ||
+    bool changed = god != g_god || wrath != g_infWrath || reaper != g_infReaper || potions != g_infPotions || oneHit != g_oneHit ||
                    oneHitBoss != g_oneHitBoss || xp != g_xpMult || gilt != g_giltMult || horse != g_horseStamina ||
                    ammo != g_infAmmo || heat != g_noOverheat;
     g_god = god;
     g_infWrath = wrath;
+    g_infReaper = reaper;
     g_infPotions = potions;
     g_oneHit = oneHit;
     g_oneHitBoss = oneHitBoss;
@@ -1843,9 +1863,9 @@ void Reload() {
     g_xpMult = xp;
     g_giltMult = gilt;
     if (changed)
-        logger::Info("Cheats: god mode {}, infinite wrath {}, infinite potions {}, one-hit kills {} (bosses {}), "
+        logger::Info("Cheats: god mode {}, infinite wrath {}, infinite Reaper energy {}, infinite potions {}, one-hit kills {} (bosses {}), "
                      "unlimited horse stamina {}, unlimited ammo {}, no gun overheat {}, XP x{:.2f}, gilt x{:.2f}",
-                     OnOff(god), OnOff(wrath), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), OnOff(horse),
+                     OnOff(god), OnOff(wrath), OnOff(reaper), OnOff(potions), OnOff(oneHit), OnOff(oneHitBoss), OnOff(horse),
                      OnOff(ammo), OnOff(heat), xp, gilt);
 }
 
@@ -1893,6 +1913,8 @@ void Install() {
     if (!g_getMaxHealth || !player) g_addHealth = nullptr;  // god mode still works through the damage hook
     g_addWrath = reinterpret_cast<AddStat_t>(memory::Resolve(patches::kAddWrath));
     g_haveWrath = player && g_addWrath;
+    g_addReaper = reinterpret_cast<AddStat_t>(memory::Resolve(patches::kAddReaper));
+    g_haveReaper = player && g_addReaper;
 
     if (player) {
         bool c = inl(g_charDmgHook, patches::kCharApplyDamage, reinterpret_cast<void*>(&CharDamageDetour)) != 0;

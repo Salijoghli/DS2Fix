@@ -1215,6 +1215,12 @@ inline constexpr PatchSpec kAddWrath{
     "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 13 48 8B 81 D0 03 00 "
     "00 F3 0F 58 70 04",
     0, 0x54359C, 0};
+// addReaperEnergy (player, float, bool): the same for the Reaper energy (stats +8, maximum attribute 0x20).
+inline constexpr PatchSpec kAddReaper{
+    "cheats.addReaper",
+    "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 13 48 8B 81 D0 03 00 "
+    "00 F3 0F 58 70 08",
+    0, 0x543688, 0};
 inline constexpr PatchSpec kAddHealth{
     "cheats.addHealth",
     "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 0F 57 C0 0F 28 F1 41 8A F8 48 8B D9 0F 2F C6 76 11 48 8B 81 D0 03 00 "
@@ -2499,7 +2505,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,
                                  kCharContactFilter, kCharContactHandler, kPlayerApplyDamage, kCharApplyDamage, kCreatureApplyDamage, kKillCredit, kRolleyballUpdate, kRolleyballBody, kBodySetPosition, kBodySetLinearVelocity, kBodySetAngularVelocity, kLeaderboardExitWait, kClimbUpdate, kClimbStuckCheck, kMoveStuckCheck, kPortalExitUpdate, kHeadingOfDir, kHookTargetPos, kLayerOverlap,
-                                 kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath,
+                                 kAddExperience, kAddCurrency, kSellGoldReturn, kAddSkillPoints, kAddWrath, kAddReaper,
                                  kLevelUpCheck,
                                  kAddHealth, kGetPlayer, kConsumableTake, kPlayerClassRef, kAddBoatmanCoins, kItemCreate, kInventoryAdd, kInventoryFind, kQuestLookup, kObjectiveLookup, kContainerRemove, kHorseDashStart, kHorseDashHeld, kAmmoFire, kAmmoShot, kOverheatAdd, kGunStartRecoil, kGunMoveScatter, kInputCommandDown, kInputContext, kGunShotSpread, kGunReticleScale, kAimTargetScale, kGunInteractDrop, kGunInteractFirst,
                                  kItemListEntry, kLocalize, kItemDetails, kWindowByName, kWindowActivate, kItemGetName, kNameCtor, kNameAssign, kFindObjectByName, kScriptExternalA, kScriptCallArgs, kExecuteEvent, kVisScriptCall, kGetSaveFlag, kSetSaveFlag, kLoadContinueGame, kSaveIoRef, kTitleLoadGame, kSaveManagerRef, kLevelFindObject, kSubLevelGet, kContainerFind, kScriptGetProperty, kScriptMembersWalk, kContainerByClass, kLevelByClass, kComponentByClass, kLightPushA, kLightPushB, kLightPushC,

@@ -3,8 +3,9 @@
 //
 // The game decides it in PlatformHelper::UpdateButtonPlatform (0x14026DD20) and keeps it in the PlatformHelper
 // singleton's +0x38 (what the movies' ExternalInterface "Platform.getButtonPlatform" answers, and what the button
-// pictures and the bottom bar follow): on PC 1 = keyboard prompts, 4 = a controller (Xbox buttons), 5 = a PlayStation
-// controller; 2 / 3 are the consoles' values. It also sets the byte the movies' "isPC" buttons read (platform == 1).
+// pictures and the bottom bar follow): on PC 1 = keyboard prompts, 4 = a controller (Xbox buttons, ui_buttons_x360), 5 = the
+// Steam Controller (ui_buttons_steam); 2 / 3 are the consoles' values (ui_buttons_xbox / ui_buttons_ps3; the PC
+// files have no pictures for ps3). It also sets the byte the movies' "isPC" buttons read (platform == 1).
 // The exe calls it only while starting (its only callers are the singleton's creation), so the prompts follow
 // whether a controller was there at startup, not the device used last: a pad plugged in at start (a virtual one in
 // a test session, Steam Input's) keeps controller prompts even while the player uses the keyboard.
@@ -29,10 +30,10 @@ constexpr bool PadPrompts(int platform, bool padUsedLast) {
 constexpr const char* Name(int platform) {
     switch (platform) {
         case 1: return "keyboard";
-        case 2: return "Xbox 360";
-        case 3: return "PS3";
+        case 2: return "Xbox One";
+        case 3: return "PlayStation";
         case 4: return "controller";
-        case 5: return "PlayStation controller";
+        case 5: return "Steam Controller";
         default: return "unknown";
     }
 }
