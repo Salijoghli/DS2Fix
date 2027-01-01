@@ -1612,6 +1612,19 @@ before, `Snapped`) is left out. Checked at that place: the picture jumps twice i
 
 ## Camera
 
+### How the camera turn speed works
+
+`src/fixes/turnspeed.cpp`, numbers in `src/turnspeedlogic.h` (unit tested). The walking and riding camera (read at 0x14017C2AB) and the wall climb camera
+(0x1401E2389) get the look axes from 0x14014DB50. A stick goes through 0x14014D4A4: after the dead zone the camera turns at 150 x |x| degrees a second
+(tilt 120 y |y|), so half a stick is a quarter of the speed, eased by 900 a second. The mouse turns it by counts / 7. Nothing in
+there reads an option: Aim Sensitivity is used by the aim camera only (0x1401C7DC4). The setting scales the stick by its root and the step's time by
+itself, which gives the game's own motion that many times as fast, and the mouse counts of these two cameras.
+
+The stick step is hooked in the middle (registers restored): the climb camera goes on using rdx and r9 after the call, and with an ordinary
+inline hook its camera stood still. Measured at 60 fps, 1x / 2x / 3x: full stick on foot 120 / 240 / 359 degrees a second, riding
+120 / 240 / 364, climbing (0.7 of the stick) 35 / 69 / 103, 400 mouse counts 60 / 120 / 181 degrees; aiming the same at all of them. On a construct the game uses the aim
+camera all the time, so nothing changes there either (about 247 degrees a second at every setting). Locked on, the camera stays on the enemy.
+
 ### How the camera editor works
 
 `src/menu/cameditor.cpp`, drawn by the F2 menu's ImGui overlay. Opening sets a request; the overlay's Present tick then

@@ -1360,6 +1360,17 @@ inline constexpr PatchSpec kKeyRemapRequest{
     "keybinds.requestKeyRemapping", "48 89 5C 24 08 57 48 83 EC 20 83 64 24 48 00 48 8B D9 48 89 91 08 03 00 00", 0,
     0x1A843C, 0};
 
+// Camera turn speed (src/fixes/turnspeed.cpp). The platform camera's and the wall climb camera's read of the look axes: `mov r9b, 1;
+// lea r8, y; lea rdx, x; call 0x14014DB50` (self, float* x, float* y, bool); after the platform one `mov rax, [input object]` (+0x3D =
+// controller in use). Inline hook on the call's target.
+inline constexpr PatchSpec kLookPlatform{
+    "turnspeed.lookPlatform", "41 B1 01 4C 8D 45 30 48 8D 55 20 E8 ?? ?? ?? ?? 48 8B 05", 0, 0x17C2A0, 0};
+inline constexpr PatchSpec kLookClimb{
+    "turnspeed.lookClimb", "41 B1 01 4C 8D 45 6F 48 8D 55 67 E8 ?? ?? ?? ?? F3 0F 10 7D 67", 0, 0x1E237E, 0};
+// Their stick step (self, x, y, dt, float* yaw speed, float* tilt speed) (0x14014D4A4), called by these two only. Mid hook at its start: xmm1 x, xmm2 y, xmm3 dt.
+// The climb camera uses rdx and r9 after the call, so an inline hook in C++ breaks it (its camera stood still, 2027-01-01).
+inline constexpr PatchSpec kStickTurn{
+    "turnspeed.stickTurn", "48 83 EC 18 F3 0F 10 2D ?? ?? ?? ?? 0F 29 34 24 0F 57 F6 0F 2F F1 0F 28 E2 0F 28 C1 76 03 0F 57 C5", 0, 0x14D4A4, 0};
 // Keyboard movement: InputMap::GetMoveStick(map, controllerState*, float* x, float* y) (0x14016B66C), vtable slot
 // 0x70 of the keyboard / mouse input map (vtable 0x141414CE0; the pad map has its own, 0x140237B90, which reads the
 // stick). It asks the input manager (global 0x141FF71A0) for a digital axis per pair of commands (0x140269C14:
@@ -2525,7 +2536,7 @@ inline constexpr std::array kAll{kWorldMapZoom, kWorldMapCenter, kMapIconSize, k
                                  kGfxGetVariable, kGfxInvoke,     kGfxSetVariable, kGfxSetViewport, kGfxMovieDtor, kGfxExternalCall, kGetActiveGear,
                                  kGetGearByHotKey, kSetActiveGear, kCanSetActiveGear, kGearLookup, kSetSkillHotkey, kGetSkillByHotkey,
                                  kGearFind,       kGhostHookConditional, kGearInputState, kIsCarrying, kClassIsAName,  kKeyRemapFindConflict, kKeyRemapSetBinding, kKeyBindingsSave, kPlatformVtable, kAchStatsReceived, kAchUnlock,
-                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kVolumeQuad, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kTargetPoint, kCreatureSetYaw, kFocusCameraSearch, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
+                                 kKeyRemapGetMoveList, kKeyRemapRequest, kKeyMoveStick, kPlayerMoveStickRead, kLookPlatform, kLookClimb, kStickTurn, kShadowSize, kShadowEntries, kStartupResolution, kSetDisplayResolution, kDisplaySetSize, kOptionsWrite, kUiControlReInit, kUiMovieReInit, kUiMovieGetter, kSetDisplayFullscreen, kUpdateVSync, kAppSetFullscreen, kCursorReadSettings, kRendererSetVSync, kRendererRecover, kSunAngles, kSunCascadeFit, kSunCascadeEye, kSunSetup, kZoneCombineStart, kZoneCombine, kZoneToView, kZoneObjectAdd, kZonePortalClip, kOccluderBuilt, kOccluderTest, kVisualFrustumTest, kZoneObjectFrustumTest, kFrameListItem, kVolumeQuad, kSunCascadeNear, kSunCascadeFitDone, kLightFade, kActorLightRelease, kTargetPoint, kCreatureSetYaw, kFocusCameraSearch, kAoeTargetsBuilt, kSplitApart, kStorePlayerData, kStoreGiltAdd, kStoreFlyList, kStringTableCtor, kStringTableGet, kStringTableRelease,
                                  kPostDofBlur, kPostClut, kPostGodRays, kPostGodRayLight, kPostDistortion, kPostDistortionClear, kPostBloom, kPostBloomDrawn, kPostChain,
                                  kPostSsaoPass, kPostSsaoAmbient,
                                  kFadeModifierRef, kVisualCullCompare, kSkinLodDistance, kSkinNearFade,

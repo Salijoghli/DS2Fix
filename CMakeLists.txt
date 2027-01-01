@@ -194,6 +194,7 @@ add_library(DS2Fix SHARED
     src/fixes/warhunt.cpp
     src/fixes/rematch.cpp
     src/fixes/runsummary.cpp
+    src/fixes/turnspeed.cpp
     src/fixes/mazebook.cpp
     src/fixes/sacrificescript.cpp
     src/fixes/sacrificefire.cpp
@@ -332,6 +333,7 @@ if(DS2FIX_BUILD_TESTS)
         tests/test_warhunt.cpp
         tests/test_rematch.cpp
         tests/test_runsummary.cpp
+        tests/test_turnspeed.cpp
         tests/test_mazebook.cpp
         tests/test_savebackup.cpp
         tests/test_diag.cpp

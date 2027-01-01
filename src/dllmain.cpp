@@ -28,6 +28,7 @@
 #include "fixes/background.h"
 #include "fixes/borderless.h"
 #include "fixes/camera.h"
+#include "fixes/turnspeed.h"
 #include "fixes/cursor.h"
 #include "fixes/keymove.h"
 #include "fixes/gun.h"
@@ -148,6 +149,7 @@ static DWORD WINAPI InitHooks(LPVOID) {
     fixes::cursor::Install();  // after gamestate and background: its state log reads them
     fixes::fov::Install();
     fixes::camera::Install();  // after fov: uses its cinematic camera check
+    fixes::turnspeed::Install();
     fixes::blackbars::Install();  // [Camera] NoLockOnBars / NoCutsceneBars
     fixes::drawdistance::Install();
     fixes::hud::Install();

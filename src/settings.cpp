@@ -31,6 +31,7 @@
 #include "fixes/drawdistance.h"
 #include "fixes/blackbars.h"
 #include "fixes/camera.h"
+#include "fixes/turnspeed.h"
 #include "fixes/cheats.h"
 #include "fixes/cutsceneskip.h"
 #include "fixes/fov.h"
@@ -142,6 +143,10 @@ std::vector<Setting> Build() {
              "Over-the-shoulder view: moves the camera right (+, Death on the left of the screen) or left (-). "
              "0 = game default. Not in cutscenes or dialogue.",
              K::Float, 0, -60, 60, "%+.0f", nullptr, {}, false, Reload});
+        add({kCam, L"Camera", L"TurnSpeed", "Camera turn speed",
+             "How fast the camera turns with the controller and the mouse while you walk, ride and climb. 1.0 = game "
+             "default, 2.0 = twice as fast. Aiming has the game's own Aim Sensitivity (Options > Game).",
+             K::Float, 1, 0.5f, 3.0f, "x%.2f", nullptr, {}, false, fixes::turnspeed::Reload});
         add({kCamBars, L"Camera", L"Shake", "Camera shake",
              "Screen shake from hits, landings, explosions and bosses, and the blur that comes with it. 100% = game "
              "default, 0% = none. Cutscenes keep their shake; at 0% their shake blur is removed too.",
