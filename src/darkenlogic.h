@@ -38,6 +38,11 @@ constexpr int kMaxGapFrames = 2;                      // "within one or two fram
 constexpr double kMinLuma = 6.0;                      // 0..255: both levels above it (black screens, fades)
 constexpr float kMaxMovePerFrame = 60.0f;             // game units per frame (Despair at a gallop: ~15-25 at 60 fps)
 constexpr float kMaxTurnPerFrame = 4.0f;              // degrees per frame, yaw and pitch: "still"
+// The camera jumped in one frame (the game's camera pushed past a pillar: 57 to 59 units, 1 to 4 in the frames around it): this far and
+// more than kSnapFactor x the frame before. A sample's camera is up to two frames ahead of its picture, so a step in the
+// next kSnapSamples samples is the new view, not the light.
+constexpr float kSnapMove = 30.0f, kSnapFactor = 4.0f;
+constexpr int kSnapSamples = 3;
 constexpr int kSettleSamples = 120;                   // eligible samples in a row first (~2 s: a load's arrival
                                                       // settles; 103 -> 42 right after a travel, 2026-12-11)
 constexpr double kMinGapSec = 10.0;                   // at most one event per this many seconds
@@ -126,6 +131,8 @@ inline bool CameraTurning(const Sample& a, const Sample& b) {
     double frames = Frames(a, b);
     return Moved(a, b) <= kMaxMovePerFrame * frames && Turned(a, b) <= kMaxTurnTurning * frames;
 }
+// `move` and `moveBefore`: units per frame of two samples in a row.
+inline bool Snapped(float moveBefore, float move) { return move >= kSnapMove && move > kSnapFactor * moveBefore; }
 // 0 no step, -1 darker, +1 brighter.
 inline int Step(double before, double after) {
     if (before < kMinLuma || after < kMinLuma) return 0;  // to / from black: a fade, not this
@@ -216,6 +223,9 @@ struct Detector {
     Sample hist[2];      // the last eligible samples, newest first
     int histN = 0;
     int run = 0;         // eligible samples in a row
+    Sample camLast;      // the last eligible sample, for the camera's jumps (Snapped)
+    float camMove = -1;  // its units per frame (-1: none yet)
+    int sinceSnap = kSnapSamples + 1;  // samples since a jump
     bool pending = false;
     Event cand;
     Sample last;         // the last sample of the pending step (camera cut check while it holds)
@@ -238,6 +248,7 @@ struct Detector {
 
     void Reset() {
         histN = 0, run = 0, pending = false, levelOn = false, dark = false, darkDone = false, recentN = 0;
+        camMove = -1, sinceSnap = kSnapSamples + 1, camLast = Sample{};
     }
     void Remember(const Sample& s, double nowSec) {
         recent[recentHead] = Level{nowSec, s.luma, s.shade};
@@ -326,6 +337,9 @@ struct Detector {
         }
         ++run;
         Remember(s, nowSec);
+        const float move = camLast.eligible ? static_cast<float>(Moved(s, camLast) / Frames(s, camLast)) : -1;
+        sinceSnap = camMove >= 0 && Snapped(camMove, move) ? 0 : std::min(sinceSnap + 1, kSnapSamples + 1);
+        camMove = move, camLast = s;
         if (run >= kSettleSamples && Stuck(s, nowSec, out)) {
             Push(s);
             return true;
@@ -350,7 +364,7 @@ struct Detector {
             Push(s);
             return false;
         }
-        if (run < kSettleSamples) {
+        if (run < kSettleSamples || sinceSnap <= kSnapSamples) {
             Push(s);
             return false;
         }

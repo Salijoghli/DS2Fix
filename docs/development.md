@@ -1568,7 +1568,9 @@ foot at the crag (42.5 -> 22.1, camera 15307,-705,13030, yaw -19, pitch 17) and 
 **Not every line is a light.** In DLC2_Rm10 (6976,-1664,195), between the pillars at the top of the stairs, a camera turn logs steps of x1.8 to x2 at yaw
 126 and -126. Pictures around the step: the game's camera moves past the pillar in one go (57 to 59 units between two pictures half a degree
 apart), so a dark pillar that filled a third of the picture is gone; the light on the walls is the same before and after. One zone was active
-over the whole turn. The line itself said "camera moved 2 units", so it doesn't rule out a camera jump: look at the pictures first.
+over the whole turn. The line itself said "camera moved 2 units": the camera is read at the present, up to two frames ahead of the
+picture on screen. Since then a step within three samples after a camera jump (30 units or more in one frame and over four times the frame
+before, `Snapped`) is left out. Checked at that place: the picture jumps twice in a turn as before, no line.
 
 ## Camera
 
