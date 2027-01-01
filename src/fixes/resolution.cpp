@@ -719,7 +719,19 @@ void InstallLive() {
 }
 }  // namespace
 
+// The game doesn't say that it knows display scaling, so Windows gave it scaled screen sizes: 3840x1080 for a 7680x2160 monitor at 200 %.
+// DXVK switches that off for the whole process when it starts, right after the window got such a size: the window then covered a quarter of the
+// screen until the next resolution change. Said before the game asks for any size, everything is in real pixels from the start.
+void RealPixels() {
+    using Set_t = BOOL(WINAPI*)(HANDLE);
+    HMODULE user = GetModuleHandleW(L"user32.dll");
+    const auto set = user ? reinterpret_cast<Set_t>(GetProcAddress(user, "SetProcessDpiAwarenessContext")) : nullptr;  // Windows 10 1703
+    const HANDLE perMonitor = reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-3));  // each monitor's own pixels; frames as AdjustWindowRect sizes them
+    if (!set || !set(perMonitor)) SetProcessDPIAware();
+}
+
 void InstallEarly(const std::wstring& gameDir) {
+    logger::Info("Display: the main screen is {}x{} in real pixels", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     if (std::wstring path = FindOptionsFile(gameDir); !path.empty()) {
         std::vector<uint8_t> data;
         FileResolution r = ReadBytes(path, data) ? ParseOptions(data.data(), data.size()) : FileResolution{};

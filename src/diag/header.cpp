@@ -186,7 +186,10 @@ void HardwareLines() {
     std::sort(gpus.begin(), gpus.end());
     for (auto& g : gpus) g_gpuKey += g + ";";
 
-    // Monitors: mode, refresh rate, scaling (the process is not DPI aware: the monitor rectangle is in scaled pixels).
+    // Monitors: mode, refresh rate, scaling.
+    using DpiFor_t = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+    static DpiFor_t dpiFor = nullptr;
+    if (HMODULE shcore = LoadLibraryExW(L"shcore.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) dpiFor = reinterpret_cast<DpiFor_t>(GetProcAddress(shcore, "GetDpiForMonitor"));
     DWORD sysDpi = RegDword(HKEY_CURRENT_USER, L"Control Panel\\Desktop\\WindowMetrics", L"AppliedDPI");
     EnumDisplayMonitors(
         nullptr, nullptr,
@@ -197,8 +200,9 @@ void HardwareLines() {
             DEVMODEW dm{};
             dm.dmSize = sizeof dm;
             EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm);
-            int logicalW = mi.rcMonitor.right - mi.rcMonitor.left;
-            int scale = logicalW > 0 ? static_cast<int>(dm.dmPelsWidth * 100.0 / logicalW + 0.5) : 100;
+            UINT dpiX = 96, dpiY = 96;
+            if (!dpiFor || FAILED(dpiFor(m, 0, &dpiX, &dpiY))) dpiX = 96;
+            const int scale = static_cast<int>(dpiX * 100 / 96);
             DISPLAY_DEVICEW md{sizeof md};
             std::wstring monName = EnumDisplayDevicesW(mi.szDevice, 0, &md, 0) ? md.DeviceString : L"";
             Add(std::format("Monitor   {}{}: {}x{} at {} Hz, {} bpp, position ({}, {}){}{}", Utf8(mi.szDevice),

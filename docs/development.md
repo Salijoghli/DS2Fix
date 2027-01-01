@@ -1280,6 +1280,14 @@ again from its object's size (+0x58 / +0x5A, 0x1407792E4), so that is written be
 draw in (+0x1B8 / +0x1BC, set once from the size by their init, 0x1409B598C): left at 1024 in a 512 picture, an open portal showed
 the top left quarter of its view, enlarged (seen at 1600x900 and 1280x720; right at both since it is written too).
 
+### Windows display scaling
+
+The game has no DPI setting of its own, so Windows gives it scaled sizes (a 7680x2160 monitor at 200 % is 3840x1080). `borderless` made the window that
+big, and 0.24 s later DXVK (`d3d9.dpiAware`, its log: "Process set as DPI aware") switched the whole process to real pixels: the same numbers were now a
+quarter of the screen, until the next resolution change sized the window again. `resolution::RealPixels` says it first, from DllMain, per monitor.
+Checked at 200 % on a 2560x1440 screen: a stand-in program with the old order (window as big as the reported monitor, then `SetProcessDPIAware`) ends
+at 1280x720, with the new one at 2560x1440; the game's window covers the screen from the start.
+
 ### Live resolution changes in a borderless window
 
 The game applies a new Video Resolution with a device Reset whose back buffer is its window's client size, then sizes
