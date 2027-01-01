@@ -16,7 +16,7 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **The map says where missing collectibles are**: press **Toggle Hints** in the bar below the map (K, right stick click or a mouse click), and
   each row in the list ends with a short hint, for example `1 in The Drenchfort`, `2 in unexplored areas` or `1 on another floor`. Off at first; your
   choice is kept. Never the exact spot, and a dungeon you haven't found yet isn't named.
-- **PlayStation buttons** (Controller > Button icons): the game's menus, prompts and tutorials show the PlayStation shapes and L1 / R1 / L2 /
+- **PlayStation buttons** (Controller > Button icons): the whole game shows the PlayStation shapes and L1 / R1 / L2 /
   R2 / L3 / R3 while a PlayStation controller is plugged in, or always when set to PlayStation. The PC version has no such pictures of its own.
 - **Controller tab** tidied up: bigger button icons, Gear buttons shows its buttons as icons, clearer names (Wrath menu, Wrath ability, Previous /
   Next gear), Swap sticks and Reset buttons beside the main switch, and the bottom bar says Change button instead of Toggle.

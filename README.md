@@ -17,10 +17,12 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 | ![Mod Settings page](images/mod-settings.jpg) | ![Photo mode](images/photo-mode.jpg) |
 | ![World map](images/world-map.jpg) | ![Item panel](images/item-panel.jpg) |
 | ![Random enemies: an ice skeleton in the Forge Lands](images/random-enemies.jpg) | ![More enemies: a crowd of random ones](images/more-enemies.jpg) |
-| ![Boss rematch list](images/boss-rematch.jpg) | ![Possessed armor in the inventory](images/possessed-armor.jpg) |
-| ![Blackroot's stones with the list of combinations](images/blackroot-stones.jpg)<br>The letters on the stones are a setting: **Letters on stones** | ![Directions in the Soul Arbiter's Maze book](images/maze-directions.jpg) |
-| ![The gear icon and the four gears the mouse wheel steps through](images/gear-wheel.jpg) | ![The world map with the mouse: right-click sets a waypoint, double-click travels](images/map-mouse.jpg) |
-| ![The inventory with the mouse: click the bar, scroll with the wheel, drag Death to turn him](images/menu-mouse.jpg) | ![A Lost Relic in Ostegoth's shop](images/ostegoth-relic.jpg) |
+| ![War hunting Death in the open world](images/war-hunts.jpg) | ![Boss rematch list](images/boss-rematch.jpg) |
+| ![Possessed armor in the inventory](images/possessed-armor.jpg) | ![Look sets in the bar of the inventory](images/look-sets.jpg) |
+| ![The map's list says where missing collectibles are](images/map-hints.jpg) | ![Blackroot's stones with the list of combinations](images/blackroot-stones.jpg)<br>The letters on the stones are a setting: **Letters on stones** |
+| ![Directions in the Soul Arbiter's Maze book](images/maze-directions.jpg) | ![The gear icon and the four gears the mouse wheel steps through](images/gear-wheel.jpg) |
+| ![The world map with the mouse: right-click sets a waypoint, double-click travels](images/map-mouse.jpg) | ![The inventory with the mouse: click the bar, scroll with the wheel, drag Death to turn him](images/menu-mouse.jpg) |
+| ![Scrolling with the mouse wheel in the inventory, a description, the skills and the stats](images/scrolling.jpg) | ![A Lost Relic in Ostegoth's shop](images/ostegoth-relic.jpg) |
 | ![Camera editor](images/camera-editor.jpg) | ![Salvation on Earth](images/salvation.jpg) |
 
 <details>
@@ -30,7 +32,7 @@ and a settings menu inside the game. DS2Fix patches the game in memory while it 
 |---|---|
 | ![Aiming Redemption](images/aiming.jpg) | ![Pause menu](images/pause-menu.jpg) |
 | ![Key combos on the Key Bindings screen](images/key-combos.jpg) | ![An item marked as junk](images/junk.jpg) |
-| ![Scrolling with the mouse wheel in the inventory, a description, the skills and the stats](images/scrolling.jpg) | |
+| ![PlayStation buttons in the inventory](images/playstation-buttons.jpg) | |
 
 </details>
 
@@ -96,7 +98,7 @@ To uninstall, delete `dinput8.dll`, `DS2Fix.ini` and the `DS2Fix` folder.
   screen; picking a key that is already taken swaps the two actions. Alt-Tab and the Windows key never trigger DS2Fix
   keys
 - Controller tab in Mod Settings: each action's controller button shown as an icon
-- PlayStation button pictures in menus, prompts and tutorials
+- PlayStation buttons everywhere in the game
 - Pickup guns (Salvation on Earth): no recoil, steady aim, every attack works on a Soul Splitter body
 
 **Interface and menus**
