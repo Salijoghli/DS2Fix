@@ -750,6 +750,46 @@ bool HoldNow(const Viewport& vp) {
 
 hudstart::ViewRect ViewRectOf(const Viewport& v) { return {v.left, v.top, v.width, v.height, v.bufferWidth, v.bufferHeight}; }
 
+// A gilt / gem counter (HudSouls) the layout doesn't know yet (issue #9). The game makes the HUD's movies again when a menu closes and
+// first gives each one the whole screen as its viewport; what is drawn next is the movie as it was then: the coin, no digits, about
+// 4.4 times its size at the middle left. For the counters it knows DS2Fix keeps that off screen (OddViewport), but it knows them by
+// their address, and that changes when other UI memory was used in between: most of all by the Skills menu, after a level-up. So a
+// new one is known by its coin clip. The set-up viewport comes three times, first before the clips are there, so a movie is asked a
+// few times. Drawing thread.
+constexpr int kCounterCache = 16, kCounterAsks = 6;
+struct {
+    void* movie = nullptr;
+    bool counter = false;
+    int asked = 0;
+    hudstart::OddRun odd;
+} g_unknown[kCounterCache];
+int g_unknownNext = 0;
+bool NewCounterHeld(void* movie, void* root, const Viewport& vp) {
+    if (!OddViewport(vp)) return false;
+    int i = 0;
+    while (i < kCounterCache && g_unknown[i].movie != movie) ++i;
+    if (i == kCounterCache) {
+        i = g_unknownNext;
+        g_unknownNext = (g_unknownNext + 1) % kCounterCache;
+        g_unknown[i] = {movie};
+    }
+    auto& u = g_unknown[i];
+    if (!u.counter && u.asked < kCounterAsks) {
+        ++u.asked;
+        double x = 0;
+        u.counter = root && GetNumber(root, "_root.soulDisplay._x", x) && GetNumber(root, "_root.soulDisplayHL._x", x);
+        if (u.counter)
+            logger::Info("HUD: new gilt / gem counter at {} given its set-up viewport {},{} {}x{} on {}x{} before the layout knows it: "
+                         "drawn off screen", movie, vp.left, vp.top, vp.width, vp.height, vp.bufferWidth, vp.bufferHeight);
+    }
+    return u.counter && u.odd.Step(true, framelimiter::Frame(), kMaxHoldFrames);
+}
+
+void ForgetUnknown(void* movie) {  // its address may come back as another movie
+    for (auto& u : g_unknown)
+        if (u.movie == movie) u = {};
+}
+
 // Hands the viewport to the game; held: moved past the screen's right edge (nothing of the movie is drawn; the movie,
 // its show / hide state and the viewport the layout worked out are untouched). `which`: hudtest trace id.
 void Forward(void* movie, const Viewport& def, const Viewport& v, bool hold, int which) {
@@ -826,6 +866,7 @@ void NoteMovie(void* movie, const Viewport* vp) {
 SafetyHookInline g_movieDtorHook;
 std::atomic<unsigned> g_moviesForgotten{0};
 void __fastcall MovieDtorDetour(void* movie) {
+    ForgetUnknown(movie);
     {
         std::lock_guard lock(g_seenMutex);
         for (SeenMovie& m : g_seen)
@@ -903,6 +944,12 @@ void __fastcall SetViewportDetour(void* movie, const Viewport* vp) {
         if (!main && !boatman && !part) {
             Viewport v;
             void* root = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(movie) + 0x18);
+            if (NewCounterHeld(movie, root, *vp)) {
+                v = *vp;
+                v.left = vp->bufferWidth + 16;  // past the right edge, as Forward's hold
+                g_viewportHook.call<void>(movie, &v);
+                return;
+            }
             if (MenuHealthViewport(movie, root, *vp, v)) {
                 g_viewportHook.call<void>(movie, &v);
                 return;

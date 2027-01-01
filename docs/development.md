@@ -2498,6 +2498,17 @@ puts it", the ammo pips followed that box for a frame and Souls lost the gem cou
 whether the HUD updates or not (`hudstart::OddRun`, also at most 30 frames in a row). Logged: `HUD: shown after N
 frame(s) off screen until its layout was known (...)`. Always on. Unit tests: `tests/test_hudstart.cpp`.
 
+**The giant coin** (issue #9: a big blurry gilt coin at the middle left after a level-up). It is a counter (HudSouls, 550 x 85) drawn at the size of the
+screen: forced to that viewport it has the size and place of the player's picture. The game destroys the HUD's movies when a menu opens and
+makes them again when it closes. A new one gets the viewport 0,0 of the whole screen (from 0x140A05883), then its place (from its draw,
+0x140A047AF) in the same frame, but the first picture shown is the movie as it was before that: the coin, no digits. `OddViewport` kept that off screen
+only for movies the layout already knew, by address. Mostly a new movie gets the old one's address; it did not at the first load, after the Skills menu, when
+some Skill Point Awarded windows closed and after a checkpoint restart. Measured with every presented frame searched for the coin and every counter viewport logged,
+2560x1440, the same recorded steps: v0.7.9 2 coins in 2.5 min; v1.1.0 plus the later work 3 in 7 min, 14 new counters at another address; with the fix
+12 such counters, all held, 0 coins in more than 18000 frames (and 0 in 5 min at 3440x1440, 8 held). Each coin seen was up for one frame. Not explained: the player's picture shows it beside a finished HUD.
+`NewCounterHeld` (fixes/hud.cpp) knows a new counter by its clips `soulDisplay` / `soulDisplayHL`. The set-up viewport comes three times, first on a 550 x 85 buffer
+before the clips are there, so a movie is asked up to six times. Log line: `HUD: new gilt / gem counter at ... drawn off screen`.
+
 ### DS2Fix's own viewport coming back as the game's
 
 MovieImpl vtable `+0x60` (`0x140A21060`, the movie's scale
