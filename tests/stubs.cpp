@@ -19,6 +19,7 @@ namespace fixes::gearscroll { void Reload() {} }
 namespace fixes::keycombos { void Reload() {} }
 namespace fixes::keymove { void Reload() {} bool SmoothEnabled() { return false; } }
 namespace fixes::accessinput { void Reload() {} bool RemapOn() { return false; } }
+namespace fixes::buttonart { void Reload() {} }
 namespace fixes::padbinds { void Reset() {} bool Changeable(int) { return false; } ::padbinds::GearMode GearModeNow() { return ::padbinds::GearMode::Off; } void SetGear(::padbinds::GearMode) {} ::padbinds::Layout Current() { return {}; } ::padbinds::Gear GearButtons() { return {}; } }
 namespace fixes::gun { void Reload() {} }
 namespace fixes::introvideos { void Reload() {} }

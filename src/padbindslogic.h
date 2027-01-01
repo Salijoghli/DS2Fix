@@ -224,11 +224,11 @@ inline const char* ModeText(GearMode m, const Layout& l, const Gear& g) {
 }
 // The tooltips of the three rows in hold mode (at most settings::kTipChars).
 inline std::string HoldTip(const Layout& l, int a) {
-    const std::string w = pr::kLabels[l.button[Wrath]];
-    if (a == GearLeft) return std::string(pr::kLabels[l.button[a]]) + ": health potion. With " + w + " held: previous gear.";
-    if (a == GearRight) return std::string(pr::kLabels[l.button[a]]) + ": wrath potion. With " + w + " held: next gear.";
-    if (a == Wrath) return "Abilities as in the game. Held with " + std::string(pr::kLabels[l.button[GearLeft]]) + " / " +
-                           pr::kLabels[l.button[GearRight]] + ": previous / next gear.";
+    const std::string w = pr::Label(l.button[Wrath]);
+    if (a == GearLeft) return std::string(pr::Label(l.button[a])) + ": health potion. With " + w + " held: previous gear.";
+    if (a == GearRight) return std::string(pr::Label(l.button[a])) + ": wrath potion. With " + w + " held: next gear.";
+    if (a == Wrath) return "Abilities as in the game. Held with " + std::string(pr::Label(l.button[GearLeft])) + " / " +
+                           pr::Label(l.button[GearRight]) + ": previous / next gear.";
     return {};
 }
 

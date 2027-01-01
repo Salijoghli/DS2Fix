@@ -771,6 +771,8 @@ int GameButtonPlatform() {
 bool GamePromptsPad() { return gamepromptslogic::PadPrompts(GameButtonPlatform(), PadUsedLast()); }
 
 bool PlayStationPad() {
+    static std::mutex mx;  // photo mode (Present) and the button pictures (game tick) both ask
+    std::lock_guard lock(mx);
     static bool found = false;
     static uint64_t checkedAt = 0;
     static DWORD foundPid = 0;
