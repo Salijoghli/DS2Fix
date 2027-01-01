@@ -83,6 +83,12 @@ inline double InkEdge(int n) {
     return (h % 100) / 100.0 * 2 - 1 + (h % 11 == 0 ? 1.5 : 0);
 }
 
+// The level-up box of possessed items (inventory, _root.m_LevelUp): its shade is a white rectangle 1284 units wide, from -1,
+// whose timeline rests at 51 / 256 (read from the movie).
+constexpr double kLevelUpLeft = -1, kLevelUpRight = 1283, kLevelUpAlpha = 51 / 256.0;
+// Above that shade: under it, its first unit shows as a pale line in the title bar's end.
+constexpr int kLevelUpDepth = 1000;
+
 // Wider than 16:9 by at least 2 pixels (1366x768 is "16:9"). Nothing is changed on any other screen.
 inline bool Wide(int bufferW, int bufferH) {
     return bufferW > 0 && bufferH > 0 && bufferW - bufferH * kStageW / kStageH >= 2.0;

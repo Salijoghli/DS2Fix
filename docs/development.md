@@ -126,7 +126,9 @@ calls World::GetViewMatrix 0x1409E7EF8, which calls the world's vtbl[0xF8] GetCa
 gave, and on the empty hook object that is nullptr. `tests/test_hookrace.cpp` reproduces it: a thread calls a hooked
 function while the hook goes in, 300 rounds. (Its target is code in its own allocation, as the game's is in another
 module than safetyhook: only then does safetyhook make the page non-executable while it writes, so a thread inside the
-first bytes waits and is moved to the trampoline.)
+first bytes waits and is moved to the trampoline. A thread that is paused there for the whole write isn't moved: with a
+target of three-byte instructions it went on in the middle of the jump and crashed the test, 182 of 300 runs with twelve
+at once. The target now starts with one instruction of the jump's five bytes: none of 900.)
 
 Hook writes are serialised. safetyhook writes a hook by making the target's code page and the trampoline's page
 read/write (not executable) for a moment, writing the jump and restoring the protection it read before; a thread that
@@ -2505,7 +2507,14 @@ makes them again when it closes. A new one gets the viewport 0,0 of the whole sc
 only for movies the layout already knew, by address. Mostly a new movie gets the old one's address; it did not at the first load, after the Skills menu, when
 some Skill Point Awarded windows closed and after a checkpoint restart. Measured with every presented frame searched for the coin and every counter viewport logged,
 2560x1440, the same recorded steps: v0.7.9 2 coins in 2.5 min; v1.1.0 plus the later work 3 in 7 min, 14 new counters at another address; with the fix
-12 such counters, all held, 0 coins in more than 18000 frames (and 0 in 5 min at 3440x1440, 8 held). Each coin seen was up for one frame. Not explained: the player's picture shows it beside a finished HUD.
+12 such counters, all held, 0 coins in more than 18000 frames (and 0 in 5 min at 3440x1440, 8 held).
+The coin seen this way was up for one frame. It can come late: a counter made while a subtitle is up stays invisible until the line ends, and its first
+drawn picture is the giant one, then beside a finished HUD. And it can stay: the game's draw (0x140A0458C) shows the movie's last captured picture, which only the
+control's update (0x140A05AB4: Advance with capture) renews, and that does nothing while the control's byte +0x178 is 0 (the movie's fscommand "stop",
+HudSouls `stopUpdate`). Forced on a new gem counter (`setAllowToDisplay(false)` and `stopUpdate` at its first draw) the coin stayed until the next menu, with the
+gilt counter in its place and the gem counter missing, as in the player's picture; with the fix no coin, only the gem counter missing. What stops
+a counter like that in play was not found. With `[HUD] Gilt` = Hidden the giant picture stayed stored and came up for a frame at the end of
+subtitles; with the fix 0 in 13 rounds (40 new counters held).
 `NewCounterHeld` (fixes/hud.cpp) knows a new counter by its clips `soulDisplay` / `soulDisplayHL`. The set-up viewport comes three times, first on a 550 x 85 buffer
 before the clips are there, so a movie is asked up to six times. Log line: `HUD: new gilt / gem counter at ... drawn off screen`.
 
@@ -3052,9 +3061,15 @@ is drawn from the bar's solid part to the screen's edge, in a clip of its own un
 `ds2fixSides`, in the save list inside m_PageMC, above its background). The heights were measured at 2560x1080; Options and Mod
 Settings have their title 37 units lower. The self-check sees that they reach the edge, not that they line up: look at a picture.
 
+**The Level Up box of possessed items** (`LevelUpSides`): the box (`_root.m_LevelUp` of the inventory's movie, placed at 638, 319) lays a white
+rectangle over the page, 1284 units wide from x -1; its timeline ends at 51 / 256 opacity. Changing that shade's own transform makes it opaque
+white, so the same white is drawn beside the stage inside the box (`ds2fixSides`) and comes and goes with it. The title bar's end is drawn
+again on top. That clip sits above the game's shade (`kLevelUpDepth`): below it, the shade's first unit showed as a pale line in the black bar.
+Seen at 2560x1080: the same brightness on both sides of x 320 and 2240 (within 4 of 255 at three heights), no line. Not seen at 32:9.
+
 **Wide-screen self-check** (test sessions, `SelfCheck` in dialogwide.cpp): one line per movie and showing, `Menus: check
-'<movie>' 2560x1080: ok`, from the background's bounds read back from the movie; the regression run counts them for 17
-screens.
+'<movie>' 2560x1080: ok`, from the background's bounds read back from the movie; the regression run counts them for the
+screens in its list. The Level Up box's line comes as soon as the inventory opens (the box is there, hidden).
 
 ### Pause menu rows after a resolution change while it is open
 

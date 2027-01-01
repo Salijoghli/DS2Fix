@@ -30,9 +30,11 @@ using Fn = long long (*)(long long);
 // safetyhook: only then does safetyhook make the page non-executable while it writes the jump (a thread running there
 // waits and is moved to the trampoline). In the test exe's own image it leaves the page executable, and a thread
 // stopped between the first instructions would run the half-written jump.
-// x * 2 + 1: mov rax, rcx / add rax, rax / inc rax / ret (the 5-byte jump covers the first two instructions).
+// x * 2 + 1: lea rax, [rcx + rcx + 1] / ret. One instruction of exactly the jump's 5 bytes: a thread stands before or
+// behind the jump, never inside it. (With shorter ones a thread paused between them went on in the middle of the jump
+// once the page ran again and crashed the test: 1 to 2 of 100 runs, over half of them on a busy PC.)
 Fn MakeTarget() {
-    static const unsigned char kCode[] = {0x48, 0x89, 0xC8, 0x48, 0x01, 0xC0, 0x48, 0xFF, 0xC0, 0xC3};
+    static const unsigned char kCode[] = {0x48, 0x8D, 0x44, 0x09, 0x01, 0xC3};
     void* p = VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!p) return nullptr;
     std::memcpy(p, kCode, sizeof(kCode));
@@ -44,9 +46,8 @@ Fn MakeTarget() {
 
 Fn g_target = nullptr;
 
-// The race runs only on a developer PC: on CI runners (2 vCPUs, GITHUB_ACTIONS / CI set) the caller thread now and
-// then ran the target while the jump was half written (SIGILL), a hazard of this test's live patching, not of the
-// hook order it checks.
+// The race runs only on a developer PC, not on CI runners (GITHUB_ACTIONS / CI set): there the caller thread now and then
+// crashed inside the jump, with the target of several short instructions this test had then (see MakeTarget).
 bool RaceAllowed() { return !std::getenv("CI") && !std::getenv("GITHUB_ACTIONS"); }
 
 long long Detour(long long x) { return g_hook.call<long long>(x); }

@@ -33,6 +33,8 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
 - **Collectibles at the dock below the Gilded Arena**: they had no icon on the Kingdom's map while you were somewhere else, although you had explored the dock.
 - **Clicking the prompts below a menu**: after a click on a prompt, a quick click somewhere else (for example on another page's icon) could press the
   same prompt again.
+- **Level Up box on ultrawide screens** (possessed items): its pale veil covered only the middle 16:9 part, with darker strips at both sides. Now it
+  reaches the screen's edges.
 
 ## v1.1.0
 
