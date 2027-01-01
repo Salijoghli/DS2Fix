@@ -495,7 +495,7 @@ void FitPadIcon(Row& r, int side, double w, double h) {
     const ml::Kind kind = r.slider ? ml::Kind::Slider : ml::Kind::Toggle;
     const double sx = ml::ClipScale(kind), sy = ml::ClipScaleY(kind);
     const auto gear = SettingOf(r).padGear ? GearIconsNow() : ::padbinds::GearIcons{};
-    ml::Rect box = gear.n ? ml::PadIconOfGear(side, gear.plus) : r.slider ? ml::PadIconOf(side == 1) : ml::PadIconOfToggle();
+    ml::Rect box = gear.n ? ml::PadIconOfGear(gear.button, side, gear.plus) : r.slider ? ml::PadIconOf(side == 1) : ml::PadIconOfToggle();
     ml::Rect at = ml::FitDrawn(box, g_padSource >= 0 ? ml::PadIconDrawn(r.padIcon[side]) : ml::Rect{0, 0, 1, 1}, w, h);
     std::string clip = PadClip(r, side);
     SetNum(clip + "._xscale", 100 * at.w() / w / sx);
@@ -533,7 +533,7 @@ void DrawGearPlus(Row& r) {
     if (!gear.plus) return;
     gfx::Call(g_root, r.path + ".createEmptyMovieClip", {gfx::Value::String("ds2fixPadPlus"), gfx::Value::Number(1005)});
     const double sx = ml::ClipScale(ml::Kind::Slider), sy = ml::ClipScaleY(ml::Kind::Slider);
-    const ml::Rect p = ml::PadPlusOf();
+    const ml::Rect p = ml::PadPlusOf(gear.button);
     const double x = (p.l + p.r) / 2, y = (p.t + p.b) / 2;
     Rect(clip, p.l / sx, (y - 1) / sy, p.r / sx, (y + 1) / sy, 0xC8C8C8, 100);
     Rect(clip, (x - 1) / sx, p.t / sy, (x + 1) / sx, p.b / sy, 0xC8C8C8, 100);
@@ -2402,7 +2402,14 @@ bool OnExternal(void* root, const char* method, gfx::Value* a, unsigned n) {
     }
     if (std::strcmp(fn, "updateNavigationButton") == 0) {
         const char* which = n >= 3 ? a[2].Str() : nullptr;
-        if (which && std::strcmp(which, "accept") == 0) OnFocus();
+        if (which && std::strcmp(which, "accept") == 0) {
+            OnFocus();
+            if (int k = CurrentTab(); n >= 5 && a[3].Str() && *a[3].Str() && k >= 0 && g_focusRow >= 0) {  // the movie says "Toggle" for these too
+                const auto& s = SettingOf(g_tabs[k].rows[g_focusRow]);
+                if (s.padAction >= 0) a[3] = gfx::Value::String("Change button");
+                else if (s.kind == Kind::Action) a[3] = gfx::Value::String("Accept");
+            }
+        }
         return false;
     }
     if (std::strcmp(fn, "onExit") == 0) {

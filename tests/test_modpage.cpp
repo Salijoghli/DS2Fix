@@ -688,18 +688,19 @@ TEST_CASE("Mod Settings: the Controller tab's icons are bigger than before, rows
         CHECK(seen.h() <= box.h() + .01);
         CHECK(std::max(seen.w() / box.w(), seen.h() / box.h()) == doctest::Approx(1));  // was 20 of 28 px and the clear margin
     }
-    for (int n = 1; n <= 3; ++n)
-        for (bool plus : {false, true}) {
-            const Rect body = BodyOf(Kind::Slider);
-            for (int i = 0; i < n; ++i) {
-                const Rect g = PadIconOfGear(i, plus);
-                CHECK(g.r <= body.r);
-                CHECK(g.l > body.l + 150);  // right of "Gear buttons:"
-                if (i) CHECK(g.l >= PadIconOfGear(i - 1, plus).r);
-            }
-            if (plus && n > 1) {
-                CHECK(PadPlusOf().l >= PadIconOfGear(0, true).r);
-                CHECK(PadPlusOf().r <= PadIconOfGear(1, true).l);
+    // The gear row: right of its text, inside the row, evenly apart.
+    const int sets[3][3] = {{pr::LB, pr::kDPadAll, -1}, {pr::kDPadAll, -1, -1}, {pr::LB, pr::RT, pr::RB}};
+    const Rect body = BodyOf(Kind::Slider);
+    for (auto& b : sets)
+        for (int i = 0; i < 3 && b[i] >= 0; ++i) {
+            const bool plus = b[1] >= 0;
+            const Rect g = PadIconOfGear(b, i, plus);
+            CHECK(g.r <= body.r);
+            CHECK(g.l > body.l + 150);
+            if (i > 1) CHECK(g.l - PadIconOfGear(b, i - 1, plus).r == doctest::Approx(kGearGap));
+            if (i == 1) {
+                CHECK(PadPlusOf(b).l - PadIconOfGear(b, 0, true).r == doctest::Approx(kGearGap));
+                CHECK(g.l - PadPlusOf(b).r == doctest::Approx(kGearGap));
             }
         }
 }

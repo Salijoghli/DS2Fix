@@ -4484,8 +4484,8 @@ DS2Fix reads the raw pad (`input::ReadPad`) and takes the first press after ever
 Reserved shows a popup saying why, Taken shows "X is used by Attack. Press X again to swap" (a popup in the tooltip's
 look: a dimmer, a dark box with a light edge, the tooltip's text format at 22 px, centred on the visible stage); the
 same button again calls `padbinds::Assign` (ini written, layout stored, applied on the next game tick). Back / Esc
-cancel. The pad buttons down at the end stay blocked until released. Rows on a gear stepping button read "DS2Fix:
-next gear" / "DS2Fix: prev gear" (`modpagelogic::kGearStepText`, at most `kPadActionChars` so the text
+cancel. The pad buttons down at the end stay blocked until released. Rows on a gear stepping button read "Next gear" /
+"Previous gear" (`modpagelogic::kGearStepText`, at most `kPadActionChars` so the text
 stays left of the icon) from the page's first draw; the popup names a gear row the same way. Rows greyed out:
 `padbinds::Changeable` (remapping off: all but the gear rows). Each row's icon shows `padbinds::Current()`'s button
 (with remapping off: the buttons the game uses). With a controller plugged in the pause menu has no Key Bindings row at all.
