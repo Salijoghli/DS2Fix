@@ -245,6 +245,19 @@ std::vector<Setting> Build() {
     // ---- HUD
     add({"Interface/HUD", L"HUD", L"HideAll", "Hide the whole HUD", "Menus and important pop-ups stay visible.", K::Bool, 0, 0, 0, nullptr,
          nullptr, {}, false, fixes::hud::Reload});
+    {
+        Setting x{"Interface/HUD layout", L"HUD", L"ShowWhen", "Show HUD",
+                  "Only in fights: the gear icon and the minimap are away while you explore and come back when an enemy "
+                  "notices you or a fight starts, until 5 seconds after it. The gear icon also shows while you aim or change "
+                  "gear, the health bars and potions while your health is low. Button prompts always show. A part set to "
+                  "Always shown stays.", K::Choice, 0, 0, 0, nullptr, hudhide::kWhenNames[0],
+                  {hudhide::kWhenNames[0], hudhide::kWhenNames[1]}, false, fixes::hud::Reload};
+        x.choiceText = [](const wchar_t* v) -> const char* {
+            return std::wcscmp(v, hudhide::kWhenNames[1]) == 0 ? "Only in fights" : "Always";
+        };
+        x.tip = "Only in fights: gear icon and minimap away while you explore. Always shown keeps a part.";
+        add(x);
+    }
     add({"Interface/HUD", L"HUD", L"ToggleKey", "Show/hide HUD key", "Shows or hides the whole HUD while playing.", K::Key, 0, 0, 0, nullptr,
          L"H", {}, false, fixes::hud::Reload});
     add({"Interface/HUD pop-ups", L"HUD", L"ShowVersion", "DS2Fix version", "The small DS2Fix version at the top right of the screen while you play.",
@@ -264,8 +277,10 @@ std::vector<Setting> Build() {
             std::string("The gilt counter and the gilt and XP pop-ups (bottom left). Always shown = it stays up instead "
                         "of fading out a few seconds after it changes. Hidden = never shown.") + kAuto + kKeep,
             std::string("Hidden = the gear icon at the top right is not shown, and with it the gun's ammo pips, its "
-                        "overheat meter and the Soul Splitter prompt. The gear still works.") + kAuto,
-            std::string("Hidden = the minimap is not shown.") + kAuto,
+                        "overheat meter and the Soul Splitter prompt. The gear still works. Always shown = also while "
+                        "you explore with Show HUD set to Only in fights.") + kAuto,
+            std::string("Hidden = the minimap is not shown. Always shown = also while you explore with Show HUD set to "
+                        "Only in fights.") + kAuto,
             std::string("Hidden = the button prompts (e.g. to open a chest or climb) are not shown.") + kAuto,
             std::string("Hidden = the boss health bar is not shown (nor the boss name that comes with it).") + kAuto,
             std::string("Hidden = the combo counter is not shown.") + kAuto,
@@ -281,8 +296,8 @@ std::vector<Setting> Build() {
             "Health, wrath and XP bars. Auto: they fade out when idle. Always shown or Hidden.",
             "Potion slots. Auto: they fade out when idle. Always shown or Hidden.",
             "Gilt, Boatman coins and pop-ups. Auto: they fade out when idle. Always shown or Hidden.",
-            "Hidden: no gear icon, ammo pips, overheat meter or Soul Splitter prompt.",
-            "Hidden: no minimap.",
+            "Hidden: no gear icon, ammo or Soul Splitter prompt. Always shown: also outside fights.",
+            "Hidden: no minimap. Always shown: also outside fights.",
             "Hidden: no button prompts.",
             "Hidden: no boss health bar (and no boss name).",
             "Hidden: no combo counter.",

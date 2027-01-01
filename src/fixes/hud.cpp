@@ -119,12 +119,15 @@
 
 #include "config.h"
 #include "diag/perf.h"
+#include "fixes/cheats.h"
 #include "fixes/devtools.h"
 #include "fixes/dialogwide.h"
+#include "fixes/enemyinfo.h"
 #include "fixes/framelimiter.h"
 #include "fixes/gamestate.h"
 #include "fixes/gearscroll.h"
 #include "fixes/gun.h"
+#include "fixes/levelscaling.h"
 #include "fixes/minimap.h"
 #include "fixes/captions.h"
 #include "fixes/subtitles.h"
@@ -158,8 +161,16 @@ struct Element {
 // [HUD] part rows (hudhidelogic.h), in hudhide::Part order: Auto / Always / Hidden.
 std::atomic<int> g_mode[hudhide::kPartCount] = {};
 std::atomic<bool> g_noMap{false};  // Death is in a level the game has no map of (UpdateNoMap)
+using IsInCombat_t = bool(__fastcall*)(void*);
+IsInCombat_t g_isInCombat = nullptr;
+// ShowWhen = Fights (UpdateFightView): the gear icon / the minimap are away while Death explores; the bars stay up.
+std::atomic<bool> g_onlyFights{false}, g_noFightGear{false}, g_noFightMap{false}, g_fightBars{false};
 bool PartHidden(int part) {
-    return g_mode[part].load(std::memory_order_relaxed) == hudhide::kHidden ||
+    const int mode = g_mode[part].load(std::memory_order_relaxed);
+    if (mode != hudhide::kAlways && ((part == hudhide::kGearIcon && g_noFightGear.load(std::memory_order_relaxed)) ||
+                                     (part == hudhide::kMinimap && g_noFightMap.load(std::memory_order_relaxed))))
+        return true;
+    return mode == hudhide::kHidden ||
            (part == hudhide::kMinimap && g_noMap.load(std::memory_order_relaxed));
 }
 // Widgets hidden with SetVisible(false) (Hidden). The other parts are hudcanvas / own-movie clips: the Soul Splitter
@@ -2300,7 +2311,9 @@ std::atomic<bool> g_alwaysGate{false};  // last HUD update: gameplay, HUD not hi
 std::atomic<bool> g_showAll{false};     // hudtest showall: every HUD part forced on screen (ApplyShowAll)
 bool AlwaysOn(int part) {
     int mode = g_mode[kAlwaysPartOf[part]].load(std::memory_order_relaxed);
-    return mode != hudhide::kHidden && (g_showAll.load(std::memory_order_relaxed) || mode == hudhide::kAlways);
+    if (mode == hudhide::kHidden) return false;
+    return g_showAll.load(std::memory_order_relaxed) || mode == hudhide::kAlways ||
+           (part != kAlwaysGilt && g_fightBars.load(std::memory_order_relaxed));
 }
 uintptr_t g_barVtbl = 0;    // health bar controller vtable (kHealthBarCtor)
 void* g_soulsUpdate = nullptr;  // HudSouls control update (slot 0x228 of the kHudSoulsCtor vtable)
@@ -2368,6 +2381,7 @@ uintptr_t LeaTarget(uintptr_t insn) {  // lea rax, [rip+disp32]
 
 void InstallAlwaysShow() {
     if (uintptr_t a = memory::Resolve(patches::kHealthBarCtor)) g_barVtbl = LeaTarget(a);
+    g_isInCombat = reinterpret_cast<IsInCombat_t>(memory::Resolve(patches::kIsInCombat));
     if (uintptr_t a = memory::Resolve(patches::kHudSoulsCtor)) g_soulsUpdate = reinterpret_cast<void**>(LeaTarget(a))[0x228 / 8];
     if (uintptr_t a = memory::Resolve(patches::kHudGearUpdate))
         hooks::Inline(g_gearUpdateHook, reinterpret_cast<void*>(a), reinterpret_cast<void*>(&GearUpdateDetour));
@@ -2571,6 +2585,72 @@ void UpdateNoMap() {
     }
 }
 
+// ShowWhen = Fights (hudhidelogic.h FightView). A fight: the game's own isInCombat (its countdown restarts with every hit
+// given or taken), a registered boss, a lock-on, or an enemy that has just noticed or attacked Death (captions.cpp's AI hooks).
+hudhide::FightView g_fightView;
+
+bool InCombat(void* player) {
+    __try {
+        return g_isInCombat && g_isInCombat(player);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void SetFightHides(bool gear, bool map) {
+    if (gear == g_noFightGear.load(std::memory_order_relaxed) && map == g_noFightMap.load(std::memory_order_relaxed)) return;
+    g_noFightGear = gear, g_noFightMap = map;
+    for (auto& e : g_elements) {
+        if (e.part != hudhide::kMinimap && e.part != hudhide::kGearIcon) continue;
+        const bool was = e.hide;
+        e.hide = PartHidden(e.part);
+        if (was && !e.hide) e.reshow = true;
+    }
+}
+
+void UpdateFightView(bool inWorld, bool entered) {
+    static void* watched = nullptr;
+    static bool on = false, fight = false;
+    static double nextSlow = 0;
+    static hudhide::Signs s;
+    void* player = inWorld && g_onlyFights.load(std::memory_order_relaxed) ? cheats::dev::Player() : nullptr;
+    if (player != watched) captions::WatchThreats(watched = player);
+    if (!player) {
+        if (on) SetFightHides(false, false), g_fightBars = false;
+        on = false;
+        return;
+    }
+    const double now = timing::Seconds();
+    if (entered || !on) g_fightView.Enter(now), nextSlow = 0, s = {};
+    on = true;
+    s.combat = InCombat(player);
+    s.locked = enemyinfo::LockedTarget() != nullptr;
+    s.threat = captions::LastThreat();
+    s.aiming = gun::AimingNow();
+    s.gear = gearscroll::InstantSelected() ? 100 : gearscroll::ActiveRadialSlot();
+    if (now >= nextSlow) {
+        nextSlow = now + 0.2;
+        void* boss = nullptr;
+        std::string name;
+        s.boss = false;
+        enemyinfo::RegisteredBoss(boss, s.boss, name);
+        const int most = levelscaling::test::MaxHealth(player);
+        const float health = levelscaling::test::Health(player);
+        s.health = most > 0 && health >= 0 ? health / static_cast<float>(most) : -1.0f;
+    }
+    g_fightView.Update(s, now);
+    // The layout is worked out from the parts as drawn: nothing goes away before that is done (hudstartlogic.h).
+    if (g_holdUpdate) g_fightView.Enter(now);
+    const bool f = g_fightView.Fight(now);
+    if (f != fight || entered)
+        logger::Info("HUD: {} (game's combat flag {}, boss {}, locked on {}, last threat {:.1f} s ago, health {:.0f} %)",
+                     f ? "fight or arrival: shown" : "no fight: gear icon and minimap away", s.combat ? 1 : 0, s.boss ? 1 : 0, s.locked ? 1 : 0,
+                     std::min(now - s.threat, 9999.0), s.health * 100);
+    fight = f;
+    SetFightHides(!g_fightView.Gear(now), !f);
+    g_fightBars = g_fightView.Bars(now);
+}
+
 void ApplyHiddenClips(void* hud) {
     UpdateNoMap();
     void* root = MainHudRoot(hud);
@@ -2623,6 +2703,7 @@ void __fastcall HudUpdateDetour(void* hud, float dt) {
         g_boatman.defBox.valid = g_boatman.drawnBox.valid = false;
     }
     g_activeGearRoot = gearRoot;
+    HUD_STEP(UpdateFightView(gearRoot != nullptr, firstUpdate));
     HUD_STEP(PollToggle());
     HUD_STEP(ApplyHideAll());
     HUD_STEP(ApplyAlwaysShow(hud));
@@ -2691,6 +2772,8 @@ std::string LoadSettings() {
     g_hideAll = config::GetBool(kSection, L"HideAll", false);
     g_toggleKey = config::GetKey(kSection, L"ToggleKey", 'H');
     std::string summary, always;
+    g_onlyFights = _wcsicmp(config::GetString(kSection, L"ShowWhen").c_str(), hudhide::kWhenNames[1]) == 0;
+    if (g_onlyFights) summary = "only in fights";
     for (int i = 0; i < hudhide::kPartCount; ++i) {  // through the settings registry: it reads the older keys too
         const settings::Setting* row = settings::Find(kSection, hudhide::kParts[i].key);
         int m = row ? hudhide::ParseMode(settings::Read(*row).text, hudhide::kParts[i].canAlways) : -1;

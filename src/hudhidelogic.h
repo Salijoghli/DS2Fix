@@ -23,7 +23,7 @@ enum Part {
 };
 struct PartDef {
     const wchar_t* key;       // [HUD] key
-    bool canAlways;           // Always offered (the parts the game fades out on a timer)
+    bool canAlways;           // Always offered (the parts the game or ShowWhen = Fights takes away when nothing happens)
     const wchar_t* oldHide;   // older key: Hide<part> = 1 (nullptr: none)
     const wchar_t* oldAlways; // older key: AlwaysShow<part> = 1 (nullptr: none)
     Mode def = kAuto;         // the default (no key, no older key)
@@ -32,8 +32,8 @@ constexpr PartDef kParts[kPartCount] = {
     {L"HealthBars", true, nullptr, L"AlwaysShowHealth"},
     {L"Potions", true, nullptr, L"AlwaysShowPotions"},
     {L"Gilt", true, L"HideSouls", L"AlwaysShowGilt"},
-    {L"GearIcon", false, nullptr, nullptr},
-    {L"Minimap", false, L"HideMinimap", nullptr},
+    {L"GearIcon", true, nullptr, nullptr},  // Always: also while the HUD shows only in fights
+    {L"Minimap", true, L"HideMinimap", nullptr},
     {L"ButtonPrompts", false, L"HideButtonPrompts", nullptr},
     {L"BossHealth", false, L"HideBossHealth", nullptr},
     {L"ComboCounter", false, L"HideComboCounter", nullptr},
@@ -101,4 +101,41 @@ inline bool HideHealth(const State& s) { return s.hideHealth; }
 inline bool FadedVisibleAfter(const State& s, int currentState) { return !s.hudHidden && currentState != 0; }
 // The wrath menu shows and hides with its timeline ("on" / "off"); its _visible is normally on.
 inline bool WrathMenuVisibleAfter(const State& s) { return !s.hudHidden; }
+
+// ---- [HUD] ShowWhen: Always, or only in fights ----
+// The game fades the health bars, the potion slots and the gilt counter out by itself; the gear icon and the minimap
+// stay. With Fights those two go too while Death explores, and the bars and potions stay up through a fight and while
+// his health is low. A part set to Always or Hidden keeps that.
+constexpr const wchar_t* kWhenNames[] = {L"Always", L"Fights"};
+constexpr double kAfterFight = 5.0;   // seconds the HUD stays after the last sign of a fight (and after entering the world)
+constexpr double kGearShown = 3.0;    // seconds the gear icon stays after a gear change or aiming
+constexpr float kLowHealth = 0.30f, kLowHealthOver = 0.35f;  // of the full health: low from here, until over that
+
+struct Signs {               // what is known this frame
+    bool combat = false;     // the game's isInCombat
+    bool boss = false;       // a registered boss is alive
+    bool locked = false;     // Death is locked on to a target
+    double threat = -1e9;    // when an enemy last noticed or attacked Death
+    bool aiming = false;
+    int gear = -1;           // the active gear's slot (-1 / -2: none / not known)
+    float health = -1;       // of the full health; < 0 = not known
+};
+struct FightView {
+    double fightUntil = -1e9, gearUntil = -1e9;
+    int gear = -2;
+    bool low = false;
+    // Death came into the world: everything shows for a moment first.
+    void Enter(double now) { *this = {}, fightUntil = gearUntil = now + kAfterFight; }
+    void Update(const Signs& s, double now) {
+        if (s.combat || s.boss || s.locked) fightUntil = now + kAfterFight;
+        if (s.threat + kAfterFight > fightUntil) fightUntil = s.threat + kAfterFight;
+        const bool changed = s.gear != gear && gear != -2 && s.gear != -2;
+        gear = s.gear;
+        if ((changed || s.aiming) && now + kGearShown > gearUntil) gearUntil = now + kGearShown;
+        if (s.health >= 0) low = s.health > 0 && s.health < (low ? kLowHealthOver : kLowHealth);
+    }
+    bool Fight(double now) const { return now < fightUntil; }
+    bool Gear(double now) const { return Fight(now) || now < gearUntil; }
+    bool Bars(double now) const { return Fight(now) || low; }
+};
 }  // namespace hudhide

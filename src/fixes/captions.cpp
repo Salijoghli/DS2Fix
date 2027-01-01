@@ -254,6 +254,21 @@ void PushCombat(const CombatEvent& e) {
     g_anyCombat = true;
 }
 
+// Threats to Death for the HUD (WatchThreats), noted whether the captions are on or not.
+std::atomic<void*> g_watched{nullptr};
+std::atomic<double> g_threat{-1e9};
+
+int AttackTypeAt(void* action, void* player) {  // 0 = no attack, or not on `player`
+    __try {
+        auto* a = static_cast<char*>(action);
+        void* m = *reinterpret_cast<void**>(a + kActionMonster);
+        if (!m || *reinterpret_cast<void**>(static_cast<char*>(m) + kMonsterTarget) != player) return 0;
+        return *reinterpret_cast<int*>(a + kActionAttackType);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 bool ReadAction(void* action, void* player, CombatEvent& e) {
     __try {
         auto* a = static_cast<char*>(action);
@@ -270,6 +285,9 @@ bool ReadAction(void* action, void* player, CombatEvent& e) {
 }
 
 void OnActionBegin(safetyhook::Context& ctx) {
+    if (void* w = g_watched.load(std::memory_order_relaxed); w && ctx.rcx)
+        if (int t = AttackTypeAt(reinterpret_cast<void*>(ctx.rcx), w); t >= 1 && t <= 4)
+            g_threat.store(timing::Seconds(), std::memory_order_relaxed);
     if (!g_enabled.load(std::memory_order_relaxed)) return;
     void* player = g_player.load(std::memory_order_relaxed);
     CombatEvent e;
@@ -278,6 +296,8 @@ void OnActionBegin(safetyhook::Context& ctx) {
 }
 
 void OnTargetAcquired(safetyhook::Context& ctx) {
+    if (void* w = g_watched.load(std::memory_order_relaxed); w && ctx.rdi && ReadPtr(reinterpret_cast<void*>(ctx.rdi), 0) == w)
+        g_threat.store(timing::Seconds(), std::memory_order_relaxed);
     if (!g_enabled.load(std::memory_order_relaxed)) return;
     void* player = g_player.load(std::memory_order_relaxed);
     void* m = reinterpret_cast<void*>(ctx.rbx);
@@ -289,6 +309,8 @@ void OnTargetAcquired(safetyhook::Context& ctx) {
 }
 
 void OnScriptAttack(safetyhook::Context& ctx) {
+    if (void* w = g_watched.load(std::memory_order_relaxed); w && ctx.rdx && ReadPtr(reinterpret_cast<void*>(ctx.rdx), kMonsterTarget) == w)
+        g_threat.store(timing::Seconds(), std::memory_order_relaxed);
     if (!g_enabled.load(std::memory_order_relaxed)) return;
     void* player = g_player.load(std::memory_order_relaxed);
     void* m = reinterpret_cast<void*>(ctx.rdx);
@@ -745,6 +767,9 @@ bool Mid(SafetyHookMid& hook, const PatchSpec& spec, Fn fn) {
     return static_cast<bool>(hook);
 }
 }  // namespace
+
+void WatchThreats(void* player) { g_watched.store(player, std::memory_order_relaxed); }
+double LastThreat() { return g_threat.load(std::memory_order_relaxed); }
 
 void Install() {
     if (!kAvailable) {
