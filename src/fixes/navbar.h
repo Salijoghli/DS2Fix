@@ -19,6 +19,12 @@ struct Prompt {
     std::string label;            // text or a $UI... localization key
     const char* glyph = nullptr;  // nullptr: the slot's own glyph; "": none; else the glyph of that prompt name
     int vk = 0;                   // the key a click on it sends (0: not clickable)
+    // Not both empty: a picture of DS2Fix's own instead of `glyph`: the game's blank key with this text on it, with controller
+    // prompts this picture of the game's pad packages (e.g. "ui_Button_R3"). The one for the device in use empty: none.
+    std::string key;
+    const char* pad = "";
+    bool dim = false;             // a fainter label (a choice that isn't the one in use)
+    bool Own() const { return !key.empty() || *pad; }
 };
 // Game thread. Every bar drawn from now on shows only these prompts (in the bar's left-to-right order).
 void SetPrompts(const std::vector<Prompt>& prompts);

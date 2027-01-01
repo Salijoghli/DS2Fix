@@ -154,7 +154,6 @@ TEST_CASE("appearance: every look's piece has an inventory icon (appearanceicons
             CHECK(std::strcmp(ic, "ui_icons_small/icon_shoulder_ui") != 0);
         }
     CHECK(appearanceicons::kIconCount == 201 + 194);
-    CHECK(std::string(appearanceicons::kSlotIcons[kShoulders]).rfind("ui_icons_small/", 0) == 0);
 }
 
 TEST_CASE("appearance: photo mode's effect hiding (effecthidelogic.h)") {

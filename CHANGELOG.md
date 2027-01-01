@@ -22,10 +22,12 @@ General, Accessibility, Cheats). Each setting is also a line in `DS2Fix.ini`, sh
   Next gear), Swap sticks and Reset buttons beside the main switch, and the bottom bar says Change button instead of Toggle.
 - **Mod Settings tab bar**: all icons equally bright and blue when chosen (three were bright and purple), both trigger buttons inside the bar,
   the question mark now stands for Accessibility and the skull for Cheats.
-- **Look sets**: save what Death wears, armor and weapons, as one of five sets. They are tiles in the inventory's looks (Accept on an armor piece or
-  weapon, **All looks**): **Save look** keeps the look, a click on a set puts it on, **Delete** in the bar below takes it away. While playing, a
-  key (General > Appearance) or LB + D-pad (Controller) goes on to the next one; both are off until you choose them. Your items and their stats
-  stay as they are, and looks you picked by hand aren't lost: they stay as Unsaved look.
+- **Look sets**: save what Death wears, armor and weapons, as one of five sets. In the inventory's looks (Accept on an armor piece or weapon,
+  **All looks**) the bar at the bottom has **Save look** and then your sets; a key, the D-pad or a click puts one on. While playing, a key
+  (General > Appearance) or LB + D-pad (Controller) goes on to the next one; both are off until you choose them. Your items and their stats
+  stay as they are.
+- **Inventory looks**: the text under a look's name says what it does, without More Info. Back goes to your items first; the tile
+  "Show my items", which had no picture for shoulders, is gone.
 - **Rotate** under Death in the inventory: hold an arrow, drag him, or use the right stick. Turning him worked before, but nothing showed it.
 - **Explanations in Mod Settings with a controller**: stay on a row for a second and its short explanation shows, as with the mouse. It goes away
   when you move on.

@@ -36,7 +36,6 @@
 #include "fixes/gamestate.h"
 #include "fixes/hud.h"
 #include "fixes/itemhelp.h"
-#include "fixes/lookset.h"
 #include "fixes/navbar.h"
 #include "fixes/rename.h"
 #include "fixes/sacrifice.h"
@@ -81,7 +80,6 @@ void* g_shopRoot = nullptr;  // the merchant movie while his window is up and he
 bool g_shop = false;          // g_window is a merchant's
 bool g_failed = false, g_sell = false, g_retag = false;
 void* g_popupItem = nullptr;  // the item the item menu was opened for; only compared and used while that menu is up
-int g_deleteAsk = 0, g_delete = 0;  // the look set the question is about; to delete now
 bool g_asking = false;  // Draw makes the movie call the game: the question is put inside that call (OnExternal)
 int g_frame = 0;
 
@@ -274,12 +272,8 @@ void Tags(void* root, const Bag& bag) {
     }
 }
 
-// "Sell junk (N)" in the bar at the bottom while something is marked. In the inventory's looks: "Delete Set 2" on a look set's tile.
+// "Sell junk (N)" in the bar at the bottom while something is marked.
 void Button(const Bag& bag) {
-    if (const int set = g_window && !g_shop ? appearancemenu::SelectedSet() : 0) {
-        navbar::SetExtra(std::format("Delete {}", lookset::NameOf(set)), "K", 'K');
-        return;
-    }
     const size_t n = g_window && (!g_shop || g_shopRoot) && !appearancemenu::CatalogOn() && !rename::Editing() ? Marked(bag).items.size() : 0;
     navbar::SetExtra(n ? std::format("Sell junk ({})", n) : std::string(), "K", 'K');
 }
@@ -300,16 +294,13 @@ void Draw(void* root) {
         g_sell = false;
         Sell(root);
     }
-    if (g_delete && !gamestate::OverlayWindowNow()) appearancemenu::DeleteSet(std::exchange(g_delete, 0));
-    const bool press = g_press.exchange(false) && !gamestate::OverlayWindowNow();
-    g_deleteAsk = press && !g_shop ? appearancemenu::SelectedSet() : 0;
-    if (press && (g_deleteAsk || !Marked(Look()).items.empty())) {
+    if (g_press.exchange(false) && !gamestate::OverlayWindowNow() && !Marked(Look()).items.empty()) {
         double popup = 0, feed = 0;
         if (!g_shop) {
             Num(root, kInv + ".m_SelectionPopup._visible", popup);
             Num(root, "_root.g_FeedMode", feed);
         }
-        if (popup == 0 && feed == 0 && (g_deleteAsk || !appearancemenu::CatalogOn()) && !rename::Editing()) {
+        if (popup == 0 && feed == 0 && !appearancemenu::CatalogOn() && !rename::Editing()) {
             // ForwardInvoke: the game sets up the box inside this call, and its texts must reach the Invoke filters.
             const Value a[3] = {Value::Bool(true), S("UI_info_window_opens"), S("")};
             g_asking = true;
@@ -354,7 +345,6 @@ void Tick() {
         g_failed = false;
         g_sell = false;
         g_press = false;
-        g_deleteAsk = g_delete = 0;
         g_popupItem = nullptr;
         g_shop = shop;
         g_shopRoot = nullptr;
@@ -381,14 +371,6 @@ void OnPad(DWORD user, WORD& buttons) {
     if ((fresh & XINPUT_GAMEPAD_RIGHT_THUMB) && Listening()) g_press.store(true);
 }
 
-void AskDelete() {
-    static int set = 0;
-    set = std::exchange(g_deleteAsk, 0);
-    if (!::menu::native::AskInInventory("Look sets", lookset::DeleteQuestion(set),
-                                        [] { g_delete = set; }))
-        logger::Write("LookSet: the question before deleting could not be asked; nothing deleted");
-}
-
 void AskSell() {
     const Lot lot = Marked(Look());
     if (lot.items.empty()) return;
@@ -400,7 +382,7 @@ void AskSell() {
 bool OnExternal(void* root, const char*, Value*, unsigned) {
     if (g_asking && root == (g_shop ? g_shopRoot : itemhelp::InventoryRoot())) {
         g_asking = false;
-        g_deleteAsk ? AskDelete() : AskSell();
+        AskSell();
     }
     return false;
 }

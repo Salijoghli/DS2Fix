@@ -13,7 +13,7 @@
 namespace lookset {
 namespace al = appearancelist;
 constexpr int kSets = 5;
-constexpr int kDefaultLook = 0, kUnsaved = kSets + 1, kChoices = kSets + 2;  // the choices: own looks, Set 1..5, the unsaved look
+constexpr int kDefaultLook = 0, kChoices = kSets + 1;  // the choices: the items' own looks, Set 1..5
 using Looks = std::array<int, al::kSlotCount>;
 constexpr Looks kOwn = {-1, -1, -1, -1, -1, -1};
 
@@ -54,14 +54,10 @@ inline Looks Shown(const Looks& want, const Looks& own) {
 struct State {
     int chosen = kDefaultLook;  // the last choice (of two alike, the one that is on)
     std::array<std::optional<Looks>, kSets> set;
-    std::optional<Looks> unsaved;  // picked by hand and not in any set, kept when another choice replaced it
 
     static bool IsSet(int choice) { return choice >= 1 && choice <= kSets; }
     std::optional<Looks> Of(int choice) const {
-        return choice == kDefaultLook ? std::optional(kOwn)
-               : IsSet(choice)        ? set[static_cast<size_t>(choice - 1)]
-               : choice == kUnsaved   ? unsaved
-                                      : std::nullopt;
+        return choice == kDefaultLook ? std::optional(kOwn) : IsSet(choice) ? set[static_cast<size_t>(choice - 1)] : std::nullopt;
     }
     // The choice whose looks are `want` (the chosen one first), -1: none, picked by hand.
     int Matching(const Looks& want) const {
@@ -74,20 +70,18 @@ struct State {
         return std::any_of(set.begin(), set.end(), [](auto& s) { return s.has_value(); });
     }
 
-    // Chooses c: the looks to put on, or nothing (no such set). `want`, the looks now, isn't lost when no choice has them.
-    std::optional<Looks> Choose(int c, const Looks& want) {
+    // Chooses c: the looks to put on, or nothing (no such set).
+    std::optional<Looks> Choose(int c) {
         const auto to = Of(c);
-        if (!to) return std::nullopt;
-        if (Matching(want) < 0) unsaved = want;
-        chosen = c;
+        if (to) chosen = c;
         return to;
     }
-    // The next one for the key: own looks, the saved sets in their order, the unsaved look. -1: nothing saved yet.
-    int Next(const Looks& want) const {
+    // The next one (dir 1) or the one before (-1): own looks and the saved sets in their order, round and round. -1: nothing saved yet.
+    int Step(const Looks& want, int dir) const {
         if (!Any()) return -1;
         const int m = Matching(want), from = m >= 0 ? m : chosen;
         for (int k = 1; k <= kChoices; ++k) {
-            const int c = (from + k) % kChoices;
+            const int c = ((from + dir * k) % kChoices + kChoices) % kChoices;
             if (Of(c) && Of(c) != want) return c;
         }
         return -1;
@@ -106,20 +100,16 @@ struct State {
         if (!c) c = Free();
         if (!c) return 0;
         set[static_cast<size_t>(c - 1)] = shown;
-        if (unsaved == shown) unsaved.reset();
         return chosen = c;
     }
-    // Takes a set (or the unsaved look) away. What Death wears stays on.
+    // Takes a set away. What Death wears stays on.
     bool Delete(int c) {
-        if (c == kDefaultLook || !Of(c)) return false;
-        if (c == kUnsaved) unsaved.reset();
-        else set[static_cast<size_t>(c - 1)].reset();
+        if (!IsSet(c) || !Of(c)) return false;
+        set[static_cast<size_t>(c - 1)].reset();
         if (chosen == c) chosen = kDefaultLook;
         return true;
     }
 };
 
-inline std::string Name(int choice) {
-    return choice == kDefaultLook ? "Default looks" : choice == kUnsaved ? "Unsaved look" : "Set " + std::to_string(choice);
-}
+inline std::string Name(int choice) { return choice == kDefaultLook ? "Default" : "Set " + std::to_string(choice); }
 }  // namespace lookset

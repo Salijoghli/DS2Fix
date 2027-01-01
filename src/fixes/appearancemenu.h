@@ -21,15 +21,15 @@ void SetDirectClose(bool on);
 
 // ---- For the in-game check. Game thread. ----
 struct CatalogEntry {
-    int look = -3;         // appearancelist::kLooks index; -1 Default look, -2 Show my items, -3 not a catalog tile
+    int look = -3;         // appearancelist::kLooks index; -1 Default look, -3 not a catalog tile
     bool current = false;  // the look the slot shows now (the "E" mark)
     bool dim = false;      // a look of an item the player doesn't hold
     char icon[96] = {};
     char name[64] = {};
 };
 bool CatalogOn();
-// The look set (fixes/lookset.h) whose tile is highlighted and can be deleted, 0: none. DeleteSet: takes it away. Game thread.
-int SelectedSet();
+void ShowItems();  // as Back in the catalog: the inventory's own items again
+void Refresh();    // the grid is filled again at the next draw (another look was put on)
 // What Accept does on the highlighted tile of the looks page, for the text under its name (itemhelp.cpp). False: no such tile.
 bool TileText(void* root, char* out, size_t size);
 void DeleteSet(int choice);
