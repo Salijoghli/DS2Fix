@@ -354,6 +354,8 @@ void LevelUpSides(Known& k, void* movie, void* root, int bufferW, int bufferH) {
     gfx::Call(root, sides + ".createEmptyMovieClip", {gfx::Value::String("ds2fixBars"), gfx::Value::Number(1)});
     if (gfx::GetNumber(root, (bars + "._x").c_str(), v))
         for (int i = 0; i < b.count; ++i) DrawBar(root, bars, b.bar[i], room, x0, y0, 100);
+    // The feeding page's "next level" label, which the game keeps just outside a 16:9 picture (x 1308): a red spot here.
+    gfx::SetBool(root, "_root.m_PossessedFeedInterface.m_PossessedMaxLevel._visible", false);
     if (!testinput::Active()) return;  // the regression suite: read back, like SelfCheck below
     double l = 0, t = 0, r = 0, bottom = 0;
     const bool ok = hud::ClipStageBounds(movie, sides.c_str(), l, t, r, bottom) && l <= -room && r >= kStageW + room && t <= 0 &&

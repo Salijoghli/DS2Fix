@@ -3070,7 +3070,8 @@ Settings have their title 37 units lower. The self-check sees that they reach th
 rectangle over the page, 1284 units wide from x -1; its timeline ends at 51 / 256 opacity. Changing that shade's own transform makes it opaque
 white, so the same white is drawn beside the stage inside the box (`ds2fixSides`) and comes and goes with it. The title bar's end is drawn
 again on top. That clip sits above the game's shade (`kLevelUpDepth`): below it, the shade's first unit showed as a pale line in the black bar.
-Seen at 2560x1080: the same brightness on both sides of x 320 and 2240 (within 4 of 255 at three heights), no line. Not seen at 32:9.
+The feeding page's label `m_PossessedFeedInterface.m_PossessedMaxLevel` stands at x 1308,
+just outside a 16:9 picture, and showed as a red spot on wide screens; it is hidden there. Seen at 2560x1080: the same brightness on both sides of x 320 and 2240 (within 4 of 255 at three heights), no line. Not seen at 32:9.
 
 **Wide-screen self-check** (test sessions, `SelfCheck` in dialogwide.cpp): one line per movie and showing, `Menus: check
 '<movie>' 2560x1080: ok`, from the background's bounds read back from the movie; the regression run counts them for the
